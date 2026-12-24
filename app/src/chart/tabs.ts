@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Sync } from "@/chart/link";
 import type { Study } from "@/chart/studies";
 import type { Timeframe } from "@/lib/api";
+import { TIMEFRAMES } from "@/lib/bars";
 
 export type Cell = { key: string; symbol: string; timeframe: Timeframe; studies: Study[] };
 
@@ -36,6 +37,7 @@ export type Tab = {
 const TABS = "charts:tabs";
 const ASKED = "charts:open";
 const STUDIES = "indicators";
+const TIMEFRAME = "chart-timeframe";
 const NO_SYNC: Sync = { symbol: false, timeframe: false, crosshair: true, range: false };
 
 export const shownCells = (tab: Tab) => tab.cells.slice(0, gridOf(tab.grid).count);
@@ -58,13 +60,21 @@ function savedStudies(symbol: string): Study[] {
   }
 }
 
+/** The timeframe this instrument was shown in the last time. */
+function savedTimeframe(symbol: string): Timeframe {
+  const saved = localStorage.getItem(`${TIMEFRAME}:${symbol}`);
+  return TIMEFRAMES.find((t) => t.id === saved)?.id ?? "1d";
+}
+
+const keepTimeframe = ({ symbol, timeframe }: Cell) => localStorage.setItem(`${TIMEFRAME}:${symbol}`, timeframe);
+
 function newTab(content: Content, name?: string): Tab {
   const cells = content.cells.map((cell) => ({ ...cell, key: crypto.randomUUID() }));
   return { key: crypto.randomUUID(), name, grid: content.grid, sync: content.sync, cells, active: cells[0]!.key };
 }
 
 const newChart = (symbol: string) =>
-  newTab({ grid: "1", sync: NO_SYNC, cells: [{ symbol, timeframe: "1d", studies: savedStudies(symbol) }] });
+  newTab({ grid: "1", sync: NO_SYNC, cells: [{ symbol, timeframe: savedTimeframe(symbol), studies: savedStudies(symbol) }] });
 
 type State = { tabs: Tab[]; shown: string };
 
@@ -129,6 +139,7 @@ export function useTabs() {
             ...(timeframe && t.sync.timeframe && { timeframe }),
           };
         });
+        if (timeframe) keepTimeframe(cells.find((c) => c.key === cell)!);
         return { ...t, cells };
       });
     },
@@ -158,6 +169,7 @@ export function useTabs() {
     close: (key: string) =>
       setState((s) => {
         const at = s.tabs.findIndex((t) => t.key === key);
+        if (s.tabs[at]) keepTimeframe(activeCell(s.tabs[at]));
         const tabs = s.tabs.filter((t) => t.key !== key);
         return { tabs, shown: s.shown === key ? (tabs[Math.min(at, tabs.length - 1)]?.key ?? "") : s.shown };
       }),
