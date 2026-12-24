@@ -27,8 +27,8 @@ Personal Windows 11 trading terminal. Read `README.md` first for the layout, roa
 - A spread of 0 means it was not recorded. Store it as NULL.
 - Prices come from IC Markets (`instruments.feed` is `icmarkets`). It is a live account: read only. Never write its account number anywhere.
 - IC Markets changes its clock on the American dates: it is always 7 hours ahead of New York. Many other brokers change on the European ones.
-- The IC Markets server has no candles before 20 March 2023 in any timeframe (asked directly for gold, EURUSD, US100 and US500).
-- Older history is in hidden rows such as `GOLD.MQ` (MetaQuotes-Demo, no longer updated) and `WTI.YAHOO`. MetaQuotes times are wrong for `XAGUSD` in the weeks between the American and European clock changes (one hour late), and for `USTEC` and `US500` from October 2024 to January 2025.
+- The IC Markets server has no candles before 20 March 2023 in any timeframe, monthly included (asked directly for 12 symbols).
+- Older history is in hidden rows such as `GOLD.MQ` (MetaQuotes-Demo, no longer updated) and `US100.YAHOO` (loaded once, days and weeks only). `charts.py` continues with them. MetaQuotes times are wrong for `XAGUSD` in the weeks between the American and European clock changes (one hour late), and for `USTEC` and `US500` from October 2024 to January 2025.
 - Never mix two sources' candles in one series.
 - Names at IC Markets: `XAUUSD`, `XAGUSD`, `US500`, `USTEC` (US100), `XBRUSD` and `XTIUSD` (oil). It has the dollar index only as futures, and no US 10-year yield.
 - The saved broker login is used only inside the child process. Never pass it on a command line, and never retry a refused one: that could lock the account.

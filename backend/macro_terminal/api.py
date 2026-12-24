@@ -8,11 +8,13 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated, Any
 
+import asyncpg
 from fastapi import (
     Body,
     Depends,
     FastAPI,
     HTTPException,
+    Query,
     Request,
     WebSocket,
     WebSocketDisconnect,
@@ -24,12 +26,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from . import __doc__ as description
-from . import credentials, history, mt5
+from . import charts, credentials, history, indicators, mt5
 from .candles import ICMARKETS_CLOCK
 from .config import Config
 from .connection_tests import TestResult, run_test
 from .credentials import PROVIDERS, Provider
 from .database import Database, DatabaseStatus, DatabaseUnavailable
+from .indicators import INDICATORS, Indicator, Series
 from .prices import Broker, Offered, Prices, Source, UnknownSymbol
 from .settings import AppSettings, load_settings, save_settings
 from .yahoo import Yahoo
@@ -209,6 +212,52 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     async def price_history(symbol: str) -> list[SeriesHistory]:
         return [SeriesHistory(**r) for r in await history.overview(database.pool, [symbol])]
 
+    async def instrument(symbol: str) -> asyncpg.Record:
+        found = await database.pool.fetchrow(
+            "SELECT id, symbol, asset_class FROM instruments WHERE symbol = $1", symbol
+        )
+        if found is None:
+            raise HTTPException(404, "Unknown instrument.")
+        return found
+
+    @app.get("/candles")
+    async def candles(
+        symbol: str,
+        timeframe: charts.Timeframe,
+        before: datetime | None = None,
+        limit: Annotated[int, Query(ge=1, le=5000)] = 1500,
+    ) -> charts.Page:
+        return await charts.page(database.pool, await instrument(symbol), timeframe, before, limit)
+
+    @app.get("/indicators")
+    async def list_indicators() -> list[Indicator]:
+        return list(INDICATORS.values())
+
+    @app.get("/indicators/{indicator_id}")
+    async def indicator_values(
+        request: Request,
+        indicator_id: str,
+        symbol: str,
+        timeframe: charts.Timeframe,
+        before: datetime | None = None,
+        limit: Annotated[int, Query(ge=1, le=5000)] = 1500,
+    ) -> Series:
+        """The values for the candles of a page. The inputs are query parameters too."""
+        if (indicator := INDICATORS.get(indicator_id)) is None:
+            raise HTTPException(404, "Unknown indicator.")
+        try:
+            inputs = indicators.read_inputs(indicator, dict(request.query_params))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        page = await charts.page(
+            database.pool,
+            await instrument(symbol),
+            timeframe,
+            before,
+            limit + indicators.warm_up(indicator, timeframe, inputs),
+        )
+        return await asyncio.to_thread(indicators.calculate, indicator, page.bars, inputs, limit)
+
     @app.websocket("/live")
     async def live(socket: WebSocket) -> None:
         """Send quotes and status whenever they change."""
@@ -229,10 +278,11 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         sender = asyncio.create_task(push())
         try:
             while True:  # the app sends the instrument on screen, whose history loads first
-                prices.focus(await socket.receive_text())
+                prices.focus(socket, await socket.receive_text())
         except WebSocketDisconnect:
             pass
         finally:
+            prices.focus(socket, None)
             sender.cancel()
             await asyncio.gather(sender, return_exceptions=True)
 

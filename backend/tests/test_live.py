@@ -40,6 +40,7 @@ for line in sys.stdin:
 """
 
 
+OLDER = 6 * 2  # the years before the broker's, for six instruments, in days and weeks
 PRICED = ["XAUUSD", "GOLD", "XBRUSD", *prices.DXY_POWERS]
 SYMBOLS = [
     ["XAUUSD", "Gold vs US Dollar", "Metals\\XAUUSD", 2],
@@ -164,7 +165,7 @@ async def test_quotes_arrive_and_go_stale_when_mt5_closes(database, link, runnin
     assert abs(gold.time - datetime.now(UTC)) < timedelta(minutes=1)
     assert now.brokers[0].state == "ok"
     assert program.opened, "a closed MT5 is opened when the app starts"
-    assert now.history.total == 15 * 8, "13 from this broker and 2 from Yahoo"
+    assert now.history.total == 15 * 8 + OLDER, "13 from this broker and 2 from Yahoo"
     assert "too many requests" in now.yahoo.message
 
     running["open"] = False
@@ -210,13 +211,13 @@ async def test_instruments_are_added_and_removed(database, link):
     names = await asyncio.gather(service.add("GOLD", "icmarkets"), service.add("GOLD", "icmarkets"))
     assert names == ["GOLD.STOCK"] * 2
     assert await service.add("XAUUSD", "icmarkets") == "GOLD"
-    assert service.snapshot().history.total == 16 * 8
+    assert service.snapshot().history.total == 16 * 8 + OLDER
     await until(lambda: "GOLD.STOCK" in quoted())
 
     await service.remove("GOLD.STOCK")
     await service.remove("DXY")
     await service.remove("US100")
-    assert service.snapshot().history.total == 13 * 8
+    assert service.snapshot().history.total == 13 * 8 + OLDER - 2
     assert "GOLD.STOCK" not in quoted()
     dxy = service.search("usdx")[0]
     assert (dxy.label, dxy.source, dxy.added_as) == ("DXY", "yahoo", None)
@@ -225,8 +226,8 @@ async def test_instruments_are_added_and_removed(database, link):
     assert (us100.symbol, us100.added_as) == ("USTEC", None), "found by our name for it"
     assert await service.add(us100.symbol, "icmarkets") == "US100"
     assert await service.add("GOLD", "icmarkets") == "GOLD.STOCK", "the same instrument as before"
-    assert service.snapshot().history.total == 16 * 8
-    assert await database.pool.fetchval("SELECT count(*) FROM instruments") == 28 + 1
+    assert service.snapshot().history.total == 16 * 8 + OLDER
+    assert await database.pool.fetchval("SELECT count(*) FROM instruments") == 34 + 1
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 
@@ -335,7 +336,15 @@ async def test_which_source_each_price_comes_from(database, link):
     assert quotes["GOLD"].source == quotes["BRENT"].source == "icmarkets"
     assert quotes["DXY"].source == "calculated"
     names = {s.name for x in service._loaders.values() for s in x.series}
-    assert not any(name.endswith((".IC", ".MQ", ".YAHOO")) for name in names | quotes.keys())
+    assert not any(name.endswith((".IC", ".MQ")) for name in names)
+    assert not any("." in name for name in quotes)
+    # Yahoo fills in the years before the broker's, but only with candles that go back far enough.
+    older = {
+        (s.name, s.timeframe) for x in service._loaders.values() for s in x.series if "." in s.name
+    }
+    symbols = ("GOLD", "SILVER", "BRENT", "WTI", "US100", "US500")
+    assert older == {(f"{s}.YAHOO", tf) for s in symbols for tf in ("1d", "1w")}
+    assert not any(s.label.endswith(".YAHOO") for s in service.search("yahoo"))
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 

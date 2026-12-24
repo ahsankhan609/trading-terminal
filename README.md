@@ -4,7 +4,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Macro Terminal showing live prices in the watchlist, and the US 500 with its change today, this week and this month](docs/screenshot.png)
 
-> **Early development.** Version 0.2.1 stores price history and shows live quotes. There are no charts yet. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.2.1 stores price history and shows live quotes. The next version adds charts: they work in the code here, with indicators but without layouts yet. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -14,7 +14,10 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 
 - Desktop app with a terminal theme and a command bar: press Ctrl+K, type an instrument (`GOLD`, `Nvidia`) or a screen (`SET`), then Enter
 - Watchlist of 13 instruments (metals, oil, indices, forex) plus the US dollar index and the US 10-year yield for reference. Search in the command bar, or click "+ Click to add…", to add any of the 9,000 currencies, metals, energies, indices, shares and cryptocurrencies that IC Markets offers
-- Live quotes for all of them, with the gain or loss of today, this week and this month in points and percent, and a clear mark when a price is late, idle or no longer updating
+- Live quotes for all of them, with open, high, low and close of today, the gain or loss of today, this week and this month in points and percent, and a clear mark when a price is late, idle or no longer updating
+- "open chart" next to the instrument opens its price chart with volume in a window of its own, in 15 timeframes from 1 minute to 1 month. The newest candle moves with the live price and counts down to its close, and older ones load while scrolling back
+- Indicators on the charts: SMA, EMA, Bollinger Bands, VWAP, Ichimoku Cloud, RSI, MACD and ATR, each with its own inputs and colours
+- Drawing tools: trend line, ray, horizontal and vertical line, parallel channel, rectangle, Fibonacci retracement, text and measure. Drawings are saved in the app for each instrument
 - MetaTrader 5 opened and closed together with the app
 - Price history from 1 minute to 1 month in the database, loaded in small steps that continue after a restart
 - Missing candles are found, requested again, and explained; weekends, daily breaks and holidays are not counted
@@ -29,7 +32,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | --- | --- | --- | --- |
 | 0 | App, database, settings, keys | 0.1.0 | Done |
 | 1 | Price history and live quotes | 0.2.1 | Done |
-| 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Next |
+| 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | In progress |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Planned |
 | 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Planned |
 | 5 | Article capture, semantic search, knowledge graph | 0.6.0 | Planned |
@@ -37,7 +40,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 
 ## Built with
 
-Tauri 2 (Rust) · React, TypeScript and Tailwind CSS · Python 3.14 and FastAPI · PostgreSQL 17, TimescaleDB and pgvector in Docker · MetaTrader 5
+Tauri 2 (Rust) · React, TypeScript and Tailwind CSS · [Lightweight Charts](https://www.tradingview.com/lightweight-charts/) by [TradingView](https://www.tradingview.com/) · Python 3.14 and FastAPI · PostgreSQL 17, TimescaleDB and pgvector in Docker · MetaTrader 5
 
 ## Run it
 
@@ -94,6 +97,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 
 - The shell starts the backend on a free local port with a new random token each launch. The backend rejects any request without that token, and it exits by itself when the app closes or crashes.
 - The database listens on `127.0.0.1` only, on port 5434 or the next free one. `setup.ps1` writes the port and a random password into `.env`. It is separate from any other PostgreSQL on this laptop.
+- Every chart is a window of its own, which can only talk to the backend. Closing the main window closes them all.
 - If Docker is stopped, the app says so and reconnects when it returns.
 - Most prices come from MetaTrader 5. The app opens it at the start and closes it at the end, unless you had opened it yourself. It connects only to the copy in `C:\Program Files\MetaTrader 5 IC Markets Global` (set `MT_ICMARKETS_TERMINAL` in `.env` to change that), and it never places orders.
 - An IC Markets login can be saved in Settings for when its MetaTrader 5 is not logged in by itself. It is kept in Windows Credential Manager. A password that can trade is removed again, and a refused login is not tried again by itself.
@@ -111,7 +115,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 | Daily and weekly | From 20 March 2023 | All there is |
 
 - The first load takes an hour or more, because MT5 downloads old years slowly. Live prices can pause for up to a minute at a time while it does. Loading can be paused in the app, and continues where it stopped.
-- Older history that came from other sources stays in the database but is not shown yet: MetaQuotes for the first 13 instruments (such as `GOLD.MQ`, from 2004) and Yahoo's oil futures (`WTI.YAHOO`, from 2000). A new installation does not have it. Two sources are never mixed in one series.
+- Older history that came from other sources stays in rows of its own, and charts continue with it where IC Markets begins. A line marks the place: MetaQuotes for the first 13 instruments (such as `GOLD.MQ`, from 2004), and before that daily and weekly candles from Yahoo (such as `US100.YAHOO`, from 1985). A new installation loads the ones from Yahoo, but not those from MetaQuotes. Two sources are never mixed in one series. Prices can jump at that line, most of all for oil and gas, where the older ones are futures.
 - Some of those MetaQuotes candles have wrong times: silver is an hour late in the weeks between the American and European clock changes, and US100 and US500 from October 2024 to January 2025.
 - Brent and WTI are the broker's spot prices (`XBRUSD`, `XTIUSD`). They can differ by a few dollars from the futures that other sites show.
 - The live DXY is calculated from six currency pairs with the official ICE formula. IC Markets does not have the US 10-year yield, only the bond price.
@@ -119,9 +123,9 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - Removing an instrument from the watchlist keeps its candles. Adding it again continues from there.
 - Holidays are the US ones, so shares and indices from other countries can show their own holidays as gaps.
 - Data already stored is kept, so short timeframes grow longer than these limits while the app is used. If the app stays closed for longer than a limit, the time in between cannot be loaded any more.
-- 2m, 3m, 10m, 2h, 6h and 12h candles are calculated from the 1-minute ones, and monthly candles from the daily ones.
+- 2m and 3m candles are calculated from the 1-minute ones, 10m from 5m, 2h, 6h and 12h from 1h, and monthly candles from the daily ones.
 - MT5 days start at midnight on the broker's clock, which for IC Markets is always 17:00 in New York.
-- MT5 volume counts price changes, not traded contracts.
+- MT5 volume counts price changes, not traded contracts. Yahoo counts contracts, or shares for an index, so on a chart each source's volume has its own scale. DXY and the US 10-year yield have no volume.
 
 ## Where your data is
 

@@ -61,6 +61,37 @@ export type Live = {
   history: { done: number; total: number; paused: boolean; current: string | null };
 };
 
+export type Timeframe =
+  | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "1h" | "2h" | "4h" | "6h" | "12h" | "1d" | "1w" | "1mo";
+
+/** Start in seconds since 1970, open, high, low, close, volume. */
+export type Bar = [time: number, open: number, high: number, low: number, close: number, volume: number | null];
+
+/** Candles before `until` come from another source. */
+export type Older = { source: string; until: number };
+
+export type Page = { bars: Bar[]; older: Older[]; closes_at: number | null };
+
+export type Indicator = {
+  id: string;
+  name: string;
+  description: string;
+  inputs: { id: string; label: string; default: number; min: number; max: number; whole: boolean }[];
+  lines: { id: string; label: string; style: "line" | "histogram"; tone: "up" | "down" | null }[];
+  overlay: boolean;
+  band: [string, string] | null;
+  levels: number[];
+  decimals: number | null;
+  intraday: boolean;
+  volume: boolean;
+};
+
+export type IndicatorValues = {
+  times: number[];
+  lines: Record<string, (number | null)[]>;
+  after: Record<string, (number | null)[]>;
+};
+
 export type SeriesHistory = {
   symbol: string;
   timeframe: string;
@@ -147,6 +178,26 @@ export const api = {
   removeInstrument: (symbol: string) => request<null>("DELETE", `/instruments/${encodeURIComponent(symbol)}`),
   settings: () => request<Settings>("GET", "/settings"),
   history: (symbol: string) => request<SeriesHistory[]>("GET", `/history?symbol=${encodeURIComponent(symbol)}`),
+  /** The newest candles that start before `before`, oldest first. */
+  candles: (symbol: string, timeframe: Timeframe, limit: number, before?: number) => {
+    const query = new URLSearchParams({ symbol, timeframe, limit: String(limit) });
+    if (before !== undefined) query.set("before", new Date(before * 1000).toISOString());
+    return request<Page>("GET", `/candles?${query}`);
+  },
+  indicators: () => request<Indicator[]>("GET", "/indicators"),
+  indicatorValues: (
+    id: string,
+    inputs: Record<string, number>,
+    symbol: string,
+    timeframe: Timeframe,
+    limit: number,
+    before?: number,
+  ) => {
+    const given = Object.entries(inputs).map(([key, value]) => [key, String(value)]);
+    const query = new URLSearchParams({ ...Object.fromEntries(given), symbol, timeframe, limit: String(limit) });
+    if (before !== undefined) query.set("before", new Date(before * 1000).toISOString());
+    return request<IndicatorValues>("GET", `/indicators/${id}?${query}`);
+  },
   saveSettings: (changes: Partial<Settings>) => request<Settings>("PUT", "/settings", changes),
   providers: () => request<Provider[]>("GET", "/credentials"),
   saveKey: (id: string, values: Record<string, string>) => request<Provider>("PUT", `/credentials/${id}`, values),
@@ -154,6 +205,13 @@ export const api = {
   testKey: (id: string) => request<TestResult>("POST", `/credentials/${id}/test`),
   checkBroker: (id: Broker["id"]) => request<TestResult>("POST", `/brokers/${id}/check`),
 };
+
+/** Show the chart window of an instrument, or bring it to the front if it is already open. */
+export async function openChart(symbol: string) {
+  const name = encodeURIComponent(symbol);
+  if (isTauri()) await invoke("open_chart", { symbol, name });
+  else window.open(`/?chart=${name}`, `chart-${name}`);
+}
 
 /**
  * Quotes and price-source status, pushed by the backend. Null while there is no connection.

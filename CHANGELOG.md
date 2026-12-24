@@ -2,6 +2,25 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
+## [Unreleased]
+
+### Added
+
+- "open chart" next to the instrument name opens its price chart in a new window: candles and volume, daily at first, and 14 other timeframes from 1 minute to 1 month.
+- The newest candle of a chart moves with the live price, and its volume is updated every few seconds.
+- Older candles load while scrolling back. For a new instrument they appear as its history is loaded.
+- Charts go on before March 2023 with the older prices from MetaQuotes and Yahoo Finance: gold, silver, oil and gas from 2000, US100 from 1985, US500 from 1970, currencies from 1971 to 2003. A line shows where the source changes.
+- "+ Indicator" adds SMA, EMA, Bollinger Bands, VWAP, Ichimoku Cloud, RSI, MACD or ATR to a chart. Click its name to change the inputs and colours. Each instrument keeps its own.
+- Indicators show their values in their own pane, or on the prices for those drawn there, and on the price axis.
+- Drawing tools on the left of a chart: trend line, ray, horizontal and vertical line, parallel channel, rectangle, Fibonacci retracement, text and measure, with a magnet and undo. Drawings are saved for each instrument and show in every timeframe.
+- Buttons to zoom, scroll and reset the chart (Alt+R), and one to go back to the newest candle.
+- The time until the newest candle closes, below its price.
+- Open, high, low and close of today, and the previous close, below the price of the selected instrument.
+
+### Changed
+
+- Closing the main window also closes the charts, the backend and MetaTrader 5.
+
 ## [0.2.1] - 2026-12-24
 
 ### Added

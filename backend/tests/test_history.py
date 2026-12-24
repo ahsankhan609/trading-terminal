@@ -164,7 +164,7 @@ async def test_new_instruments_and_the_one_on_screen_go_first(db):
     first = loader(source := FakeSource())
     first.remove("GOLD")
     await first.add(db, [one, two])
-    first.focus = two.name
+    first.look_at({two.name})
     asked = []
     older = source.older
 

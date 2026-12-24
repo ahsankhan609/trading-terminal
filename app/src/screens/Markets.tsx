@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AddInstrument } from "@/components/AddInstrument";
+import { TickPrice } from "@/components/TickPrice";
 import { Button } from "@/components/ui/button";
-import { api, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
+import { api, type Bar, openChart, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
+import { join, withPrice } from "@/lib/bars";
+import { changeSince, changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, STATE_TEXT } from "@/lib/quotes";
 import { formatDay, formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -18,57 +21,6 @@ const GROUPS = [
 ];
 
 const STATE_LABEL = { live: "", delayed: "late", idle: "idle", stale: "old" };
-const STATE_TEXT = {
-  live: "Live",
-  delayed: "About 10 minutes late",
-  idle: "No new price: the market is probably closed",
-  stale: "Not connected. This is the last price received",
-};
-
-const SOURCE_TEXT = {
-  icmarkets: "IC Markets",
-  yahoo: "Yahoo Finance",
-  calculated: "calculated from six currency pairs",
-};
-
-const formatPrice = (value: number, i: Instrument) =>
-  value.toLocaleString("en-US", { minimumFractionDigits: i.price_decimals, maximumFractionDigits: i.price_decimals });
-const sign = (value: number) => (value >= 0 ? "+" : "−");
-const formatPercent = (value: number) => `${sign(value)}${Math.abs(value).toFixed(2)}%`;
-const formatPoints = (value: number, i: Instrument) => sign(value) + formatPrice(Math.abs(value), i);
-const changeTone = (value: number) => (value >= 0 ? "text-positive" : "text-destructive");
-
-type Change = { points: number; percent: number };
-
-const changeSince = (quote: Quote, close: number | null): Change | null =>
-  close ? { points: quote.bid - close, percent: (quote.bid / close - 1) * 100 } : null;
-
-function changeToday(quote: Quote, i: Instrument) {
-  if (quote.change_pct == null) return null;
-  // The percentage is rounded, so the close it was measured from is, too.
-  return changeSince(quote, Number((quote.bid / (1 + quote.change_pct / 100)).toFixed(i.price_decimals)));
-}
-
-/** A price that flashes green when it rises and red when it falls. */
-function TickPrice({ value, text, active }: { value: number; text: string; active: boolean }) {
-  const element = useRef<HTMLSpanElement>(null);
-  const previous = useRef(value);
-  useEffect(() => {
-    const before = previous.current;
-    previous.current = value;
-    if (value === before) return;
-    const colour = value > before ? "var(--positive)" : "var(--destructive)";
-    // The selected row is already bright, so only the full colour shows on it.
-    const flash = `color-mix(in srgb, ${colour} ${active ? 100 : 50}%, transparent)`;
-    element.current?.animate(
-      [{ backgroundColor: flash }, { backgroundColor: flash, offset: 0.3 }, { backgroundColor: "transparent" }],
-      700,
-    );
-    // Selecting a row must not flash it, so `active` is left out on purpose.
-  }, [value]);
-  return <span ref={element} className="-mx-1 px-1">{text}</span>;
-}
-
 function Row({ instrument: i, quote, active, onSelect }: { instrument: Instrument; quote?: Quote; active: boolean; onSelect: () => void }) {
   const old = quote?.state === "idle" || quote?.state === "stale";
   const today = quote && changeToday(quote, i);
@@ -177,7 +129,7 @@ function HistoryTable({ symbol, timezone }: { symbol: string; timezone: string }
         </table>
       </div>
       <p className="mt-3 max-w-[80ch] text-muted-foreground">
-        2m, 3m, 10m, 2h, 6h and 12h are built from the 1m candles, and 1 month from the daily ones. Weekends, daily breaks and
+        2m and 3m are built from the 1m candles, 10m from 5m, 2h, 6h and 12h from 1h, and 1 month from the daily ones. Weekends, daily breaks and
         holidays are not counted as gaps. “Quiet” is up to an hour without trades. “Not at source” is longer, and was requested
         again without result.
       </p>
@@ -292,11 +244,82 @@ function Changes({ instrument: i, quote }: { instrument: Instrument; quote: Quot
   );
 }
 
+/** The daily candle of today, moving with the price, and the close of the day before. */
+function useDay(symbol: string, quote?: Quote) {
+  const [days, setDays] = useState<{ symbol: string; bars: Bar[] }>({ symbol, bars: [] });
+  useEffect(() => {
+    let stopped = false;
+    let timer: number;
+    async function poll() {
+      try {
+        const { bars } = await api.candles(symbol, "1d", 2);
+        // The prices of the last few seconds are not in the database yet, so they are kept.
+        if (!stopped) setDays((old) => ({ symbol, bars: ((old.symbol === symbol && join(old.bars, bars)) || bars).slice(-2) }));
+      } catch {
+        // The old numbers stay until the backend answers again.
+      }
+      if (!stopped) timer = window.setTimeout(poll, 5000);
+    }
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [symbol]);
+  const price = quote?.bid;
+  const time = quote && Date.parse(quote.time) / 1000;
+  useEffect(() => {
+    if (price === undefined || time === undefined) return;
+    setDays((old) => {
+      const last = old.symbol === symbol ? old.bars.at(-1) : undefined;
+      const next = last && withPrice(last, price, time, 86400);
+      return next ? { symbol, bars: [...old.bars.slice(0, -1), next] } : old;
+    });
+  }, [symbol, price, time, days.bars.length]);
+  if (days.symbol !== symbol) return null;
+  const today = days.bars.at(-1);
+  return today ? { today, before: days.bars.at(-2) } : null;
+}
+
+/** Open, high, low and close of today, and where the day before ended. */
+function DayPrices({ instrument: i, quote }: { instrument: Instrument; quote?: Quote }) {
+  const day = useDay(i.symbol, quote);
+  const [, open, high, low, close] = day?.today ?? [];
+  const prices = [
+    { label: "Open", price: open },
+    { label: "High", price: high },
+    { label: "Low", price: low },
+    { label: "Close", price: close },
+    { label: "Previous close", price: day?.before?.[4] },
+  ];
+  return (
+    <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-2">
+      {prices.map(({ label, price }) => (
+        <div key={label}>
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd>{price === undefined ? "–" : formatPrice(price, i)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; quote?: Quote; timezone: string }) {
+  const [error, setError] = useState("");
   const unit = i.asset_class === "rate" ? "%" : "";
   return (
     <>
-      <h1 className="text-xl font-semibold text-primary">{i.symbol}</h1>
+      <div className="flex items-baseline gap-4">
+        <h1 className="text-xl font-semibold text-primary">{i.symbol}</h1>
+        <button
+          type="button"
+          onClick={() => openChart(i.symbol).then(() => setError(""), (e) => setError(String(e)))}
+          className="underline underline-offset-4 hover:text-primary"
+        >
+          open chart
+        </button>
+        {error && <span role="alert" className="text-destructive">The chart window did not open. {error}</span>}
+      </div>
       <p className="text-muted-foreground">{i.name}</p>
       {quote ? (
         <>
@@ -312,6 +335,7 @@ function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; qu
           <p className="mt-1 text-muted-foreground">
             {STATE_TEXT[quote.state]} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
           </p>
+          <DayPrices instrument={i} quote={quote} />
           <Changes instrument={i} quote={quote} />
         </>
       ) : (

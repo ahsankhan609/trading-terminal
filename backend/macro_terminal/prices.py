@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 MT5_QUOTE_SECONDS = 0.05  # MT5 answers in about a millisecond
 YAHOO_QUOTE_SECONDS = 60
 CLOSES_SECONDS = 10
+ON_SCREEN_SECONDS = 5  # how often the newest 1m candle is loaded for a chart that is open
 MT5_TIMEOUT = 90  # every request waits while MT5 downloads old years
 CHECK_EVERY = 3600
 # MT5 is opened once, just after the app starts. If the app was closed and reopened quickly, the
@@ -86,6 +87,9 @@ MT5_SPAN = {
 
 
 Source = Literal["icmarkets", "yahoo"]
+
+# Yahoo's candles for the years before the broker's, in rows of their own such as US100.YAHOO.
+OLDER_HISTORY = ".YAHOO"
 
 
 class SourceStatus(BaseModel):
@@ -220,15 +224,17 @@ class Loader:
         spans: dict[str, timedelta],
         overlap: Callable[[str], timedelta],
         refresh: Callable[[str], timedelta],
+        on_screen: timedelta | None = None,
     ) -> None:
         self._source = source
         self._spans = spans
         self._overlap = overlap
         self._refresh = refresh
+        self._on_screen = on_screen  # a faster refresh of 1m candles
         self.series = series
         self.started: set[Series] = set()  # the newest candles are stored
         self.complete: set[Series] = set()  # and so are all older ones
-        self.focus: str | None = None  # the instrument on screen, which goes first
+        self.focus: set[str] = set()  # the instruments on screen, which go first
         self.current: str | None = None
         self._refresh_at = dict.fromkeys(series, 0.0)
         self._retry_at = dict.fromkeys(series, 0.0)
@@ -247,6 +253,12 @@ class Loader:
             if done.complete:
                 self.complete.add(s)
 
+    def look_at(self, names: set[str]) -> None:
+        for s in self.series:
+            if self._on_screen and s.timeframe == "1m" and s.name in names - self.focus:
+                self._refresh_at[s] = 0.0
+        self.focus = names
+
     async def add(self, db: asyncpg.Pool, series: list[Series]) -> None:
         await self._restore(db, series)
         for s in series:
@@ -264,7 +276,7 @@ class Loader:
         """The newest candles of every series come before the older ones of any."""
         return min(
             (s for s in usable if s not in self.complete),
-            key=lambda s: (s in self.started, s.name != self.focus),
+            key=lambda s: (s in self.started, s.name not in self.focus),
             default=None,
         )
 
@@ -301,6 +313,8 @@ class Loader:
         )
         # Just after the next candle starts, so that the finished one is stored soon.
         every = self._refresh(s.timeframe).total_seconds()
+        if self._on_screen and s.timeframe == "1m" and s.name in self.focus:
+            every = self._on_screen.total_seconds()
         self._refresh_at[s] = time.monotonic() + every - time.time() % every + 1
 
     async def _load_older(self, db: asyncpg.Pool, s: Series) -> None:
@@ -402,7 +416,7 @@ class Prices:
         self._known: dict[tuple[Source, str], list[str]] = {}
         self._offered: list[Offered] = []
         self._can_search = False
-        self._focus: str | None = None
+        self._focus: dict[object, str] = {}  # each open window and its instrument
         self._loaders: dict[Source, Loader] = {}
         self._adding = asyncio.Lock()
         self.paused = False
@@ -528,13 +542,13 @@ class Prices:
                 price_decimals=r["price_decimals"],
             )
             for r in rows
-            if r["feed"] != self._main.id
+            if r["feed"] != self._main.id and not r["symbol"].endswith(OLDER_HISTORY)
         ]
 
         found: list[Series] = []
         for r in rows:
             if r["in_watchlist"]:
-                found += self._follow(r)
+                found += self._follow(r) + await self._older_history(r["symbol"])
         # Short timeframes first: they are quick, and they are needed first.
         found.sort(key=lambda s: list(STEPS).index(s.timeframe))
 
@@ -548,6 +562,7 @@ class Prices:
                 spans=MT5_SPAN,
                 overlap=lambda tf: 3 * STEPS[tf],
                 refresh=lambda tf: min(STEPS[tf], HOUR),
+                on_screen=timedelta(seconds=ON_SCREEN_SECONDS),
             )
             for b in self._brokers.values()
         }
@@ -558,7 +573,7 @@ class Prices:
             overlap=lambda tf: max(DAY, 2 * STEPS[tf]),
             refresh=lambda tf: max(5 * STEPS["1m"], min(STEPS[tf], HOUR)),
         )
-        self.focus(self._focus)
+        self._look()
 
     def _follow(self, row: asyncpg.Record) -> list[Series]:
         """Show this instrument's prices from now on. Returns the history to load for it."""
@@ -580,11 +595,39 @@ class Prices:
             for timeframe in STEPS
         ]
 
+    async def _older_history(self, name: str) -> list[Series]:
+        """What is still to load, once, from Yahoo. Its shorter candles do not go back enough."""
+        rows = await self._database.pool.fetch(
+            "SELECT i.*, t.timeframe FROM instruments i, unnest($2::text[]) AS t (timeframe)"
+            " WHERE i.symbol = $1 AND NOT i.in_watchlist AND NOT EXISTS (SELECT FROM history h"
+            "  WHERE h.instrument_id = i.id AND h.timeframe = t.timeframe AND h.complete)",
+            name + OLDER_HISTORY,
+            ["1d", "1w"],
+        )
+        return [
+            Series(
+                r["id"],
+                r["yfinance_symbol"],
+                r["symbol"],
+                r["timeframe"],
+                "yahoo",
+                r["asset_class"] == "fx" and r["timeframe"] == "1d",
+            )
+            for r in rows
+        ]
+
     # ------------------------------------------------------------ the watchlist
-    def focus(self, name: str | None) -> None:
-        self._focus = name
+    def focus(self, window: object, name: str | None) -> None:
+        """Tell which instrument a window shows, or None when it is closed."""
+        if name is None:
+            self._focus.pop(window, None)
+        else:
+            self._focus[window] = name
+        self._look()
+
+    def _look(self) -> None:
         for loader in self._loaders.values():
-            loader.focus = name
+            loader.look_at(set(self._focus.values()))
 
     def search(self, text: str, limit: int = 50) -> list[Offered]:
         """The instruments that match, best first."""
@@ -650,6 +693,7 @@ class Prices:
             return row["symbol"]
         self._known.setdefault((source, symbol), [row["symbol"], *row["aliases"]])
         await self._loaders[source].add(db, self._follow(row))
+        await self._loaders["yahoo"].add(db, await self._older_history(row["symbol"]))
         return row["symbol"]
 
     async def remove(self, name: str) -> None:
@@ -658,6 +702,7 @@ class Prices:
         await db.execute("UPDATE instruments SET in_watchlist = false WHERE symbol = $1", name)
         for source, loader in self._loaders.items():
             loader.remove(name)
+            loader.remove(name + OLDER_HISTORY)
             self._names[source] = {k: v for k, v in self._names[source].items() if v != name}
         self._order = [x for x in self._order if x != name]
         self._quotes.pop(name, None)
