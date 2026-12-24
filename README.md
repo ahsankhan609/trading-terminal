@@ -2,9 +2,9 @@
 
 A desktop terminal for following macro-driven markets on Windows 11. It is being built to bring prices, news, the economic calendar, macro data and a personal research library into one keyboard-driven window, with everything stored in a database on your own computer.
 
-![Macro Terminal showing the watchlist, with the database connected](docs/screenshot.png)
+![Macro Terminal showing live prices in the watchlist, and the gold price with its stored history](docs/screenshot.png)
 
-> **Early development.** Version 0.1.0 is the foundation: the app, database and settings work, but there are no prices or charts yet. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.2.0 stores price history and shows live quotes. There are no charts yet. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -12,11 +12,15 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 
 ## What works today
 
-- Desktop app with a terminal theme and a command bar: press Ctrl+K, type `GOLD`, `EURUSD` or `SET`, then Enter
-- Watchlist of 13 instruments (metals, oil, indices, forex) plus the US dollar index and the US 10-year yield for reference
+- Desktop app with a terminal theme and a command bar: press Ctrl+K, type an instrument (`GOLD`, `Nvidia`) or a screen (`SET`), then Enter
+- Watchlist of 13 instruments (metals, oil, indices, forex) plus the US dollar index and the US 10-year yield for reference. Search in the command bar, or click "+ Click to add…", to add any of the 9,000 currencies, metals, energies, indices, shares and cryptocurrencies that IC Markets offers
+- Live quotes for all of them, with a clear mark when a price is late, idle or no longer updating
+- MetaTrader 5 opened and closed together with the app
+- Price history from 1 minute to 1 month in the database, loaded in small steps that continue after a restart
+- Missing candles are found, requested again, and explained; weekends, daily breaks and holidays are not counted
 - Local PostgreSQL database with TimescaleDB for prices and pgvector for semantic search, updated by automatic migrations
 - API keys kept in Windows Credential Manager, each with a connection test
-- Read-only link to MetaTrader 5, the price source
+- Prices from IC Markets through MetaTrader 5 (read only), and from Yahoo Finance for what it does not have
 - Display timezone, accent colour and text size
 
 ## Roadmap
@@ -24,8 +28,8 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | Phase | Adds | Version | Status |
 | --- | --- | --- | --- |
 | 0 | App, database, settings, keys | 0.1.0 | Done |
-| 1 | Price history and live quotes | 0.2.0 | Next |
-| 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Planned |
+| 1 | Price history and live quotes | 0.2.0 | Done |
+| 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Next |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Planned |
 | 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Planned |
 | 5 | Article capture, semantic search, knowledge graph | 0.6.0 | Planned |
@@ -70,7 +74,7 @@ The installer is written to `app\src-tauri\target\release\bundle\nsis`. The inst
 | pnpm | `npm install -g pnpm` | Installs interface packages | `npm uninstall -g pnpm` |
 | Rust | `winget install Rustlang.Rustup` | Adds `.cargo` and `.rustup` to your user folder | `rustup self uninstall` |
 | C++ Build Tools | See below (admin) | Adds the Microsoft linker that Rust needs, about 5–7 GB | `winget uninstall Microsoft.VisualStudio.2022.BuildTools` |
-| MetaTrader 5 | [Official installer](https://www.metatrader5.com/en/download) (admin) | Supplies prices. Log in to a demo account inside it | Windows Settings > Apps > MetaTrader 5 |
+| MetaTrader 5 of IC Markets | [Official installer](https://www.icmarkets.com/global/en/forex-trading-platform-metatrader/metatrader-5) (admin) | Supplies prices. Log in inside it. The investor password is enough, and cannot trade | Windows Settings > Apps |
 
 ```powershell
 winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
@@ -91,14 +95,39 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - The shell starts the backend on a free local port with a new random token each launch. The backend rejects any request without that token, and it exits by itself when the app closes or crashes.
 - The database listens on `127.0.0.1` only, on port 5434 or the next free one. `setup.ps1` writes the port and a random password into `.env`. It is separate from any other PostgreSQL on this laptop.
 - If Docker is stopped, the app says so and reconnects when it returns.
-- Prices come from the MetaTrader 5 program, which must be open and logged in. The app connects only to the copy in `C:\Program Files\MetaTrader 5` (set `MT_MT5_TERMINAL` in `.env` to change that), and it never places orders.
+- Most prices come from MetaTrader 5. The app opens it at the start and closes it at the end, unless you had opened it yourself. It connects only to the copy in `C:\Program Files\MetaTrader 5 IC Markets Global` (set `MT_ICMARKETS_TERMINAL` in `.env` to change that), and it never places orders.
+- An IC Markets login can be saved in Settings for when its MetaTrader 5 is not logged in by itself. It is kept in Windows Credential Manager. A password that can trade is removed again, and a refused login is not tried again by itself.
 - To change the schema, add a new numbered file in `migrations`. Never edit one that has already run: the backend checks and refuses to start with it.
+
+## Price data and its limits
+
+| | IC Markets | Yahoo Finance |
+| --- | --- | --- |
+| Instruments | Everything in the watchlist except the US 10-year yield | US 10-year yield, and the history of DXY |
+| Live price | Within about 0.1 second, bid and ask | About 10 minutes late, one price, asked every minute |
+| 1-minute history | The newest 100,000 candles (about 3 months) | The last 30 days |
+| 5 to 30 minutes | 100,000 candles each, but nothing before 20 March 2023 | The last 60 days |
+| 1 and 4 hours | From 20 March 2023 | The last 2 years |
+| Daily and weekly | From 20 March 2023 | All there is |
+
+- The first load takes an hour or more, because MT5 downloads old years slowly. Live prices can pause for up to a minute at a time while it does. Loading can be paused in the app, and continues where it stopped.
+- Older history that came from other sources stays in the database but is not shown yet: MetaQuotes for the first 13 instruments (such as `GOLD.MQ`, from 2004) and Yahoo's oil futures (`WTI.YAHOO`, from 2000). A new installation does not have it. Two sources are never mixed in one series.
+- Some of those MetaQuotes candles have wrong times: silver is an hour late in the weeks between the American and European clock changes, and US100 and US500 from October 2024 to January 2025.
+- Brent and WTI are the broker's spot prices (`XBRUSD`, `XTIUSD`). They can differ by a few dollars from the futures that other sites show.
+- The live DXY is calculated from six currency pairs with the official ICE formula. IC Markets does not have the US 10-year yield, only the bond price.
+- The instrument on screen loads first. A new one shows its newest candles within seconds to a minute, and older ones follow in the background.
+- Removing an instrument from the watchlist keeps its candles. Adding it again continues from there.
+- Holidays are the US ones, so shares and indices from other countries can show their own holidays as gaps.
+- Data already stored is kept, so short timeframes grow longer than these limits while the app is used. If the app stays closed for longer than a limit, the time in between cannot be loaded any more.
+- 2m, 3m, 10m, 2h, 6h and 12h candles are calculated from the 1-minute ones, and monthly candles from the daily ones.
+- MT5 days start at midnight on the broker's clock, which for IC Markets is always 17:00 in New York.
+- MT5 volume counts price changes, not traded contracts.
 
 ## Where your data is
 
 | Data | Location | On GitHub? |
 | --- | --- | --- |
-| API keys | Windows Credential Manager, entries starting with `MacroTerminal:` | Never |
+| API keys and the optional broker login | Windows Credential Manager, entries starting with `MacroTerminal:` | Never |
 | Database password | `.env` | Never (ignored) |
 | Database | Docker volume `macro-terminal_db-data` | Never |
 | Backend log | `%LOCALAPPDATA%\local.macroterminal.app\logs\backend.log` | Never |

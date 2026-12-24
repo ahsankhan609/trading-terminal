@@ -1,4 +1,8 @@
-import type { Instrument } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { AddInstrument } from "@/components/AddInstrument";
+import { Button } from "@/components/ui/button";
+import { api, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
+import { formatDay, formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 const GROUPS = [
@@ -6,44 +10,338 @@ const GROUPS = [
   { title: "Energy", match: (i: Instrument) => i.asset_class === "energy" },
   { title: "Indices", match: (i: Instrument) => i.asset_class === "index" && !i.is_reference },
   { title: "Forex", match: (i: Instrument) => i.asset_class === "fx" },
+  { title: "Stocks", match: (i: Instrument) => i.asset_class === "stock" },
+  { title: "Funds", match: (i: Instrument) => i.asset_class === "fund" },
+  { title: "Crypto", match: (i: Instrument) => i.asset_class === "crypto" },
+  { title: "Other", match: (i: Instrument) => i.asset_class === "other" },
   { title: "Reference", match: (i: Instrument) => i.is_reference },
 ];
 
-type Props = { instruments: Instrument[]; selected: string; onSelect: (symbol: string) => void };
+const STATE_LABEL = { live: "", delayed: "late", idle: "idle", stale: "old" };
+const STATE_TEXT = {
+  live: "Live",
+  delayed: "About 10 minutes late",
+  idle: "No new price: the market is probably closed",
+  stale: "Not connected. This is the last price received",
+};
 
-export function Markets({ instruments, selected, onSelect }: Props) {
+const SOURCE_TEXT = {
+  icmarkets: "IC Markets",
+  yahoo: "Yahoo Finance",
+  calculated: "calculated from six currency pairs",
+};
+
+const formatPrice = (value: number, i: Instrument) =>
+  value.toLocaleString("en-US", { minimumFractionDigits: i.price_decimals, maximumFractionDigits: i.price_decimals });
+const formatChange = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(2)}%`;
+const changeTone = (value: number) => (value >= 0 ? "text-positive" : "text-destructive");
+
+/** A price that flashes green when it rises and red when it falls. */
+function TickPrice({ value, text, active }: { value: number; text: string; active: boolean }) {
+  const element = useRef<HTMLSpanElement>(null);
+  const previous = useRef(value);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = value;
+    if (value === before) return;
+    const colour = value > before ? "var(--positive)" : "var(--destructive)";
+    // The selected row is already bright, so only the full colour shows on it.
+    const flash = `color-mix(in srgb, ${colour} ${active ? 100 : 50}%, transparent)`;
+    element.current?.animate(
+      [{ backgroundColor: flash }, { backgroundColor: flash, offset: 0.3 }, { backgroundColor: "transparent" }],
+      700,
+    );
+    // Selecting a row must not flash it, so `active` is left out on purpose.
+  }, [value]);
+  return <span ref={element} className="-mx-1 px-1">{text}</span>;
+}
+
+function Row({ instrument: i, quote, active, onSelect }: { instrument: Instrument; quote?: Quote; active: boolean; onSelect: () => void }) {
+  const old = quote?.state === "idle" || quote?.state === "stale";
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onSelect}
+      title={i.name}
+      className={cn(
+        "grid w-full grid-cols-[4.5rem_1fr_4.5rem_2.5rem] items-baseline gap-2 border-b px-3 py-1 text-left hover:bg-muted",
+        active && "bg-primary text-primary-foreground hover:bg-primary",
+      )}
+    >
+      <span className="truncate font-semibold">{i.symbol}</span>
+      <span className={cn("text-right", old && !active && "text-muted-foreground")}>
+        {quote ? <TickPrice value={quote.bid} text={formatPrice(quote.bid, i)} active={active} /> : "–"}
+      </span>
+      <span className={cn("text-right", quote?.change_pct != null && !active && changeTone(quote.change_pct))}>
+        {quote?.change_pct != null && formatChange(quote.change_pct)}
+      </span>
+      <span className={cn("text-right", !active && "text-muted-foreground")}>{quote && STATE_LABEL[quote.state]}</span>
+    </button>
+  );
+}
+
+const TIMEFRAMES = 8; // that are loaded: 1m, 5m, 15m, 30m, 1h, 4h, 1d and 1w
+
+/** Refreshes on its own while the instrument is shown, because loading adds to it all the time. */
+function useHistory(symbol: string) {
+  const [history, setHistory] = useState<{ symbol: string; series: SeriesHistory[] }>({ symbol, series: [] });
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let stopped = false;
+    let timer: number;
+    async function poll() {
+      let wait = 5000;
+      try {
+        const series = await api.history(symbol);
+        if (stopped) return;
+        if (series.length < TIMEFRAMES) wait = 1000; // a new instrument fills up quickly
+        setHistory({ symbol, series });
+        setError("");
+      } catch (e) {
+        if (!stopped) setError((e as Error).message);
+      }
+      if (!stopped) timer = window.setTimeout(poll, wait);
+    }
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [symbol]);
+  return { series: history.symbol === symbol ? history.series : [], error };
+}
+
+function gapText(s: SeriesHistory) {
+  if (!s.checked_at) return "Not checked yet";
+  if (s.open) return `Asking again for ${s.open.toLocaleString("en-US")}`;
+  if (!s.missing && !s.quiet) return "None";
+  const parts = [];
+  if (s.missing) parts.push(`${s.missing.toLocaleString("en-US")} not at source`);
+  if (s.quiet) parts.push(`${s.quiet.toLocaleString("en-US")} quiet`);
+  return parts.join(", ");
+}
+
+function HistoryTable({ symbol, timezone }: { symbol: string; timezone: string }) {
+  const { series, error } = useHistory(symbol);
+  if (error) return <p className="mt-3 text-destructive">{error}</p>;
+  if (!series.length) return <p className="mt-3">Nothing is stored yet for {symbol}. Loading starts by itself.</p>;
+  const longest = series
+    .filter((s) => s.missing && s.longest_start && s.longest_end)
+    .sort((a, b) => span(b) - span(a))[0];
+  return (
+    <>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full max-w-4xl text-left">
+          <thead className="text-muted-foreground">
+            <tr className="border-b">
+              {["Candle", "From", "To", "Candles", "Gaps", "Status"].map((h) => (
+                <th key={h} className={cn("py-1 pr-6 font-normal whitespace-nowrap", h === "Candles" && "text-right")}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {series.map((s) => {
+              const show = (iso: string | null) =>
+                !iso ? "–" : s.timeframe === "1d" || s.timeframe === "1w" ? formatDay(iso) : formatTime(iso, timezone);
+              return (
+                <tr key={s.timeframe} className="border-b whitespace-nowrap">
+                  <td className="py-1 pr-6 font-semibold">{s.timeframe}</td>
+                  <td className="pr-6">{show(s.first_candle)}</td>
+                  <td className="pr-6">{show(s.last_candle)}</td>
+                  <td className="pr-6 text-right">{s.candles?.toLocaleString("en-US") ?? "–"}</td>
+                  <td className="pr-6">{gapText(s)}</td>
+                  <td className={s.complete ? "text-positive" : "text-primary"}>{s.complete ? "Loaded" : "Loading"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 max-w-[80ch] text-muted-foreground">
+        2m, 3m, 10m, 2h, 6h and 12h are built from the 1m candles, and 1 month from the daily ones. Weekends, daily breaks and
+        holidays are not counted as gaps. “Quiet” is up to an hour without trades. “Not at source” is longer, and was requested
+        again without result.
+      </p>
+      {longest && (
+        <p className="mt-2 max-w-[80ch] text-muted-foreground">
+          Longest gap: {formatDay(longest.longest_start!)} to {formatDay(longest.longest_end!)} ({longest.timeframe}).
+        </p>
+      )}
+    </>
+  );
+}
+
+const span = (s: SeriesHistory) => Date.parse(s.longest_end!) - Date.parse(s.longest_start!);
+
+function HistoryProgress({ history, onPause }: { history: Live["history"]; onPause: (paused: boolean) => Promise<void> }) {
+  const [error, setError] = useState("");
+  const { done, total, paused, current } = history;
+  if (!total) return null;
+  const finished = done === total;
+  return (
+    <div className="mt-2">
+      {!finished && (
+        <div className="flex max-w-4xl items-center gap-3">
+          <div
+            role="progressbar"
+            aria-label="Price history loaded"
+            aria-valuenow={done}
+            aria-valuemax={total}
+            className="h-2 flex-1 bg-muted"
+          >
+            <div className="h-full bg-primary" style={{ width: `${(100 * done) / total}%` }} />
+          </div>
+          <Button variant="outline" onClick={() => onPause(!paused).then(() => setError(""), (e: Error) => setError(e.message))}>
+            {paused ? "Continue loading" : "Pause loading"}
+          </Button>
+        </div>
+      )}
+      <p className="text-muted-foreground">
+        {finished
+          ? "Everything the sources offer is loaded."
+          : `${done} of ${total} series loaded for all instruments. ${paused ? "Paused." : (current ?? "")}`}
+        {finished && current && ` ${current}.`}
+      </p>
+      {error && <p role="alert" className="text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+const HISTORY_OPEN = "price-history-open";
+
+/** Closed until it is clicked, and then as it was left the last time. */
+function PriceHistory({ symbol, live, timezone, onPause }: { symbol: string } & Pick<Props, "live" | "timezone" | "onPause">) {
+  const [open, setOpen] = useState(() => localStorage.getItem(HISTORY_OPEN) === "true");
+  function toggle() {
+    localStorage.setItem(HISTORY_OPEN, String(!open));
+    setOpen(!open);
+  }
+  return (
+    <>
+      <h2 className="mt-8 font-semibold text-primary">
+        <button type="button" aria-expanded={open} onClick={toggle} className="cursor-pointer hover:underline">
+          <span aria-hidden className="inline-block w-5 text-left">{open ? "−" : "+"}</span>
+          Price history
+        </button>
+      </h2>
+      {open && (
+        <>
+          {live && <HistoryProgress history={live.history} onPause={onPause} />}
+          <HistoryTable symbol={symbol} timezone={timezone} />
+        </>
+      )}
+    </>
+  );
+}
+
+function OpenBroker({ broker }: { broker: Broker }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function open() {
+    setBusy(true);
+    const result = await api.checkBroker(broker.id).catch((e: Error) => ({ ok: false, message: e.message }));
+    setText(result.ok ? "" : result.message);
+    setBusy(false);
+  }
+  return (
+    <div className="border-b p-3">
+      <p className="mb-2">MetaTrader 5 of {broker.name} is closed, so its prices are not moving.</p>
+      <Button disabled={busy} onClick={open}>{busy ? "Opening…" : "Open it"}</Button>
+      {text && <p role="alert" className="mt-2 text-destructive">{text}</p>}
+    </div>
+  );
+}
+
+function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; quote?: Quote; timezone: string }) {
+  const unit = i.asset_class === "rate" ? "%" : "";
+  return (
+    <>
+      <h1 className="text-xl font-semibold text-primary">{i.symbol}</h1>
+      <p className="text-muted-foreground">{i.name}</p>
+      {quote ? (
+        <>
+          <p className="mt-4 flex flex-wrap items-baseline gap-x-4">
+            <span className={cn("text-3xl font-semibold", quote.state === "stale" && "text-muted-foreground")}>
+              {formatPrice(quote.bid, i)}{unit}
+            </span>
+            {quote.change_pct != null && (
+              <span className={changeTone(quote.change_pct)}>{formatChange(quote.change_pct)} today</span>
+            )}
+          </p>
+          {quote.ask != null && (
+            <p className="mt-1 text-muted-foreground">
+              Bid {formatPrice(quote.bid, i)} · Ask {formatPrice(quote.ask, i)} · Spread{" "}
+              {(quote.ask - quote.bid).toFixed(i.price_decimals + 1)}
+            </p>
+          )}
+          <p className="mt-1 text-muted-foreground">
+            {STATE_TEXT[quote.state]} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
+          </p>
+        </>
+      ) : (
+        <p className="mt-4 text-muted-foreground">Waiting for the first price.</p>
+      )}
+    </>
+  );
+}
+
+function RemoveInstrument({ symbol, onRemove }: { symbol: string; onRemove: Props["onRemove"] }) {
+  const [error, setError] = useState("");
+  return (
+    <div className="mt-8 flex flex-wrap items-center gap-3">
+      <Button variant="outline" onClick={() => onRemove(symbol).catch((e: Error) => setError(e.message))}>
+        Remove from watchlist
+      </Button>
+      <span className="text-muted-foreground">Its saved history stays, and you can add it again.</span>
+      {error && <span role="alert" className="text-destructive">{error}</span>}
+    </div>
+  );
+}
+
+type Props = {
+  instruments: Instrument[];
+  selected: string;
+  onSelect: (symbol: string) => void;
+  live: Live | null;
+  timezone: string;
+  onAdd: (found: Offered) => Promise<void>;
+  onRemove: (symbol: string) => Promise<void>;
+  onPause: (paused: boolean) => Promise<void>;
+};
+
+export function Markets({ instruments, selected, onSelect, live, timezone, onAdd, onRemove, onPause }: Props) {
   const current = instruments.find((i) => i.symbol === selected);
+  const quotes = new Map(live?.quotes.map((q) => [q.symbol, q]));
   return (
     <div className="flex h-full">
-      <section aria-label="Watchlist" className="w-80 shrink-0 overflow-y-auto border-r">
-        {GROUPS.map((group) => (
-          <div key={group.title}>
-            <h2 className="border-b bg-muted px-3 py-1 font-semibold text-muted-foreground">{group.title}</h2>
-            {instruments.filter(group.match).map((i) => (
-              <button
-                key={i.symbol}
-                type="button"
-                aria-pressed={i.symbol === selected}
-                onClick={() => onSelect(i.symbol)}
-                className={cn(
-                  "flex w-full gap-3 border-b px-3 py-1 text-left hover:bg-muted",
-                  i.symbol === selected && "bg-primary text-primary-foreground hover:bg-primary",
-                )}
-              >
-                <span className="w-16 shrink-0 font-semibold">{i.symbol}</span>
-                <span className="truncate">{i.name}</span>
-              </button>
-            ))}
-          </div>
-        ))}
+      <section aria-label="Watchlist" className="w-88 shrink-0 overflow-y-auto border-r">
+        {live?.brokers.filter((b) => b.state === "closed").map((b) => <OpenBroker key={b.id} broker={b} />)}
+        {GROUPS.map(({ title, match }) => {
+          const members = instruments.filter(match);
+          if (!members.length) return null;
+          return (
+            <div key={title}>
+              <h2 className="border-b bg-muted px-3 py-1 font-semibold text-muted-foreground">{title}</h2>
+              {members.map((i) => (
+                <Row
+                  key={i.symbol}
+                  instrument={i}
+                  quote={quotes.get(i.symbol)}
+                  active={i.symbol === selected}
+                  onSelect={() => onSelect(i.symbol)}
+                />
+              ))}
+            </div>
+          );
+        })}
+        <AddInstrument onAdd={onAdd} />
       </section>
       {current && (
-        <section className="min-w-0 flex-1 p-4">
-          <h1 className="text-xl font-semibold text-primary">{current.symbol}</h1>
-          <p className="text-muted-foreground">{current.name}</p>
-          <p className="mt-6 max-w-[60ch]">
-            No prices yet. Phase 1 loads history and live quotes from MetaTrader 5, and Phase 2 puts the chart here.
-          </p>
+        <section className="min-w-0 flex-1 overflow-y-auto p-4">
+          <Detail instrument={current} quote={quotes.get(current.symbol)} timezone={timezone} />
+          <PriceHistory symbol={current.symbol} live={live} timezone={timezone} onPause={onPause} />
+          <RemoveInstrument key={current.symbol} symbol={current.symbol} onRemove={onRemove} />
         </section>
       )}
     </div>

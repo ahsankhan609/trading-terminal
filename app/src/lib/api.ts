@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { useEffect, useRef, useState } from "react";
 
 export type Health = {
   state: "connecting" | "connected" | "error";
@@ -12,15 +13,63 @@ export type Settings = {
   timezone: string | null;
   accent: "amber" | "orange" | "green";
   font_size: number;
+  history_paused: boolean;
 };
 
 export type Instrument = {
   symbol: string;
   name: string;
-  asset_class: "metal" | "energy" | "index" | "fx" | "rate";
+  asset_class: "metal" | "energy" | "index" | "fx" | "rate" | "stock" | "fund" | "crypto" | "other";
   is_reference: boolean;
   price_decimals: number;
   aliases: string[];
+};
+
+/** An instrument that can be added to the watchlist. `added_as` is its name there, if it already is. */
+export type Offered = Pick<Instrument, "symbol" | "name" | "asset_class" | "price_decimals"> & {
+  label: string;
+  source: "icmarkets" | "yahoo";
+  added_as: string | null;
+};
+
+export type Quote = {
+  symbol: string;
+  source: "icmarkets" | "yahoo" | "calculated";
+  bid: number;
+  ask: number | null;
+  change_pct: number | null;
+  time: string;
+  /** idle: the market is not trading. stale: the source is not connected. */
+  state: "live" | "delayed" | "idle" | "stale";
+};
+
+export type SourceStatus = {
+  state: "connecting" | "ok" | "downloading" | "busy" | "closed" | "error";
+  message: string;
+};
+
+export type Broker = SourceStatus & { id: "icmarkets"; name: string };
+
+export type Live = {
+  brokers: Broker[];
+  yahoo: SourceStatus;
+  quotes: Quote[];
+  history: { done: number; total: number; paused: boolean; current: string | null };
+};
+
+export type SeriesHistory = {
+  symbol: string;
+  timeframe: string;
+  first_candle: string | null;
+  last_candle: string | null;
+  candles: number | null;
+  complete: boolean;
+  checked_at: string | null;
+  open: number;
+  quiet: number;
+  missing: number;
+  longest_start: string | null;
+  longest_end: string | null;
 };
 
 export type Provider = {
@@ -30,6 +79,8 @@ export type Provider = {
   signup_url: string;
   enabled: boolean;
   configured: boolean;
+  /** A login for MetaTrader 5 instead of an API key. */
+  broker: boolean;
   fields: { id: string; label: string; secret: boolean }[];
 };
 
@@ -52,15 +103,18 @@ async function locateBackend(): Promise<Backend> {
 
 let backend: Promise<Backend> | undefined;
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function findBackend(): Promise<Backend> {
   backend ??= locateBackend();
-  let target: Backend;
   try {
-    target = await backend;
+    return await backend;
   } catch (error) {
     backend = undefined;
     throw error instanceof Error ? error : new Error(String(error));
   }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const target = await findBackend();
 
   let response: Response;
   try {
@@ -84,11 +138,60 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   health: () => request<Health>("GET", "/health"),
   instruments: () => request<Instrument[]>("GET", "/instruments"),
+  searchSymbols: (search: string) => request<Offered[]>("GET", `/symbols?search=${encodeURIComponent(search)}`),
+  addInstrument: ({ symbol, source }: Offered) => request<{ symbol: string }>("POST", "/instruments", { symbol, source }),
+  removeInstrument: (symbol: string) => request<null>("DELETE", `/instruments/${encodeURIComponent(symbol)}`),
   settings: () => request<Settings>("GET", "/settings"),
+  history: (symbol: string) => request<SeriesHistory[]>("GET", `/history?symbol=${encodeURIComponent(symbol)}`),
   saveSettings: (changes: Partial<Settings>) => request<Settings>("PUT", "/settings", changes),
   providers: () => request<Provider[]>("GET", "/credentials"),
   saveKey: (id: string, values: Record<string, string>) => request<Provider>("PUT", `/credentials/${id}`, values),
   deleteKey: (id: string) => request<Provider>("DELETE", `/credentials/${id}`),
   testKey: (id: string) => request<TestResult>("POST", `/credentials/${id}/test`),
-  checkMt5: () => request<TestResult>("POST", "/mt5/check"),
+  checkBroker: (id: Broker["id"]) => request<TestResult>("POST", `/brokers/${id}/check`),
 };
+
+/**
+ * Quotes and price-source status, pushed by the backend. Null while there is no connection.
+ * The backend is told which instrument is on screen, because it loads that one's history first.
+ */
+export function useLive(selected: string): Live | null {
+  const [live, setLive] = useState<Live | null>(null);
+  const latest = useRef(selected);
+  const open = useRef<WebSocket>(null);
+  useEffect(() => {
+    latest.current = selected;
+    if (open.current?.readyState === WebSocket.OPEN) open.current.send(selected);
+  }, [selected]);
+  useEffect(() => {
+    let socket: WebSocket | undefined;
+    let timer: number | undefined;
+    let stopped = false;
+    const retry = () => {
+      if (stopped) return;
+      setLive(null);
+      timer = window.setTimeout(connect, 1000);
+    };
+    async function connect() {
+      try {
+        const { url, token } = await findBackend();
+        if (stopped) return;
+        // A WebSocket cannot carry the token in a header, so it goes in as the subprotocol.
+        socket = new WebSocket(url.replace("http", "ws") + "/live", token);
+        open.current = socket;
+        socket.onopen = () => open.current?.send(latest.current);
+        socket.onmessage = (event) => setLive(JSON.parse(event.data) as Live);
+        socket.onclose = retry;
+      } catch {
+        retry();
+      }
+    }
+    void connect();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      socket?.close();
+    };
+  }, []);
+  return live;
+}

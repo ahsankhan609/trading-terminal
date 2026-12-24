@@ -1,3 +1,4 @@
+import asyncio
 import os
 import uuid
 
@@ -8,6 +9,7 @@ from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
 from macro_terminal.config import Config
+from macro_terminal.database import Database
 
 TOKEN = "test-token-0123456789"
 
@@ -43,13 +45,13 @@ def memory_keyring():
 @pytest.fixture
 def offline_config():
     """Points at a port where nothing listens."""
-    return Config(_env_file=None, db_port=1, db_password="unused", api_token=TOKEN)
+    return Config(_env_file=None, db_port=1, db_password="unused", api_token=TOKEN, prices=False)
 
 
 @pytest.fixture
 async def db_config():
     """A throwaway database, so tests never touch the real one."""
-    base = Config(api_token=TOKEN)
+    base = Config(api_token=TOKEN, prices=False)
     password = base.db_password.get_secret_value()
     name = f"mt_test_{os.getpid()}_{uuid.uuid4().hex[:8]}"
     admin = await asyncpg.connect(
@@ -67,3 +69,16 @@ async def db_config():
             await admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
     finally:
         await admin.close()
+
+
+@pytest.fixture
+async def database(db_config):
+    db = Database(db_config)
+    task = asyncio.create_task(db.supervise())
+    async with asyncio.timeout(30):
+        while db.status.state != "connected":
+            assert db.status.state != "error", db.status.message
+            await asyncio.sleep(0.05)
+    yield db
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)

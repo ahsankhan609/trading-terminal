@@ -4,20 +4,25 @@ import logging
 import os
 import sys
 import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 
 import uvicorn
 
-from .api import create_app
+from .api import brokers_for, create_app
 from .config import Config
 
 
-def _exit_when_parent_closes_stdin() -> None:
+def _exit_when_parent_closes_stdin(clean_up: Callable[[], None]) -> None:
     """The desktop app holds our stdin open. End of file means it quit or crashed."""
 
     def watch() -> None:
         while sys.stdin.buffer.read(1):
             pass
-        os._exit(0)
+        try:
+            clean_up()
+        finally:
+            os._exit(0)
 
     threading.Thread(target=watch, daemon=True).start()
 
@@ -30,11 +35,19 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 
-    if os.environ.get("MT_PARENT_WATCH") == "1":
-        _exit_when_parent_closes_stdin()
-
     config = Config()
-    uvicorn.run(create_app(config), host="127.0.0.1", port=config.api_port, access_log=False)
+    brokers = brokers_for(config)
+
+    def close_mt5() -> None:
+        with ThreadPoolExecutor() as pool:  # together, because each can take 20 seconds
+            list(pool.map(lambda broker: broker.program.close(), brokers))
+
+    if os.environ.get("MT_PARENT_WATCH") == "1":
+        _exit_when_parent_closes_stdin(close_mt5)
+
+    uvicorn.run(
+        create_app(config, brokers), host="127.0.0.1", port=config.api_port, access_log=False
+    )
 
 
 if __name__ == "__main__":

@@ -72,3 +72,16 @@ async def test_x_is_a_disabled_placeholder(client):
 
 async def test_testing_without_a_saved_key(client):
     assert (await client.post("/credentials/fred/test", headers=AUTH)).status_code == 409
+
+
+async def test_the_broker_login_is_checked_and_never_sent_back(client):
+    url = "/credentials/icmarkets"
+    values = {"login": "12 34", "password": "investor-secret", "server": "B-Live"}
+    assert (await client.put(url, headers=AUTH, json=values)).status_code == 422
+    r = await client.put(url, headers=AUTH, json=values | {"login": " 987654 "})
+    assert r.json()["configured"]
+    everything = r.text + (await client.get("/credentials", headers=AUTH)).text
+    assert "987654" not in everything
+    assert "investor-secret" not in everything
+    r = await client.put(url, headers=AUTH, json={"login": "x1"})
+    assert r.status_code == 422

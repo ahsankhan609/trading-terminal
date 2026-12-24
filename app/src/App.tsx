@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CommandBar } from "@/components/CommandBar";
 import { StatusBar } from "@/components/StatusBar";
-import { api, BackendUnreachable, type Health, type Instrument, type Settings as SettingsData } from "@/lib/api";
+import { api, BackendUnreachable, type Health, type Instrument, type Offered, type Settings as SettingsData, useLive } from "@/lib/api";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -52,6 +52,7 @@ export default function App() {
   const health = useHealth();
   const [screen, setScreen] = useState<ScreenId>("markets");
   const [selected, setSelected] = useState("GOLD");
+  const live = useLive(selected);
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -80,6 +81,13 @@ export default function App() {
     document.documentElement.style.fontSize = `${settings.font_size}px`;
   }, [settings]);
 
+  async function add(found: Offered) {
+    const { symbol } = await api.addInstrument(found);
+    setInstruments(await api.instruments());
+    setSelected(symbol);
+    setScreen("markets");
+  }
+
   const current = SCREENS.find((s) => s.id === screen)!;
   return (
     <div className="flex h-full flex-col">
@@ -90,6 +98,7 @@ export default function App() {
           setSelected(symbol);
           setScreen("markets");
         }}
+        onAdd={add}
       />
       <nav aria-label="Screens" className="flex shrink-0 overflow-x-auto border-b">
         {SCREENS.map((s) => (
@@ -124,10 +133,24 @@ export default function App() {
             onSave={async (changes) => setSettings(await api.saveSettings(changes))}
           />
         ) : (
-          <Markets instruments={instruments} selected={selected} onSelect={setSelected} />
+          <Markets
+            instruments={instruments}
+            selected={selected}
+            onSelect={setSelected}
+            live={live}
+            timezone={settings.timezone ?? systemTimezone}
+            onAdd={add}
+            onRemove={async (symbol) => {
+              await api.removeInstrument(symbol);
+              const left = await api.instruments();
+              setInstruments(left);
+              setSelected(left[0]?.symbol ?? "");
+            }}
+            onPause={async (history_paused) => setSettings(await api.saveSettings({ history_paused }))}
+          />
         )}
       </main>
-      <StatusBar health={health} timezone={settings?.timezone ?? systemTimezone} />
+      <StatusBar health={health} live={live} timezone={settings?.timezone ?? systemTimezone} />
     </div>
   );
 }

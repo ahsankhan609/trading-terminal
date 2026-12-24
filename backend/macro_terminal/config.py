@@ -20,8 +20,12 @@ class Config(BaseSettings):
     db_user: str = "macro"
     db_password: SecretStr
 
-    # MT_MT5_TERMINAL in .env overrides this if MT5 is installed somewhere else.
-    mt5_terminal: Path = Path(os.environ["ProgramFiles"]) / "MetaTrader 5" / "terminal64.exe"
+    # MT_ICMARKETS_TERMINAL in .env overrides this if MT5 is installed somewhere else.
+    icmarkets_terminal: Path = (
+        Path(os.environ["ProgramFiles"]) / "MetaTrader 5 IC Markets Global" / "terminal64.exe"
+    )
+
+    prices: bool = True  # tests turn this off, so they never open MT5 or call Yahoo
 
     api_port: int = 8765
     # The desktop app creates a new token on every launch. Without it, any web page

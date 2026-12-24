@@ -13,6 +13,7 @@ class AppSettings(BaseModel):
     timezone: str | None = None  # None until the app detects it from Windows on first run
     accent: Literal["amber", "orange", "green"] = "amber"
     font_size: int = Field(default=13, ge=11, le=17)
+    history_paused: bool = False  # stops loading older candles; new ones are still stored
 
     @field_validator("timezone")
     @classmethod

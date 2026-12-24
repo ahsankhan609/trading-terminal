@@ -1,6 +1,6 @@
 [project]
 name = "macro-terminal"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.14"
 dependencies = [
     "asyncpg>=0.32.0",
@@ -8,6 +8,7 @@ dependencies = [
     "httpx>=0.29.0",
     "keyring>=25.7.0",
     "metatrader5>=5.0.6231",
+    "psutil>=7.2.2",
     "pydantic-settings>=2.16.4",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.58.0",

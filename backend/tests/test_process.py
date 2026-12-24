@@ -27,6 +27,7 @@ def process():
         "MT_API_PORT": str(port),
         "MT_API_TOKEN": TOKEN,
         "MT_PARENT_WATCH": "1",
+        "MT_PRICES": "false",  # never open the real MT5
         "MT_DB_PORT": "1",
         "MT_DB_PASSWORD": "unused",
     }

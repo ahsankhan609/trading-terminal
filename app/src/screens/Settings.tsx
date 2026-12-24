@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauri } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { api, type Health, type Provider, type Settings as SettingsData, type TestResult } from "@/lib/api";
+import { api, type Broker, type Health, type Provider, type Settings as SettingsData, type TestResult } from "@/lib/api";
 import { systemTimezone, timezones } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -56,13 +56,14 @@ function ProviderRow({ provider, onChange }: { provider: Provider; onChange: (pr
   }
 
   const typed = provider.fields.some((f) => values[f.id]?.trim());
-  const status = !provider.enabled ? "Not available yet" : provider.configured ? "Key saved" : "No key";
+  const noun = provider.broker ? "login" : "key";
+  const status = !provider.enabled ? "Not available yet" : provider.configured ? `Saved ${noun}` : `No ${noun} saved`;
   return (
     <form onSubmit={save} className={cn("border bg-card p-3", !provider.enabled && "opacity-70")}>
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h3 className="font-semibold">{provider.name}</h3>
         <span className={provider.configured ? "text-positive" : "text-muted-foreground"}>{status}</span>
-        {provider.enabled && (
+        {provider.enabled && !provider.broker && (
           <a
             href={provider.signup_url}
             target="_blank"
@@ -96,13 +97,13 @@ function ProviderRow({ provider, onChange }: { provider: Provider; onChange: (pr
             ))}
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={!typed || busy !== null}>{busy === "save" ? "Saving…" : "Save key"}</Button>
+            <Button type="submit" disabled={!typed || busy !== null}>{busy === "save" ? "Saving…" : `Save ${noun}`}</Button>
             <Button
               variant="outline"
               disabled={!provider.configured || typed || busy !== null}
               onClick={() => run("test", () => api.testKey(provider.id))}
             >
-              {busy === "test" ? "Testing…" : "Test connection"}
+              {busy === "test" ? "Testing…" : provider.broker ? "Log in now" : "Test connection"}
             </Button>
             {provider.configured && (
               <Button
@@ -111,11 +112,11 @@ function ProviderRow({ provider, onChange }: { provider: Provider; onChange: (pr
                 onClick={() =>
                   run("remove", async () => {
                     onChange(await api.deleteKey(provider.id));
-                    return { ok: true, message: "Key removed." };
+                    return { ok: true, message: `The ${noun} was removed.` };
                   })
                 }
               >
-                Remove key
+                Remove {noun}
               </Button>
             )}
             <span role="status" className={result?.ok ? "text-positive" : "text-destructive"}>{result?.message}</span>
@@ -126,7 +127,7 @@ function ProviderRow({ provider, onChange }: { provider: Provider; onChange: (pr
   );
 }
 
-function Mt5Row() {
+function BrokerRow({ id, name }: Pick<Broker, "id" | "name">) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
 
@@ -134,7 +135,7 @@ function Mt5Row() {
     setBusy(true);
     setResult(null);
     try {
-      setResult(await api.checkMt5());
+      setResult(await api.checkBroker(id));
     } catch (error) {
       setResult({ ok: false, message: errorText(error) });
     } finally {
@@ -143,16 +144,10 @@ function Mt5Row() {
   }
 
   return (
-    <div className="border bg-card p-3">
-      <h3 className="font-semibold">MetaTrader 5</h3>
-      <p className="mb-3 max-w-[70ch] text-muted-foreground">
-        Log in to a demo account inside MT5 itself. No key or password is needed here, and this app only reads prices: it
-        never places orders. MT5 must stay open for live prices.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={busy} onClick={check}>{busy ? "Checking…" : "Open and check MT5"}</Button>
-        <span role="status" className={result?.ok ? "text-positive" : "text-destructive"}>{result?.message}</span>
-      </div>
+    <div className="flex flex-wrap items-center gap-2 border bg-card p-3">
+      <h3 className="w-28 font-semibold">{name}</h3>
+      <Button disabled={busy} onClick={check}>{busy ? "Checking…" : "Open and check"}</Button>
+      <span role="status" className={result?.ok ? "text-positive" : "text-destructive"}>{result?.message}</span>
     </div>
   );
 }
@@ -164,6 +159,8 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
   useEffect(() => {
     api.providers().then(setProviders, (e) => setError(errorText(e)));
   }, []);
+
+  const update = (next: Provider) => setProviders((all) => all.map((x) => (x.id === next.id ? next : x)));
 
   const save = (changes: Partial<SettingsData>) => {
     setError("");
@@ -177,7 +174,21 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
         <p role="alert" className="text-destructive">{error}</p>
 
         <Section title="Prices">
-          <Mt5Row />
+          <p className="mb-3 max-w-[70ch] text-muted-foreground">
+            Prices come from the MetaTrader 5 of IC Markets. Log in there: no password is needed here. This app only reads
+            prices and never places orders. For a live account, use its investor password, which cannot trade. The app opens
+            MetaTrader 5 when it starts and closes it when you leave, unless you opened it yourself.
+          </p>
+          <div className="space-y-2">
+            <BrokerRow id="icmarkets" name="IC Markets" />
+            {providers.filter((p) => p.broker).map((p) => (
+              <ProviderRow key={p.id} provider={p} onChange={update} />
+            ))}
+          </div>
+          <p className="mt-3 max-w-[70ch] text-muted-foreground">
+            Saving a login is optional, because MetaTrader 5 remembers its own. It stays in Windows Credential Manager on this
+            laptop. “Log in now” makes that MetaTrader 5 read only: to trade there, log in again with your main password.
+          </p>
         </Section>
 
         <Section title="API keys">
@@ -186,12 +197,8 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
             never shown again.
           </p>
           <div className="space-y-2">
-            {providers.map((p) => (
-              <ProviderRow
-                key={p.id}
-                provider={p}
-                onChange={(next) => setProviders((all) => all.map((x) => (x.id === next.id ? next : x)))}
-              />
+            {providers.filter((p) => !p.broker).map((p) => (
+              <ProviderRow key={p.id} provider={p} onChange={update} />
             ))}
           </div>
         </Section>

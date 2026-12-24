@@ -9,22 +9,9 @@ import pytest
 from conftest import TOKEN
 
 from macro_terminal.api import create_app
-from macro_terminal.database import Database, MigrationError, migrate
+from macro_terminal.database import MigrationError, migrate
 
 AUTH = {"X-MT-Token": TOKEN}
-
-
-@pytest.fixture
-async def database(db_config):
-    db = Database(db_config)
-    task = asyncio.create_task(db.supervise())
-    async with asyncio.timeout(30):
-        while db.status.state != "connected":
-            assert db.status.state != "error", db.status.message
-            await asyncio.sleep(0.05)
-    yield db
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_schema_matches_the_plan(database):
@@ -37,6 +24,8 @@ async def test_schema_matches_the_plan(database):
     assert tables == {
         "instruments",
         "candles",
+        "history",
+        "gaps",
         "news",
         "news_instruments",
         "documents",
@@ -52,8 +41,17 @@ async def test_schema_matches_the_plan(database):
     }
     assert database.status.timescaledb
     assert database.status.pgvector
-    assert await database.pool.fetchval("SELECT count(*) FROM instruments") == 15
+    assert await database.pool.fetchval("SELECT count(*) FROM instruments WHERE in_watchlist") == 15
     assert await database.pool.fetchval("SELECT count(*) FROM instruments WHERE is_reference") == 2
+
+
+async def test_icmarkets_took_over_and_the_older_history_stays(database):
+    rows = await database.pool.fetch("SELECT symbol, feed, in_watchlist FROM instruments")
+    found = {r["symbol"]: (r["feed"], r["in_watchlist"]) for r in rows}
+    assert found["GOLD"] == found["BRENT"] == ("icmarkets", True)
+    assert found["GOLD.MQ"] == ("mt5", False)
+    assert found["BRENT.YAHOO"] == ("yahoo", False)
+    assert not any(symbol.endswith(".IC") for symbol in found)
 
 
 async def test_candles_is_a_compressed_hypertable_and_upserts(database):
@@ -128,6 +126,7 @@ async def test_settings_round_trip(db_config):
             "timezone": "Asia/Karachi",
             "accent": "amber",
             "font_size": 15,
+            "history_paused": False,
         }
         for bad in ({"timezone": "Mars/Base"}, {"font_size": 99}, {"nope": 1}):
             assert (await client.put("/settings", headers=AUTH, json=bad)).status_code == 422

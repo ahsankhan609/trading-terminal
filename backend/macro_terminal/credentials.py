@@ -1,4 +1,4 @@
-"""Provider API keys, kept only in Windows Credential Manager."""
+"""Provider API keys and the broker login, kept only in Windows Credential Manager."""
 
 from dataclasses import dataclass
 
@@ -21,6 +21,7 @@ class Provider:
     signup_url: str
     fields: tuple[Field, ...]
     enabled: bool = True
+    broker: bool = False  # a login for MetaTrader 5 instead of a key
 
 
 API_KEY = Field("api_key", "API key")
@@ -63,6 +64,18 @@ PROVIDERS = {
             "https://developer.x.com",
             (API_KEY,),
             enabled=False,
+        ),
+        Provider(
+            "icmarkets",
+            "IC Markets login",
+            "Only used when its MetaTrader 5 is not logged in by itself",
+            "https://secure.icmarkets.com",
+            (
+                Field("login", "Account number", secret=False),
+                Field("password", "Investor password (read only)"),
+                Field("server", "Server, as in the MetaTrader 5 title bar", secret=False),
+            ),
+            broker=True,
         ),
     )
 }

@@ -3,26 +3,44 @@
 import asyncio
 import contextlib
 import hmac
+import time
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    WebSocketException,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.requests import HTTPConnection
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from . import __doc__ as description
-from . import credentials, mt5
+from . import credentials, history, mt5
+from .candles import ICMARKETS_CLOCK
 from .config import Config
 from .connection_tests import TestResult, run_test
 from .credentials import PROVIDERS, Provider
 from .database import Database, DatabaseStatus, DatabaseUnavailable
+from .prices import Broker, Offered, Prices, Source, UnknownSymbol
 from .settings import AppSettings, load_settings, save_settings
+from .yahoo import Yahoo
 
 ALLOWED_ORIGINS = [
     "http://tauri.localhost",  # the installed app on Windows
     "http://localhost:1420",  # the Vite dev server
 ]
+
+PUSH_SECONDS = 0.03  # a new price is sent within this time
+STATUS_SECONDS = 0.5  # and everything else within this
 
 
 class CredentialField(BaseModel):
@@ -38,6 +56,7 @@ class ProviderStatus(BaseModel):
     signup_url: str
     enabled: bool
     configured: bool
+    broker: bool
     fields: list[CredentialField]
 
 
@@ -50,6 +69,21 @@ class Instrument(BaseModel):
     aliases: list[str]
 
 
+class SeriesHistory(BaseModel):
+    symbol: str
+    timeframe: str
+    first_candle: datetime | None
+    last_candle: datetime | None
+    candles: int | None  # None until the first gap check
+    complete: bool
+    checked_at: datetime | None
+    open: int
+    quiet: int
+    missing: int
+    longest_start: datetime | None
+    longest_end: datetime | None
+
+
 def _provider_status(provider: Provider) -> ProviderStatus:
     return ProviderStatus(
         id=provider.id,
@@ -58,6 +92,7 @@ def _provider_status(provider: Provider) -> ProviderStatus:
         signup_url=provider.signup_url,
         enabled=provider.enabled,
         configured=provider.enabled and credentials.read(provider) is not None,
+        broker=provider.broker,
         fields=[CredentialField(id=f.id, label=f.label, secret=f.secret) for f in provider.fields],
     )
 
@@ -69,20 +104,51 @@ def _enabled_provider(provider_id: str) -> Provider:
     return provider
 
 
-def create_app(config: Config) -> FastAPI:
+def brokers_for(config: Config) -> list[Broker]:
+    terminal = config.icmarkets_terminal
+    return [
+        Broker(
+            "icmarkets",
+            "IC Markets",
+            ICMARKETS_CLOCK,
+            mt5.Mt5Link(terminal, provider="icmarkets"),
+            mt5.Mt5Program(terminal),
+        )
+    ]
+
+
+def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     database = Database(config)
+    brokers = brokers or brokers_for(config)
+    prices = Prices(database, brokers, Yahoo())
     expected_token = config.api_token.get_secret_value().encode()
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        supervisor = asyncio.create_task(database.supervise())
+        tasks = [asyncio.create_task(database.supervise())]
+        if config.prices:
+            tasks.append(asyncio.create_task(prices.run()))
         yield
-        supervisor.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await supervisor
+        for task in reversed(tasks):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
-    def require_token(x_mt_token: Annotated[str, Header()] = "") -> None:
-        if not hmac.compare_digest(x_mt_token.encode(), expected_token):
+    def broker_status(broker_id: str, *, log_in: bool) -> TestResult:
+        program = next((b.program for b in brokers if b.id == broker_id), None)
+        if program is None:
+            raise HTTPException(404, "Unknown broker.")
+        program.open()
+        status = mt5.check(program.terminal, broker_id, log_in=log_in)
+        return TestResult(ok=status.ok, message=status.message)
+
+    def require_token(connection: HTTPConnection) -> None:
+        # A browser cannot add headers to a WebSocket, except for the list of subprotocols.
+        live = connection.scope["type"] == "websocket"
+        token = connection.headers.get("sec-websocket-protocol" if live else "x-mt-token", "")
+        if not hmac.compare_digest(token.encode(), expected_token):
+            if live:
+                raise WebSocketException(1008, "Missing or wrong API token.")
             raise HTTPException(401, "Missing or wrong API token.")
 
     app = FastAPI(
@@ -113,9 +179,62 @@ def create_app(config: Config) -> FastAPI:
     async def instruments() -> list[Instrument]:
         rows = await database.pool.fetch(
             "SELECT symbol, name, asset_class, is_reference, price_decimals, aliases"
-            " FROM instruments ORDER BY sort_order"
+            " FROM instruments WHERE in_watchlist ORDER BY sort_order"
         )
         return [Instrument(**r) for r in rows]
+
+    @app.get("/symbols")
+    async def symbols(search: str) -> list[Offered]:
+        if not prices.can_search:
+            raise HTTPException(
+                409, "IC Markets is not connected yet, so its instruments cannot be searched."
+            )
+        return prices.search(search)
+
+    @app.post("/instruments")
+    async def add_instrument(
+        symbol: Annotated[str, Body()], source: Annotated[Source, Body()]
+    ) -> dict[str, str]:
+        """`symbol` is the source's name. The answer has ours, which can be different."""
+        try:
+            return {"symbol": await prices.add(symbol, source)}
+        except UnknownSymbol:
+            raise HTTPException(404, "This instrument was not found.") from None
+
+    @app.delete("/instruments/{symbol:path}")
+    async def remove_instrument(symbol: str) -> None:
+        await prices.remove(symbol)
+
+    @app.get("/history")
+    async def price_history(symbol: str) -> list[SeriesHistory]:
+        return [SeriesHistory(**r) for r in await history.overview(database.pool, [symbol])]
+
+    @app.websocket("/live")
+    async def live(socket: WebSocket) -> None:
+        """Send quotes and status whenever they change."""
+        await socket.accept(subprotocol=socket.headers["sec-websocket-protocol"])
+
+        async def push() -> None:
+            sent, version, checked = "", -1, 0.0
+            while True:
+                now = time.monotonic()
+                if version != prices.version or now - checked > STATUS_SECONDS:
+                    version, checked = prices.version, now
+                    message = prices.snapshot().model_dump_json()
+                    if message != sent:
+                        await socket.send_text(message)
+                        sent = message
+                await asyncio.sleep(PUSH_SECONDS)
+
+        sender = asyncio.create_task(push())
+        try:
+            while True:  # the app sends the instrument on screen, whose history loads first
+                prices.focus(await socket.receive_text())
+        except WebSocketDisconnect:
+            pass
+        finally:
+            sender.cancel()
+            await asyncio.gather(sender, return_exceptions=True)
 
     @app.get("/settings")
     async def get_settings() -> AppSettings:
@@ -124,10 +243,12 @@ def create_app(config: Config) -> FastAPI:
     @app.put("/settings")
     async def put_settings(changes: Annotated[dict[str, Any], Body()]) -> AppSettings:
         try:
-            return await save_settings(database.pool, changes)
+            saved = await save_settings(database.pool, changes)
         except ValidationError as exc:
             fields = ", ".join(str(e["loc"][0]) for e in exc.errors())
             raise HTTPException(422, f"Invalid value for: {fields}.") from None
+        prices.paused = saved.history_paused
+        return saved
 
     # Plain `def` endpoints run in a thread, so Credential Manager never blocks the event loop.
     @app.get("/credentials")
@@ -146,6 +267,8 @@ def create_app(config: Config) -> FastAPI:
             raise HTTPException(422, "Unknown field.")
         if given.keys() != known and credentials.read(provider) is None:
             raise HTTPException(422, "Fill in every field.")
+        if provider.broker and not given.get("login", "0").isdecimal():
+            raise HTTPException(422, "The account number has only digits.")
         credentials.write(provider, given)
         return _provider_status(provider)
 
@@ -161,10 +284,12 @@ def create_app(config: Config) -> FastAPI:
         keys = await asyncio.to_thread(credentials.read, provider)
         if keys is None:
             raise HTTPException(409, "Save a key first.")
+        if provider.broker:
+            return await asyncio.to_thread(broker_status, provider.id, log_in=True)
         return await run_test(provider.id, keys)
 
-    @app.post("/mt5/check")
-    def check_mt5() -> mt5.Mt5Status:
-        return mt5.check(config.mt5_terminal)
+    @app.post("/brokers/{broker_id}/check")
+    def check_broker(broker_id: str) -> TestResult:
+        return broker_status(broker_id, log_in=False)
 
     return app

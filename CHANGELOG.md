@@ -2,6 +2,32 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
+## [0.2.0] - 2026-12-24
+
+Prices: history for all 15 instruments is stored in the database, and quotes update while the app is open.
+
+### Added
+
+- Price history in 1m, 5m, 15m, 30m, 1h, 4h, 1d and 1w candles from IC Markets, and for DXY and the US 10-year yield from Yahoo Finance.
+- 2m, 3m, 10m, 2h, 6h, 12h and monthly candles, calculated by the database.
+- Loading works in small steps, can be paused, and continues where it stopped after a restart.
+- A gap check that recognises weekends, daily breaks and holidays, asks the source again for anything else, and reports what the source does not have.
+- "Click to add" under the watchlist: search everything IC Markets offers by symbol or name and add it. The newest candles of a new instrument load first, then the older ones in the background. Instruments can also be removed; their history stays.
+- The history of the instrument on screen loads before the others. The "Price history" details open and close with a click.
+- Live quotes in the watchlist with the daily change, and bid, ask, spread and time to the second for the selected instrument.
+- Watchlist prices flash green when they rise and red when they fall.
+- The command bar searches the same instruments while you type. Enter opens the marked one, and adds it to the watchlist if it is not there yet.
+- A thick flashing cursor in the command bar.
+- Older history from MetaQuotes and Yahoo Finance is kept in rows of its own, because IC Markets starts on 20 March 2023.
+- A live dollar index, calculated from six currency pairs.
+- The app opens MetaTrader 5 when it starts and closes it when you leave. If you opened it yourself, it stays open.
+- An optional IC Markets login in Settings, kept in Windows Credential Manager. Passwords that can trade are refused.
+- Clear states for a price that is late, idle or no longer updating, and for MT5 being closed, busy or downloading.
+
+### Changed
+
+- MetaTrader 5 is read by two separate processes for as long as the app is open: one for live prices, which reach the screen within about 0.1 second, and one for history. Each is stopped and started again if MT5 hangs. If you close MT5 while the app is open, the app does not open it again by itself.
+
 ## [0.1.0] - 2026-12-24
 
 The foundation: the app opens, connects to its database and stores its settings and keys.
@@ -16,4 +42,5 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.2.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.1.0
