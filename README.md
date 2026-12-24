@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.4.0 has price history, live quotes, charts with indicators, drawing tools and saved layouts, and news with sentiment, comments and alerts. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.4.1 has price history, live quotes, charts with indicators, drawing tools and saved layouts, and news with sentiment, comments and alerts. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 

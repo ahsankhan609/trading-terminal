@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-25
+
+Comments from the whole article, and six more news sources.
+
 ### Added
 
 - News from Nasdaq, 24/7 Wall St., FXEmpire, Action Forex, Mining.com and Rigzone, with direct links. That makes 32 sources.
@@ -117,6 +121,7 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.4.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.1
 [0.4.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.3.0
 [0.2.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.1
