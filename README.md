@@ -26,6 +26,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - A News screen with filters, the ten newest items below each instrument, and marks with the news on the charts
 - News found by the names newspapers use, whatever the symbol is, with room for names of your own
 - Sentiment of each item for each instrument: a stronger dollar is good for `USDJPY` and bad for gold
+- Comments in Urdu that explain why news may move a price: hover over a sentiment
 - Windows notifications with sound for urgent news, such as a central bank decision
 - Translation of news into over 80 languages, in a window with Google Translate
 - MetaTrader 5 opened and closed together with the app
@@ -146,7 +147,8 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - The instruments come from rules about words in the headline and the text, so some are wrong.
 - Finnhub and Marketaux need their free API key. The others need none. Any source can be switched off in the News screen.
 - Crypto news is stored even while no coin is in the watchlist. The last 30 days are loaded once: from the sites that offer older pages, and from Google News up to 100 headlines a day.
-- Sentiment and "urgent" come from Jev, an AI model that OpenCode Zen offers free for a limited time. It needs your free API key, and the headline and the start of the text are sent there. It can be wrong. The free limit is about 1,000 items in a few hours, so new items about the watchlist go first and the stored ones follow slowly. Without it, there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
+- Sentiment and "urgent" come from Gemini Decision 2, a free AI model of Google AI Studio that needs your free API key. While it is not available, Jev takes over, a model that OpenCode Zen offers free for a limited time, with a key of its own. The headline, the start of the text and the instruments are sent there. Both can be wrong. New items about the watchlist go first, and then the stored ones. Without a key there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
+- The comments come from two other free Gemini models, with the same key. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 7 days. Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
 - "Translate to" sends the headline and text of that item to Google, only when it is clicked.
 - News is collected while the app is open. What was published while it was closed is only found if a source still lists it.
 

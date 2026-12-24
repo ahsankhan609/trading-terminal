@@ -48,11 +48,19 @@ async def _opencode_zen(client: httpx.AsyncClient, keys: dict[str, str]) -> http
     )
 
 
+async def _google_ai(client: httpx.AsyncClient, keys: dict[str, str]) -> httpx.Response:
+    return await client.get(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite",
+        headers={"x-goog-api-key": keys["api_key"]},
+    )
+
+
 REQUESTS = {
     "fred": _fred,
     "marketaux": _marketaux,
     "finnhub": _finnhub,
     "opencode_zen": _opencode_zen,
+    "google_ai": _google_ai,
 }
 
 
@@ -75,8 +83,8 @@ async def run_test(
     status = response.status_code
     if status == 200:
         return TestResult(ok=True, message="Connected.")
-    # FRED reports a bad key as 400, not 401.
-    if status in (401, 403) or (provider_id == "fred" and status == 400):
+    # FRED and Google can report a bad key as 400, not 401.
+    if status in (401, 403) or (provider_id in ("fred", "google_ai") and status == 400):
         return REJECTED
     if status in (402, 429):
         return TestResult(ok=False, message="Request limit reached. Try again later.")

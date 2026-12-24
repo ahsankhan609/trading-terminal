@@ -58,6 +58,8 @@ class Headline(BaseModel):
     impact: float | None  # from 0 to 1: whether it moves whole markets
     symbols: list[str]  # the instruments it is about, the most important first
     moods: list[float | None]  # the sentiment for each of them, from -1 to +1
+    comment: str | None  # why it moves the prices, in Urdu
+    comments: list[str | None]  # the same in one sentence for each of the symbols
 
 
 class Story(Headline):
@@ -478,13 +480,16 @@ async def set_search_names(pool: asyncpg.Pool, symbol: str, names: list[str]) ->
 COLUMNS = (
     "n.id, n.published_at, n.title, n.publisher, n.source_api AS source, n.url, n.urgent,"
     " n.read_at IS NOT NULL AS read, n.sentiment, n.crypto, n.ingested_at,"
-    " n.impact,"
+    " n.impact, n.comment,"
     " ARRAY(SELECT i.symbol FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
     "  WHERE t.news_id = n.id AND i.in_watchlist"
     "  ORDER BY t.relevance DESC, i.sort_order) AS symbols,"
     " ARRAY(SELECT t.sentiment FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
     "  WHERE t.news_id = n.id AND i.in_watchlist"
-    "  ORDER BY t.relevance DESC, i.sort_order) AS moods"
+    "  ORDER BY t.relevance DESC, i.sort_order) AS moods,"
+    " ARRAY(SELECT t.comment FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
+    "  WHERE t.news_id = n.id AND i.in_watchlist"
+    "  ORDER BY t.relevance DESC, i.sort_order) AS comments"
 )
 
 

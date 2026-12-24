@@ -1,43 +1,38 @@
-"""What each news item means for each instrument, by the free Jev model at OpenCode Zen.
+"""What each news item means for each instrument, by free models that answer with numbers.
 
-Jev is made to answer questions about a text with a number, and may be used with the API key alone.
-Zen's free chat models may only be used inside OpenCode, so this does not touch them.
-Checked on 24 December 2026: ten questions in one request take 1 to 2 seconds and cost nothing.
-The free model is there "for a limited time", so the news has to work without it.
-Its limit was reached after about 1,000 requests in two hours, for a good hour. So new stories about
-the watchlist go first, and stored ones follow slowly.
+Gemini Decision 2 of Google AI Studio is asked first, and Jev at OpenCode Zen while it is not there.
+Both take the same questions, and may be used with the API key alone. Zen's free chat models may
+only be used inside OpenCode, so this does not touch them.
+Compared on 25 December 2026 for 76 instruments in 40 items: a correlation of 0.94, and never an
+opposite arrow. Google allows 200 requests a minute, 50,000 tokens a minute (one item has about 400)
+and 10,000 requests a day. Jev stopped after about 1,000 requests in two hours, for a good hour, and
+is there "for a limited time". So the news has to work without them.
 """
 
 import asyncio
-import logging
 import re
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import httpx
 
-from macro_terminal import credentials
-from macro_terminal.credentials import PROVIDERS
-from macro_terminal.database import Database, DatabaseUnavailable
-from macro_terminal.news import OLDEST, News, SourceStatus
-from macro_terminal.news_sources import AGENT
-
-log = logging.getLogger(__name__)
+from macro_terminal.ai import Model, Unreadable, Worker, check_google, check_zen
+from macro_terminal.news import OLDEST
 
 ID = "sentiment"  # among the news sources that can be switched off
-URL = "https://opencode.ai/inference/systemone/v1/systemone"
-MODEL = "jev-1.13-free"
+JEV_URL = "https://opencode.ai/inference/systemone/v1/systemone"
+GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
+GOOGLE = Model("gemini-decision-2", "google_ai", old_at_once=3, after_limit=6 * 3600)
+JEV = Model("jev-1.13-free", "opencode_zen", old_seconds=30, after_limit=6 * 3600)
 AT_ONCE = 3
-PAUSE = 2.0  # seconds between two groups
-OLD_SECONDS = 30.0  # between two stored items
-AFTER_LIMIT = 6 * 3600.0  # seconds without stored items, so that new ones do not reach it again
+PAUSE = 2.5  # seconds between two groups, which keeps far below the tokens per minute
 MOST_INSTRUMENTS = 8  # in one request
 MOST_TEXT = 1500  # characters: the start says what it is about
-FIRST_WAIT, LONGEST_WAIT = 30.0, 3600.0  # seconds after an error
 NEW = timedelta(hours=6)
 
 # The impact of news that is urgent whatever our own rules say, and of news that is not.
-# Tried with 66 headlines: "Fed raises rates" has 0.89, "Bitcoin breaking $50k risks more" 0.07.
+# Tried with 100 items: "Fed raises rates" has 0.92 from Google, "Bitcoin breaking $50k risks more"
+# 0.13. Both models put interest rates and inflation data first.
 URGENT, NOT_URGENT = 0.5, 0.2
 
 PRICE = ["It falls a lot", "It falls", "No clear effect", "It rises", "It rises a lot"]
@@ -51,18 +46,6 @@ IMPACT = {
     "instructions": "Is this breaking news that moves whole markets at once,"
     " such as a central bank decision or US inflation data?",
 }
-
-
-class Refused(Exception):
-    """The message is shown to the user, and never has the key in it."""
-
-    def __init__(self, message: str, wait: float | None = None) -> None:
-        super().__init__(message)
-        self.wait = wait
-
-
-class LimitReached(Refused):
-    pass
 
 
 def subject(symbol: str, name: str, asset_class: str) -> str:
@@ -97,123 +80,59 @@ def _mood(answer: dict) -> float:
     return max(-1.0, min(1.0, float(answer["score"]) / 2 - 1))
 
 
-async def ask(client: httpx.AsyncClient, key: str, text: str, subjects: dict[int, str]) -> dict:
+async def ask(
+    client: httpx.AsyncClient, model: Model, key: str, text: str, subjects: dict[int, str]
+) -> dict:
     """Returns the answers by question."""
-    response = await client.post(
-        URL,
-        headers={"Authorization": f"Bearer {key}"},
-        json={"model": MODEL, "state": text, "questions": questions(subjects)},
-    )
-    match response.status_code:
-        case 200:
-            return response.json()["answers"]
-        case 401 | 403:
-            raise Refused("OpenCode Zen refused the API key.", LONGEST_WAIT)
-        case 402 | 404 | 410:
-            raise Refused("The free model is not offered any more.", LONGEST_WAIT)
-        case 429:
-            wait = response.headers.get("retry-after", "")
-            raise LimitReached(
-                "The free limit is reached. It goes on later by itself.",
-                float(wait) if wait.isdigit() else FIRST_WAIT * 10,
-            )
-    raise Refused(f"OpenCode Zen answered with error {response.status_code}.")
-
-
-class Rater:
-    def __init__(self, database: Database, collector: News) -> None:
-        self._database = database
-        self._collector = collector
-        self._status = SourceStatus(
-            id=ID,
-            name="Sentiment",
-            about="Rates each item for each instrument. Sends its text to OpenCode Zen",
+    about = {"model": model.id, "questions": questions(subjects)}
+    if model is GOOGLE:
+        response = await client.post(
+            GOOGLE_URL, headers={"x-goog-api-key": key}, json=about | {"input": text}
         )
-        self._failed: set[int] = set()  # items that the model could not rate
-        self._old_at = 0.0  # when the next stored item may be rated
+        check_google(response)
+    else:
+        response = await client.post(
+            JEV_URL, headers={"Authorization": f"Bearer {key}"}, json=about | {"state": text}
+        )
+        check_zen(response)
+    return response.json()["answers"]
 
-    def status(self) -> SourceStatus:
-        if ID in self._collector.off:
-            return self._status.model_copy(update={"state": "off", "message": ""})
-        return self._status
 
-    async def run(self) -> None:
-        """Run until cancelled."""
-        failures = 0
-        async with httpx.AsyncClient(timeout=30, headers={"User-Agent": AGENT}) as client:
-            while True:
-                wait = PAUSE
-                try:
-                    if ID not in self._collector.off:
-                        await self._rate_some(client)
-                    failures = 0
-                except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
-                    pass  # the database supervisor reports and repairs this
-                except Exception as exc:
-                    failures += 1
-                    message, asked = "OpenCode Zen does not answer.", None
-                    if isinstance(exc, Refused):
-                        message, asked = str(exc), exc.wait
-                        if isinstance(exc, LimitReached):
-                            self._old_at = asyncio.get_running_loop().time() + AFTER_LIMIT
-                    elif not isinstance(exc, httpx.HTTPError):
-                        # Only the kind of error, because its text can have the key in it.
-                        log.error("sentiment failed: %s", type(exc).__name__)
-                        message = "The answer could not be read."
-                    self._status.state, self._status.message = "error", message
-                    wait = asked or min(LONGEST_WAIT, FIRST_WAIT * 2 ** (failures - 1))
-                await self._sleep(wait)
+class Rater(Worker):
+    id = ID
+    name = "Sentiment"
+    about = "Rates each item for each instrument. Sends its text to Google, or else to OpenCode Zen"
+    models = (GOOGLE, JEV)
+    pause = PAUSE
 
-    async def _sleep(self, seconds: float) -> None:
-        """A key that is saved again, or switching it off and on, ends a long wait."""
-        before = await self._key() if seconds > FIRST_WAIT else None
-        end = asyncio.get_running_loop().time() + seconds
-        while (left := end - asyncio.get_running_loop().time()) > 0:
-            await asyncio.sleep(min(left, 5))
-            if seconds > FIRST_WAIT and (ID in self._collector.off or await self._key() != before):
-                return
-
-    async def _key(self) -> str | None:
-        saved = await asyncio.to_thread(credentials.read, PROVIDERS["opencode_zen"])
-        return saved["api_key"] if saved else None
-
-    async def _rate_some(self, client: httpx.AsyncClient) -> None:
-        rows = await self._next()
-        key = await self._key()
-        if key is None:
-            self._status.state = "no_key"
-            self._status.message = "Add the OpenCode Zen API key in Settings."
-            return
-        if not rows:
-            if self._status.state != "ok":
-                self._status.state, self._status.message = "ok", ""
-            return
+    async def work(self, client: httpx.AsyncClient, model: Model, key: str) -> None:
+        rows = await self._next(model)
         results = await asyncio.gather(
-            *(self._rate(client, key, row) for row in rows), return_exceptions=True
+            *(self._rate(client, model, key, row) for row in rows), return_exceptions=True
         )
-        errors = [r for r in results if isinstance(r, BaseException)]
-        if len(errors) == len(rows):
-            raise errors[0]
-        # The model answers, so it is the text of these items that it cannot read.
+        if None in results:
+            self._show()
+        # These are left out from now on, and the others are asked about again.
         self._failed |= {
             row["id"]
             for row, result in zip(rows, results, strict=True)
-            if isinstance(result, Refused) and result.wait is None
+            if isinstance(result, Unreadable)
         }
-        self._status.state, self._status.message = "ok", ""
-        self._status.checked_at = datetime.now(UTC)
-        self._collector.version += 1
+        errors = [r for r in results if isinstance(r, BaseException)]
+        for error in errors:
+            if not isinstance(error, Unreadable):
+                raise error
+        if errors and len(errors) == len(rows):
+            raise errors[0]
 
-    async def _next(self) -> list[asyncpg.Record]:
-        """New ones about the watchlist, or else now and then a stored one, the newest first.
+    async def _next(self, model: Model) -> list[asyncpg.Record]:
+        """New ones about the watchlist, or else stored ones, the newest first.
 
         Also rated items that got another instrument.
         """
         rows = await self._find(datetime.now(UTC) - NEW, AT_ONCE, important=True)
-        now = asyncio.get_running_loop().time()
-        if not rows and now >= self._old_at:
-            self._old_at = now + OLD_SECONDS
-            rows = await self._find(datetime.now(UTC) - OLDEST, 1, important=False)
+        if not rows and self._old_now(model):
+            rows = await self._find(datetime.now(UTC) - OLDEST, model.old_at_once, important=False)
         return rows
 
     async def _find(self, since: datetime, count: int, *, important: bool) -> list[asyncpg.Record]:
@@ -233,7 +152,9 @@ class Rater:
             important,
         )
 
-    async def _rate(self, client: httpx.AsyncClient, key: str, row: asyncpg.Record) -> None:
+    async def _rate(
+        self, client: httpx.AsyncClient, model: Model, key: str, row: asyncpg.Record
+    ) -> None:
         db = self._database.pool
         instruments = await db.fetch(
             "SELECT i.id, i.symbol, i.name, i.asset_class FROM news_instruments t"
@@ -245,16 +166,18 @@ class Rater:
         )
         text = f"{row['title']}\n\n{(row['body'] or '')[:MOST_TEXT]}".strip()
         subjects = {i["id"]: subject(i["symbol"], i["name"], i["asset_class"]) for i in instruments}
-        answers = await ask(client, key, text, subjects)
+        answers = await ask(client, model, key, text, subjects)
         async with db.acquire() as connection, connection.transaction():
             await connection.execute(
                 "UPDATE news SET sentiment = $2, impact = $3::real, rated_at = now(),"
+                " rating_model = $6,"
                 " urgent = $3::real >= $4::real OR (urgent AND $3::real >= $5::real) WHERE id = $1",
                 row["id"],
                 _mood(answers["overall"]),
                 max(0.0, min(1.0, float(answers["impact"]["noul"]))),
                 URGENT,
                 NOT_URGENT,
+                model.id,
             )
             await connection.executemany(
                 "UPDATE news_instruments SET sentiment = $3"

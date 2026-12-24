@@ -53,8 +53,15 @@ PROVIDERS = {
         Provider(
             "opencode_zen",
             "OpenCode Zen",
-            "Sentiment of the news, by a free AI model",
+            "Sentiment of the news while Google AI Studio is not available",
             "https://opencode.ai/auth",
+            (API_KEY,),
+        ),
+        Provider(
+            "google_ai",
+            "Google AI Studio",
+            "Sentiment of the news and comments on it, by free Gemini models",
+            "https://aistudio.google.com/apikey",
             (API_KEY,),
         ),
         Provider(

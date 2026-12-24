@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { Mood, moodOf } from "@/components/Mood";
+import { Mood } from "@/components/Mood";
 import { Flash } from "@/components/NewsFeed";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,7 +130,7 @@ function Newest({ symbol, version, timezone }: { symbol: string; version?: numbe
           >
             <span title={formatTime(item.published_at, timezone)} className="text-muted-foreground">{ago(item.published_at, now)}</span>
             <span className="truncate text-muted-foreground">{item.publisher}</span>
-            <span><Mood mood={moodOf(item, symbol)} /></span>
+            <span><Mood item={item} symbol={symbol} /></span>
             <span className={cn("truncate", item.read && "text-muted-foreground")} title={item.title}>
               {item.urgent && <><Flash /> </>}
               {item.title}

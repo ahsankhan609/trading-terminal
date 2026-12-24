@@ -90,6 +90,9 @@ export type Headline = {
   symbols: string[];
   /** The sentiment for each of the symbols. */
   moods: (number | null)[];
+  /** Why it moves the prices, in Urdu, and in one sentence for each of the symbols. */
+  comment: string | null;
+  comments: (string | null)[];
   /** When it arrived here. */
   ingested_at: string;
 };

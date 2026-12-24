@@ -208,10 +208,10 @@ function Row({ item, now, active, onOpen }: { item: Headline; now: number; activ
         <span className="flex w-24 shrink-0 items-center gap-2 whitespace-nowrap">{ago(item.published_at, now)}</span>
         <span className="truncate">{item.publisher}</span>
         <span className="ml-auto shrink-0">
-          {item.symbols.slice(0, SHOWN).map((symbol, n) => (
-            <span key={symbol} className="ml-3"><MoodSymbol symbol={symbol} mood={item.moods[n] ?? null} /></span>
+          {item.symbols.slice(0, SHOWN).map((symbol) => (
+            <span key={symbol} className="ml-3"><MoodSymbol item={item} symbol={symbol} /></span>
           ))}
-          {!item.symbols.length && item.crypto && <>Crypto <Mood mood={item.sentiment} /></>}
+          {!item.symbols.length && item.crypto && <>Crypto <Mood item={item} /></>}
           {more > 0 && ` +${more}`}
         </span>
       </span>
@@ -295,15 +295,13 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
 
 /** What a model thinks it means for each price. */
 function Sentiment({ story }: { story: Story }) {
-  const rated = story.symbols.map((symbol) => ({ symbol, mood: moodOf(story, symbol) })).filter((r) => r.mood !== null);
+  const rated = story.symbols.filter((symbol) => moodOf(story, symbol) !== null);
   if (!rated.length && story.sentiment === null) return null;
   return (
     <p className="mt-3 flex flex-wrap items-baseline gap-x-4 text-muted-foreground">
       <span title="Rated by an AI model, from −1 to +1. It can be wrong.">Sentiment</span>
-      {rated.map(({ symbol, mood }) => (
-        <span key={symbol}><MoodSymbol symbol={symbol} mood={mood} /> {signed(mood!)}</span>
-      ))}
-      {!rated.length && <span><Mood mood={story.sentiment} /> {signed(story.sentiment!)}</span>}
+      {rated.map((symbol) => <MoodSymbol key={symbol} item={story} symbol={symbol} number />)}
+      {!rated.length && <span><Mood item={story} /> {signed(story.sentiment!)}</span>}
     </p>
   );
 }

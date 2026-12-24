@@ -17,6 +17,8 @@ KEYS = {"api_key": "SECRET"}
         ("finnhub", 429, False),
         ("opencode_zen", 401, False),
         ("opencode_zen", 503, False),
+        ("google_ai", 200, True),
+        ("google_ai", 400, False),
     ],
 )
 async def test_status_mapping_never_leaks_the_key(provider, status, ok):

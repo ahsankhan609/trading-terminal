@@ -1,3 +1,6 @@
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
 import type { Headline } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -11,23 +14,103 @@ const toneOf = (mood: number | null) =>
 
 export const signed = (mood: number) => `${mood > 0 ? "+" : mood < 0 ? "−" : ""}${Math.abs(mood).toFixed(2)}`;
 
-/** An arrow up or down, or nothing when the effect is not clear. */
-export function Mood({ mood }: { mood: number | null }) {
-  const tone = toneOf(mood);
-  if (mood === null || !tone) return null;
+function Arrow({ mood }: { mood: number }) {
   return (
-    <span role="img" aria-label={mood > 0 ? "Good for the price" : "Bad for the price"} title={`Sentiment ${signed(mood)}`} className={tone}>
+    <span role="img" aria-label={mood > 0 ? "Good for the price" : "Bad for the price"} className={toneOf(mood)}>
       {mood > 0 ? "▲" : "▼"}
     </span>
   );
 }
 
-/** The instrument in the colour of its sentiment. */
-export function MoodSymbol({ symbol, mood }: { symbol: string; mood: number | null }) {
+type About = {
+  item: Headline;
+  /** Without it, the sentiment of the item itself. */
+  symbol?: string;
+};
+
+const ratingOf = ({ item, symbol }: About) => (symbol ? moodOf(item, symbol) : item.sentiment);
+
+/** An arrow up or down with its explanation, or nothing when the effect is not clear. */
+export function Mood(about: About) {
+  const mood = ratingOf(about);
+  if (mood === null || !toneOf(mood)) return null;
+  return <Explained {...about}><Arrow mood={mood} /></Explained>;
+}
+
+/** The instrument in the colour of its sentiment, with the number if there is room. */
+export function MoodSymbol({ item, symbol, number }: { item: Headline; symbol: string; number?: boolean }) {
+  const mood = moodOf(item, symbol);
+  if (mood === null) return <span className="whitespace-nowrap">{symbol}</span>;
   return (
-    <span className={cn("whitespace-nowrap", toneOf(mood))}>
-      {symbol}
-      {toneOf(mood) && <> <Mood mood={mood} /></>}
+    <Explained item={item} symbol={symbol}>
+      <span className={toneOf(mood)}>
+        {symbol}
+        {toneOf(mood) && <> <Arrow mood={mood} /></>}
+      </span>
+      {number && ` ${signed(mood)}`}
+    </Explained>
+  );
+}
+
+const WIDTH = 420;
+const GAP = 6;
+const EDGE = 8; // kept free at the edge of the window
+
+/** Shows why the news moves the price while the mouse is on it. */
+function Explained({ item, symbol, children }: About & { children: ReactNode }) {
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  return (
+    <span
+      className="cursor-help whitespace-nowrap"
+      onPointerEnter={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
+      onPointerLeave={() => setAnchor(null)}
+      onPointerDown={() => setAnchor(null)}
+      onWheel={() => setAnchor(null)}
+    >
+      {children}
+      {anchor && createPortal(<Tip item={item} symbol={symbol} anchor={anchor} />, document.body)}
     </span>
+  );
+}
+
+function Tip({ item, symbol, anchor }: About & { anchor: DOMRect }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState<number | null>(null);
+  const mood = ratingOf({ item, symbol });
+  const own = symbol ? item.comments[item.symbols.indexOf(symbol)] : null;
+
+  useLayoutEffect(() => {
+    const height = box.current!.offsetHeight;
+    const below = anchor.bottom + GAP;
+    const fits = below + height <= window.innerHeight - EDGE;
+    setTop(Math.max(EDGE, fits ? below : anchor.top - GAP - height));
+  }, [anchor, item]);
+
+  const width = Math.min(WIDTH, window.innerWidth - 2 * EDGE);
+  return (
+    <div
+      ref={box}
+      role="tooltip"
+      style={{
+        width,
+        top: top ?? 0,
+        left: Math.max(EDGE, Math.min(anchor.left, window.innerWidth - width - EDGE)),
+        visibility: top === null ? "hidden" : "visible",
+      }}
+      className="pointer-events-none fixed z-50 border bg-card p-3 text-left font-normal whitespace-normal text-foreground shadow-lg shadow-black"
+    >
+      <p className="text-muted-foreground">
+        {symbol ?? "Sentiment"} {mood !== null && <>{toneOf(mood) && <Arrow mood={mood} />} {signed(mood)}</>}
+      </p>
+      {own && <p lang="ur" dir="rtl" className="mt-2 font-urdu font-semibold">{own}</p>}
+      {item.comment && <p lang="ur" dir="rtl" className={cn("mt-2 font-urdu", own && "border-t pt-2")}>{item.comment}</p>}
+      <p className="mt-2 text-sm text-muted-foreground">
+        {item.comment
+          ? "Written by an AI model. It can be wrong."
+          : mood === null || !toneOf(mood)
+            ? "No clear effect on the price."
+            : "No comment yet."}
+      </p>
+    </div>
   );
 }

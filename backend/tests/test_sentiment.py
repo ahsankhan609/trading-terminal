@@ -5,10 +5,11 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from macro_terminal import news, sentiment
+from macro_terminal import ai, news
+from macro_terminal.ai import Refused
 from macro_terminal.alerts import Alerts
 from macro_terminal.news_sources import Item
-from macro_terminal.sentiment import Rater, Refused, ask, subject
+from macro_terminal.sentiment import GOOGLE, JEV, Rater, ask, subject
 
 
 @pytest.mark.parametrize(
@@ -30,8 +31,12 @@ def test_instruments_in_words(symbol, name, kind, expected):
     assert "CFD" not in subject(symbol, name, kind)
 
 
+def text_of(body):
+    return body.get("input") or body["state"]  # Google or Jev
+
+
 def answering(scores, seen=None):
-    """Jev, with a score from 0 to 4 for each word that is in the question."""
+    """A model, with a score from 0 to 4 for each word that is in the question."""
 
     def handler(request):
         body = json.loads(request.content)
@@ -59,7 +64,7 @@ async def stored(database, *titles):
 
 @pytest.fixture
 def key(monkeypatch):
-    monkeypatch.setattr(sentiment.credentials, "read", lambda _p: {"api_key": "secret-key"})
+    monkeypatch.setattr(ai.credentials, "read", lambda _p: {"api_key": "secret-key"})
 
 
 async def test_each_instrument_has_its_own_sentiment(database, key):
@@ -67,8 +72,8 @@ async def test_each_instrument_has_its_own_sentiment(database, key):
     rater, seen = Rater(database, collector), []
     version = collector.version
     async with answering({"Gold": 1, "dollar index": 3.8}, seen) as client:
-        await rater._rate_some(client)
-        await rater._rate_some(client)  # nothing is left
+        await rater.step(client)
+        await rater.step(client)  # nothing is left
     assert len(seen) == 2
     assert collector.version == version + 2
     assert rater.status().state == "ok"
@@ -81,31 +86,112 @@ async def test_each_instrument_has_its_own_sentiment(database, key):
     assert found["How to cook rice"].sentiment == 0
 
 
-async def test_stored_news_waits_for_new_news(database, key):
+@pytest.fixture
+def only_jev(monkeypatch):
+    monkeypatch.setattr(
+        ai.credentials, "read", lambda p: {"api_key": "zen"} if p.id == "opencode_zen" else None
+    )
+
+
+async def test_stored_news_waits_for_new_news(database, only_jev):
     collector = await stored(database, "Gold falls", "How to cook rice", "How to cook pasta")
     rater, seen = Rater(database, collector), []
 
     async def rate():
-        await rater._rate_some(client)
-        return [body["state"].split("\n")[0] for body in seen]
+        await rater.step(client)
+        return [text_of(body).split("\n")[0] for body in seen]
 
     async with answering({}, seen) as client:
         assert await rate() == ["Gold falls"]
         assert len(await rate()) == 2  # one of the others
         assert len(await rate()) == 2  # and the next one only later
-        rater._old_at = 0
+        rater._old_at.clear()
         assert len(await rate()) == 3
+
+
+def two_models(google, seen):
+    """Google gives the answer `google`, or else the scores that Jev gives as well."""
+
+    def handler(request):
+        name = "google" if request.url.host.endswith("googleapis.com") else "jev"
+        seen.append(name)
+        if name == "google" and google is not None:
+            return google
+        names = json.loads(request.content)["questions"]
+        return httpx.Response(200, json={"answers": dict.fromkeys(names, {"score": 1, "noul": 0})})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+async def rated_by(database):
+    rows = await database.pool.fetch("SELECT rating_model FROM news ORDER BY id")
+    return [r["rating_model"] for r in rows]
+
+
+async def test_google_rates_first(database, key):
+    rater, seen = Rater(database, await stored(database, "Gold falls", "Silver falls")), []
+    async with two_models(None, seen) as client:
+        await rater.step(client)
+    assert seen == ["google"] * 2
+    assert await rated_by(database) == [GOOGLE.id] * 2
+
+
+@pytest.mark.parametrize(
+    ("answer", "wait"),
+    [
+        (httpx.Response(503), 45),
+        (httpx.Response(500), 30),
+        (httpx.Response(200, text="not JSON"), 30),
+        (httpx.Response(429, text="rate_limit_exceeded"), 90),
+        (httpx.Response(429, text="quota_exceeded"), 3600),
+        (httpx.Response(400, text="API_KEY_INVALID"), 3600),
+    ],
+)
+async def test_jev_takes_over_while_google_is_away(database, key, answer, wait):
+    rater, seen = Rater(database, await stored(database, "Gold falls")), []
+    async with two_models(answer, seen) as client:
+        assert await rater.step(client) == rater.pause
+        assert seen == ["google", "jev"]
+        assert await rated_by(database) == [JEV.id]
+        assert rater.status().state == "ok"
+        until, _why = rater._paused[GOOGLE.id, "secret-key"]
+        assert until - asyncio.get_running_loop().time() == pytest.approx(wait, abs=5)
+        # Google is left alone until then. Only a limit for the day stops its stored items.
+        await rater._collector.store(
+            "fxstreet", [Item("Gold jumps", "https://a.com/9", datetime.now(UTC), "A")]
+        )
+        await rater.step(client)
+        assert seen == ["google", "jev", "jev"]
+        assert (GOOGLE.id in rater._old_at) == (answer.text == "quota_exceeded")
+
+
+async def test_google_goes_on_after_its_pause(database, key):
+    rater, seen = Rater(database, await stored(database, "Gold falls")), []
+    rater._paused[GOOGLE.id, "secret-key"] = (asyncio.get_running_loop().time() - 1, "Busy.")
+    async with two_models(None, seen) as client:
+        await rater.step(client)
+    assert seen == ["google"]
+
+
+async def test_when_no_model_is_there(database, key):
+    rater = Rater(database, await stored(database, "Gold falls"))
+    transport = httpx.MockTransport(lambda _: httpx.Response(429, text="secret-key"))
+    async with httpx.AsyncClient(transport=transport) as client:
+        assert await rater.step(client) == pytest.approx(90, abs=5)  # Google is back first
+        assert 80 < await rater.step(client) < 91  # and nothing is asked before
+    assert rater.status().state == "error"
+    assert rater.status().message.startswith("Google's free limit is reached")
 
 
 async def test_an_instrument_that_comes_later_is_rated_too(database, key):
     collector = await stored(database, "Barrick opens a mine")
     rater = Rater(database, collector)
     async with answering({"Gold": 3}) as client:
-        await rater._rate_some(client)
+        await rater.step(client)
         await news.set_search_names(database.pool, "GOLD", ["Barrick"])
         await collector.tag_added()
         assert (await news.headlines(database.pool, symbol="GOLD"))[0].moods == [None]
-        await rater._rate_some(client)
+        await rater.step(client)
     assert (await news.headlines(database.pool, symbol="GOLD"))[0].moods == [0.5]
 
 
@@ -114,7 +200,7 @@ async def test_an_item_that_cannot_be_rated_is_left_out(database, key):
     rater, asked = Rater(database, collector), []
 
     def handler(request):
-        text = json.loads(request.content)["state"]
+        text = text_of(json.loads(request.content))
         asked.append(text)
         if text.startswith("Silver"):
             return httpx.Response(422)
@@ -123,7 +209,7 @@ async def test_an_item_that_cannot_be_rated_is_left_out(database, key):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         for _ in range(3):
-            await rater._rate_some(client)
+            await rater.step(client)
     assert len(asked) == 2
 
 
@@ -131,7 +217,7 @@ async def test_an_item_that_cannot_be_rated_is_left_out(database, key):
     ("code", "headers", "message", "wait"),
     [
         (401, {}, "refused the API key", 3600),
-        (404, {}, "not offered any more", 3600),
+        (404, {}, "does not offer the free model any more", 3600),
         (429, {"retry-after": "120"}, "limit is reached", 120),
         (429, {}, "limit is reached", 300),
         (500, {}, "error 500", None),
@@ -143,17 +229,17 @@ async def test_refusals(code, headers, message, wait):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(Refused, match=message) as caught:
-            await ask(client, "secret-key", "Gold falls", {})
+            await ask(client, JEV, "secret-key", "Gold falls", {})
     assert caught.value.wait == wait
     assert "secret-key" not in str(caught.value)
 
 
 async def test_without_a_key_or_when_it_is_off_nothing_is_sent(database, monkeypatch):
-    monkeypatch.setattr(sentiment.credentials, "read", lambda _p: None)
+    monkeypatch.setattr(ai.credentials, "read", lambda _p: None)
     collector = await stored(database, "Gold falls")
     rater, seen = Rater(database, collector), []
     async with answering({}, seen) as client:
-        await rater._rate_some(client)
+        await rater.step(client)
     assert rater.status().state == "no_key"
     collector.off = {"sentiment"}
     assert rater.status().state == "off"
@@ -169,7 +255,7 @@ async def test_the_model_decides_what_is_urgent(database, key):
 
     def handler(request):
         body = json.loads(request.content)
-        found = next(v for word, v in impact.items() if body["state"].startswith(word))
+        found = next(v for word, v in impact.items() if text_of(body).startswith(word))
         names = body["questions"]
         answers = dict.fromkeys(names, {"score": 2, "noul": found})
         return httpx.Response(200, json={"answers": answers})
@@ -178,7 +264,7 @@ async def test_the_model_decides_what_is_urgent(database, key):
         "BREAKING: Gold falls",
     }
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        await Rater(database, collector)._rate_some(client)
+        await Rater(database, collector).step(client)
     urgent = await news.headlines(database.pool, urgent=True)
     assert [h.title for h in urgent] == ["Fed raises rates"]
 

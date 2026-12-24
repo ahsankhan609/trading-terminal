@@ -26,7 +26,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints, ValidationError
 
 from . import __doc__ as description
-from . import alerts, charts, credentials, history, indicators, layouts, mt5, news, sentiment
+from . import (
+    alerts,
+    charts,
+    comments,
+    credentials,
+    history,
+    indicators,
+    layouts,
+    mt5,
+    news,
+    sentiment,
+)
 from .candles import ICMARKETS_CLOCK
 from .config import Config
 from .connection_tests import TestResult, run_test
@@ -129,6 +140,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     prices = Prices(database, brokers, Yahoo())
     collector = news.News(database)
     rater = sentiment.Rater(database, collector)
+    commenter = comments.Commenter(database, collector)
     urgent = alerts.Alerts(database)
     expected_token = config.api_token.get_secret_value().encode()
 
@@ -156,6 +168,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         async with asyncio.TaskGroup() as group:
             group.create_task(collector.run())
             group.create_task(rater.run())
+            group.create_task(commenter.run())
             group.create_task(urgent.run())
 
     def broker_status(broker_id: str, *, log_in: bool) -> TestResult:
@@ -316,7 +329,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
 
     @app.get("/news/sources")
     async def news_sources() -> list[news.SourceStatus]:
-        return [*collector.status(), rater.status()]
+        return [*collector.status(), rater.status(), commenter.status()]
 
     @app.get("/news/names")
     async def news_names(symbol: str) -> news.SearchNames:
