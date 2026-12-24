@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.3.0 has price history, live quotes and charts with indicators, drawing tools and saved layouts. News with sentiment and alerts works in the code here, and comes with version 0.4.0. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.4.0 has price history, live quotes, charts with indicators, drawing tools and saved layouts, and news with sentiment, comments and alerts. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -44,8 +44,8 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | 0 | App, database, settings, keys | 0.1.0 | Done |
 | 1 | Price history and live quotes | 0.2.1 | Done |
 | 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Done |
-| 3 | Live news with sentiment and alerts | 0.4.0 | In progress |
-| 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Planned |
+| 3 | Live news with sentiment and alerts | 0.4.0 | Done |
+| 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Next |
 | 5 | Article capture, semantic search, knowledge graph | 0.6.0 | Planned |
 | 6 | Backtesting, portfolio risk, machine learning | 0.7.0 | Planned |
 

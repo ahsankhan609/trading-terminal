@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
+News: from 26 sources, with its sentiment for every instrument, comments in Urdu and Windows notifications.
+
 ### Added
 
 - News from 26 sources: six central banks, the SEC and the CFTC, investingLive, Investing.com, Seeking Alpha, Benzinga, FXStreet, OilPrice.com, the EIA, Finnhub, Marketaux, Google News and eight about crypto. New items appear by themselves, on top.
@@ -104,6 +108,7 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.4.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.3.0
 [0.2.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.1
 [0.2.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.0
