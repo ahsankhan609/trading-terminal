@@ -4,6 +4,8 @@ Jev is made to answer questions about a text with a number, and may be used with
 Zen's free chat models may only be used inside OpenCode, so this does not touch them.
 Checked on 24 December 2026: ten questions in one request take 1 to 2 seconds and cost nothing.
 The free model is there "for a limited time", so the news has to work without it.
+Its limit was reached after about 1,000 requests in two hours, for a good hour. So new stories about
+the watchlist go first, and stored ones follow slowly.
 """
 
 import asyncio
@@ -26,12 +28,13 @@ ID = "sentiment"  # among the news sources that can be switched off
 URL = "https://opencode.ai/inference/systemone/v1/systemone"
 MODEL = "jev-1.13-free"
 AT_ONCE = 3
-PAUSE = 2.0  # seconds between two groups, because the model is free
+PAUSE = 2.0  # seconds between two groups
+OLD_SECONDS = 30.0  # between two stored items
+AFTER_LIMIT = 6 * 3600.0  # seconds without stored items, so that new ones do not reach it again
 MOST_INSTRUMENTS = 8  # in one request
 MOST_TEXT = 1500  # characters: the start says what it is about
 FIRST_WAIT, LONGEST_WAIT = 30.0, 3600.0  # seconds after an error
-NEW = timedelta(hours=6)  # what the windows show at once
-SHOW_SECONDS = 10
+NEW = timedelta(hours=6)
 
 # The impact of news that is urgent whatever our own rules say, and of news that is not.
 # Tried with 66 headlines: "Fed raises rates" has 0.89, "Bitcoin breaking $50k risks more" 0.07.
@@ -56,6 +59,10 @@ class Refused(Exception):
     def __init__(self, message: str, wait: float | None = None) -> None:
         super().__init__(message)
         self.wait = wait
+
+
+class LimitReached(Refused):
+    pass
 
 
 def subject(symbol: str, name: str, asset_class: str) -> str:
@@ -106,7 +113,10 @@ async def ask(client: httpx.AsyncClient, key: str, text: str, subjects: dict[int
             raise Refused("The free model is not offered any more.", LONGEST_WAIT)
         case 429:
             wait = response.headers.get("retry-after", "")
-            raise Refused("The limit is reached.", float(wait) if wait.isdigit() else None)
+            raise LimitReached(
+                "The free limit is reached. It goes on later by itself.",
+                float(wait) if wait.isdigit() else FIRST_WAIT * 10,
+            )
     raise Refused(f"OpenCode Zen answered with error {response.status_code}.")
 
 
@@ -120,7 +130,7 @@ class Rater:
             about="Rates each item for each instrument. Sends its text to OpenCode Zen",
         )
         self._failed: set[int] = set()  # items that the model could not rate
-        self._shown_at = 0.0
+        self._old_at = 0.0  # when the next stored item may be rated
 
     def status(self) -> SourceStatus:
         if ID in self._collector.off:
@@ -144,12 +154,14 @@ class Rater:
                     message, asked = "OpenCode Zen does not answer.", None
                     if isinstance(exc, Refused):
                         message, asked = str(exc), exc.wait
+                        if isinstance(exc, LimitReached):
+                            self._old_at = asyncio.get_running_loop().time() + AFTER_LIMIT
                     elif not isinstance(exc, httpx.HTTPError):
                         # Only the kind of error, because its text can have the key in it.
                         log.error("sentiment failed: %s", type(exc).__name__)
                         message = "The answer could not be read."
                     self._status.state, self._status.message = "error", message
-                    wait = min(LONGEST_WAIT, asked or FIRST_WAIT * 2 ** (failures - 1))
+                    wait = asked or min(LONGEST_WAIT, FIRST_WAIT * 2 ** (failures - 1))
                 await self._sleep(wait)
 
     async def _sleep(self, seconds: float) -> None:
@@ -190,14 +202,21 @@ class Rater:
         }
         self._status.state, self._status.message = "ok", ""
         self._status.checked_at = datetime.now(UTC)
-        now = asyncio.get_running_loop().time()
-        new = any(row["published_at"] > datetime.now(UTC) - NEW for row in rows)
-        if new or now - self._shown_at > SHOW_SECONDS:
-            self._shown_at = now
-            self._collector.version += 1
+        self._collector.version += 1
 
     async def _next(self) -> list[asyncpg.Record]:
-        """The newest about the watchlist first. Also rated items that got another instrument."""
+        """New ones about the watchlist, or else now and then a stored one, the newest first.
+
+        Also rated items that got another instrument.
+        """
+        rows = await self._find(datetime.now(UTC) - NEW, AT_ONCE, important=True)
+        now = asyncio.get_running_loop().time()
+        if not rows and now >= self._old_at:
+            self._old_at = now + OLD_SECONDS
+            rows = await self._find(datetime.now(UTC) - OLDEST, 1, important=False)
+        return rows
+
+    async def _find(self, since: datetime, count: int, *, important: bool) -> list[asyncpg.Record]:
         return await self._database.pool.fetch(
             "SELECT n.id, n.published_at, n.title, n.body, n.rated_at IS NOT NULL AS rated"
             " FROM news n LEFT JOIN LATERAL ("
@@ -206,10 +225,12 @@ class Rater:
             "   WHERE t.news_id = n.id AND i.in_watchlist) w ON true"
             " WHERE n.published_at > $1 AND (n.rated_at IS NULL OR w.unrated > 0)"
             " AND NOT n.id = ANY($2::bigint[])"
+            " AND (NOT $4 OR w.tags > 0 OR n.urgent)"
             " ORDER BY w.tags > 0 DESC, n.published_at DESC LIMIT $3",
-            datetime.now(UTC) - OLDEST,
+            since,
             list(self._failed),
-            AT_ONCE,
+            count,
+            important,
         )
 
     async def _rate(self, client: httpx.AsyncClient, key: str, row: asyncpg.Record) -> None:

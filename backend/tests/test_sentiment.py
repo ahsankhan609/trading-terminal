@@ -70,7 +70,7 @@ async def test_each_instrument_has_its_own_sentiment(database, key):
         await rater._rate_some(client)
         await rater._rate_some(client)  # nothing is left
     assert len(seen) == 2
-    assert collector.version == version + 1
+    assert collector.version == version + 2
     assert rater.status().state == "ok"
     found = {h.title: h for h in await news.headlines(database.pool)}
     gold = found["Gold falls as the dollar index jumps"]
@@ -79,6 +79,22 @@ async def test_each_instrument_has_its_own_sentiment(database, key):
     assert moods["DXY"] == pytest.approx(0.9)
     assert gold.impact == pytest.approx(0.9)
     assert found["How to cook rice"].sentiment == 0
+
+
+async def test_stored_news_waits_for_new_news(database, key):
+    collector = await stored(database, "Gold falls", "How to cook rice", "How to cook pasta")
+    rater, seen = Rater(database, collector), []
+
+    async def rate():
+        await rater._rate_some(client)
+        return [body["state"].split("\n")[0] for body in seen]
+
+    async with answering({}, seen) as client:
+        assert await rate() == ["Gold falls"]
+        assert len(await rate()) == 2  # one of the others
+        assert len(await rate()) == 2  # and the next one only later
+        rater._old_at = 0
+        assert len(await rate()) == 3
 
 
 async def test_an_instrument_that_comes_later_is_rated_too(database, key):
@@ -117,7 +133,7 @@ async def test_an_item_that_cannot_be_rated_is_left_out(database, key):
         (401, {}, "refused the API key", 3600),
         (404, {}, "not offered any more", 3600),
         (429, {"retry-after": "120"}, "limit is reached", 120),
-        (429, {}, "limit is reached", None),
+        (429, {}, "limit is reached", 300),
         (500, {}, "error 500", None),
     ],
 )

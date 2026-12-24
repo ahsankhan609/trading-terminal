@@ -14,7 +14,7 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 - News finds an instrument by the names newspapers use, whatever its symbol is: Google for `GOOG.NAS`, oil for `WTI_H7`, DAX for `DE40`. The names are shown below the news of the instrument, and more can be added there.
 - News about American shares also comes by their ticker, from Finnhub.
 - News on the charts: a mark at the newest candle opens the latest updates, and dots below older candles show the news of that time. The "News" button hides them.
-- Sentiment: a free AI model at OpenCode Zen rates what each item means for each of its instruments, from −1 to +1. Arrows show it in the lists, on the charts and in the item. The stored news is rated in the background, the newest first.
+- Sentiment: a free AI model at OpenCode Zen rates what each item means for each of its instruments, from −1 to +1. Arrows show it in the lists, on the charts and in the item. The stored news is rated slowly in the background, the newest first, because the free model has a limit.
 - The same model decides what is urgent. Before, the word "breaking" in a headline was enough.
 - Windows shows urgent news as a notification, with sound. A click opens the item. There is at most one a minute, and both can be switched off in Settings.
 - News can be translated: "Translate to" above an item opens Google Translate in a window of the app, with the text in it. It finds the language of the text itself. Long texts go in parts.

@@ -146,7 +146,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - The instruments come from rules about words in the headline and the text, so some are wrong.
 - Finnhub and Marketaux need their free API key. The others need none. Any source can be switched off in the News screen.
 - Crypto news is stored even while no coin is in the watchlist. The last 30 days are loaded once: from the sites that offer older pages, and from Google News up to 100 headlines a day.
-- Sentiment and "urgent" come from Jev, an AI model that OpenCode Zen offers free for a limited time. It needs your free API key, and the headline and the start of the text are sent there. It can be wrong. Without it, there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
+- Sentiment and "urgent" come from Jev, an AI model that OpenCode Zen offers free for a limited time. It needs your free API key, and the headline and the start of the text are sent there. It can be wrong. The free limit is about 1,000 items in a few hours, so new items about the watchlist go first and the stored ones follow slowly. Without it, there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
 - "Translate to" sends the headline and text of that item to Google, only when it is clicked.
 - News is collected while the app is open. What was published while it was closed is only found if a source still lists it.
 
