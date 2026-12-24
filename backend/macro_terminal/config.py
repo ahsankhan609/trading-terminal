@@ -27,6 +27,8 @@ class Config(BaseSettings):
 
     prices: bool = True  # tests turn this off, so they never open MT5 or call Yahoo
 
+    news: bool = True  # and this, so they never call a news source
+
     api_port: int = 8765
     # The desktop app creates a new token on every launch. Without it, any web page
     # open in a browser on this laptop could call the local API.

@@ -15,6 +15,8 @@ class AppSettings(BaseModel):
     font_size: int = Field(default=13, ge=11, le=17)
     history_paused: bool = False  # stops loading older candles; new ones are still stored
 
+    news_off: list[str] = []  # news sources that are switched off
+
     @field_validator("timezone")
     @classmethod
     def _known_timezone(cls, value: str | None) -> str | None:

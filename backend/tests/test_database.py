@@ -28,6 +28,7 @@ async def test_schema_matches_the_plan(database):
         "gaps",
         "news",
         "news_instruments",
+        "news_history",
         "documents",
         "media",
         "kg_entities",
@@ -128,6 +129,7 @@ async def test_settings_round_trip(db_config):
             "accent": "amber",
             "font_size": 15,
             "history_paused": False,
+            "news_off": [],
         }
         for bad in ({"timezone": "Mars/Base"}, {"font_size": 99}, {"nope": 1}):
             assert (await client.put("/settings", headers=AUTH, json=bad)).status_code == 422

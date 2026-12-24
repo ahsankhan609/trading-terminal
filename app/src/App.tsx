@@ -6,6 +6,7 @@ import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Markets } from "@/screens/Markets";
+import { NewsFeed } from "@/components/NewsFeed";
 import { Planned } from "@/screens/Planned";
 import { Settings } from "@/screens/Settings";
 
@@ -134,6 +135,14 @@ export default function App() {
           </div>
         ) : "phase" in current ? (
           <Planned {...current} />
+        ) : screen === "news" ? (
+          <NewsFeed
+            instruments={instruments}
+            live={live}
+            timezone={settings.timezone ?? systemTimezone}
+            off={settings.news_off}
+            onOff={async (news_off) => setSettings(await api.saveSettings({ news_off }))}
+          />
         ) : screen === "settings" ? (
           <Settings
             settings={settings}

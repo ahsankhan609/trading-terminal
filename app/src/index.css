@@ -15,6 +15,7 @@
   --muted-foreground: #a39b8b;
   --positive: #3ecf6a;
   --destructive: #ff6257;
+  --news: #b14fd8;
 }
 :root[data-accent="orange"] { --accent-hue: #ff8533; }
 :root[data-accent="green"] { --accent-hue: #4fd675; }
@@ -34,6 +35,7 @@
   --color-primary-foreground: #000000;
   --color-positive: var(--positive);
   --color-destructive: var(--destructive);
+  --color-news: var(--news);
   --radius-sm: 1px;
   --radius-md: 2px;
 }

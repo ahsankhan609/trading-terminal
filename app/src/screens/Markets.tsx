@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AddInstrument } from "@/components/AddInstrument";
+import { RelatedNews } from "@/components/RelatedNews";
 import { TickPrice } from "@/components/TickPrice";
 import { Button } from "@/components/ui/button";
 import { api, type Bar, openChart, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
@@ -399,6 +400,7 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
       {current && (
         <section className="min-w-0 flex-1 overflow-y-auto p-4">
           <Detail instrument={current} quote={quotes.get(current.symbol)} timezone={timezone} />
+          <RelatedNews symbol={current.symbol} version={live?.news} timezone={timezone} />
           <PriceHistory symbol={current.symbol} live={live} timezone={timezone} onPause={onPause} />
           <RemoveInstrument key={current.symbol} symbol={current.symbol} onRemove={onRemove} />
         </section>

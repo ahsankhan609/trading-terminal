@@ -23,10 +23,10 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.requests import HTTPConnection
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, StringConstraints, ValidationError
 
 from . import __doc__ as description
-from . import charts, credentials, history, indicators, layouts, mt5
+from . import charts, credentials, history, indicators, layouts, mt5, news
 from .candles import ICMARKETS_CLOCK
 from .config import Config
 from .connection_tests import TestResult, run_test
@@ -70,6 +70,9 @@ class Instrument(BaseModel):
     is_reference: bool
     price_decimals: int
     aliases: list[str]
+
+
+NewsName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
 
 
 class SeriesHistory(BaseModel):
@@ -124,6 +127,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     database = Database(config)
     brokers = brokers or brokers_for(config)
     prices = Prices(database, brokers, Yahoo())
+    collector = news.News(database)
     expected_token = config.api_token.get_secret_value().encode()
 
     @contextlib.asynccontextmanager
@@ -131,11 +135,22 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         tasks = [asyncio.create_task(database.supervise())]
         if config.prices:
             tasks.append(asyncio.create_task(prices.run()))
+        if config.news:
+            tasks.append(asyncio.create_task(collect_news()))
         yield
         for task in reversed(tasks):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+
+    async def collect_news() -> None:
+        while True:  # the settings say which sources are off, so they are read first
+            try:
+                collector.off = set((await load_settings(database.pool)).news_off)
+                break
+            except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
+                await asyncio.sleep(0.5)
+        await collector.run()
 
     def broker_status(broker_id: str, *, log_in: bool) -> TestResult:
         program = next((b.program for b in brokers if b.id == broker_id), None)
@@ -270,6 +285,59 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     async def delete_layout(layout_id: int) -> None:
         await layouts.delete(database.pool, layout_id)
 
+    @app.get("/news")
+    async def list_news(
+        watchlist: bool = False,
+        symbol: str | None = None,
+        source: str | None = None,
+        urgent: bool = False,
+        crypto: bool = False,
+        search: Annotated[str, Query(max_length=100)] = "",
+        before: int | None = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> list[news.Headline]:
+        return await news.headlines(
+            database.pool,
+            watchlist=watchlist,
+            symbol=symbol,
+            source=source,
+            urgent=urgent,
+            crypto=crypto,
+            search=search,
+            before=before,
+            limit=limit,
+        )
+
+    @app.get("/news/sources")
+    async def news_sources() -> list[news.SourceStatus]:
+        return collector.status()
+
+    @app.get("/news/names")
+    async def news_names(symbol: str) -> news.SearchNames:
+        if (names := await news.search_names(database.pool, symbol)) is None:
+            raise HTTPException(404, "Unknown instrument.")
+        return names
+
+    @app.put("/news/names")
+    async def save_news_names(
+        symbol: Annotated[str, Body()],
+        names: Annotated[list[NewsName], Body(max_length=10)],
+    ) -> news.SearchNames:
+        await instrument(symbol)
+        await news.set_search_names(database.pool, symbol, list(dict.fromkeys(names)))
+        return await news_names(symbol)
+
+    @app.get("/news/{news_id}")
+    async def news_story(news_id: int) -> news.Story:
+        if (story := await news.story(database.pool, news_id)) is None:
+            raise HTTPException(404, "This news item was not found.")
+        return story
+
+    @app.post("/news/{news_id}/read")
+    async def news_read(news_id: int) -> None:
+        await news.mark_read(database.pool, news_id)
+        collector.version += 1  # the other windows show it as read too
+
     @app.websocket("/live")
     async def live(socket: WebSocket) -> None:
         """Send quotes and status whenever they change."""
@@ -281,7 +349,9 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
                 now = time.monotonic()
                 if version != prices.version or now - checked > STATUS_SECONDS:
                     version, checked = prices.version, now
-                    message = prices.snapshot().model_dump_json()
+                    snapshot = prices.snapshot()
+                    snapshot.news = collector.version
+                    message = snapshot.model_dump_json()
                     if message != sent:
                         await socket.send_text(message)
                         sent = message
@@ -310,6 +380,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
             fields = ", ".join(str(e["loc"][0]) for e in exc.errors())
             raise HTTPException(422, f"Invalid value for: {fields}.") from None
         prices.paused = saved.history_paused
+        collector.off = set(saved.news_off)
         return saved
 
     # Plain `def` endpoints run in a thread, so Credential Manager never blocks the event loop.

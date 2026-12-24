@@ -4,6 +4,20 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+### Added
+
+- News from 26 sources: six central banks, the SEC and the CFTC, investingLive, Investing.com, Seeking Alpha, Benzinga, FXStreet, OilPrice.com, the EIA, Finnhub, Marketaux, Google News and eight about crypto. New items appear by themselves, on top.
+- The News screen: the headlines, and beside them the item that was clicked, with its instruments and their change today. It can show the watchlist, everything, one instrument, one source or only urgent news, and search the headlines.
+- Each item is stored once, with the best text that any source gave, and is tagged with the instruments it is about.
+- Crypto news from Cointelegraph, The Block, Decrypt, BeInCrypto, CryptoSlate, Bitcoin.com News, Cryptonews and Bitcoin Magazine, and also from Finnhub (with CoinDesk), Investing.com and Google News. It is kept while no coin is in the watchlist, and has its own filter. The last 30 days are loaded once, in the background.
+- The ten newest items about an instrument, below its prices. A click opens them in a window of their own.
+- News finds an instrument by the names newspapers use, whatever its symbol is: Google for `GOOG.NAS`, oil for `WTI_H7`, DAX for `DE40`. The names are shown below the news of the instrument, and more can be added there.
+- News about American shares also comes by their ticker, from Finnhub.
+- News on the charts: a mark at the newest candle opens the latest updates, and dots below older candles show the news of that time. The "News" button hides them.
+- News can be translated: "Translate to" above an item opens Google Translate in a window of the app, with the text in it. It finds the language of the text itself. Long texts go in parts.
+- "Sources" shows when each source was asked, and switches it on or off.
+- A chart opens in the timeframe that the instrument was last shown in.
+
 ## [0.3.0] - 2026-12-24
 
 Charts: every instrument in 15 timeframes, with indicators, drawing tools, tabs and saved layouts.

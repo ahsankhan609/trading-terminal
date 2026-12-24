@@ -5,6 +5,7 @@ import { activeCell, type Cell, gridOf, nameOf, shownCells, type Tab, useTabs } 
 import type { Tool } from "@/chart/tools";
 import { useDrawings } from "@/chart/useDrawings";
 import { Toolbar } from "@/components/ChartTools";
+import { Bolt } from "@/components/NewsFeed";
 import { LayoutMenu } from "@/components/LayoutMenu";
 import { type Drawing, PriceChart } from "@/components/PriceChart";
 import { AddIndicator } from "@/components/StudyList";
@@ -16,6 +17,7 @@ import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOUR
 import { formatTime, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
+const NEWS = "chart-news"; // whether the news is shown on the charts
 const KEPT = 4; // tabs that stay as they were while another one is on screen
 
 /** The same object while nothing in it changes, so that the charts are not made again. */
@@ -34,6 +36,7 @@ export function ChartWindow() {
   const [settings, setSettings] = useSame<Settings>();
   const [indicators, setIndicators] = useSame<Indicator[]>();
   const [error, setError] = useState("");
+  const [news, setNews] = useState(() => localStorage.getItem(NEWS) !== "false");
   const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
   const onTool = useCallback((tool: Tool | null) => {
     setDrawing((d) => ({ ...d, tool, hidden: tool ? false : d.hidden }));
@@ -115,6 +118,19 @@ export function ChartWindow() {
               ))}
             </div>
             <AddIndicator indicators={indicators} studies={cell.studies} onStudies={(studies) => changeCell(shown.key, cell.key, { studies })} />
+            <button
+              type="button"
+              aria-pressed={news}
+              title={news ? "Hide the news on the charts" : "Show the news on the charts"}
+              onClick={() => {
+                localStorage.setItem(NEWS, String(!news));
+                setNews(!news);
+              }}
+              className="flex h-8 items-center gap-2 border-r px-3 hover:bg-muted"
+            >
+              <Bolt className={cn("h-3.5 w-2.5", news ? "fill-news" : "fill-muted-foreground")} />
+              <span className={cn(!news && "text-muted-foreground")}>News</span>
+            </button>
             <LayoutMenu
               key={shown.key}
               tab={shown}
@@ -136,7 +152,8 @@ export function ChartWindow() {
                     tab={t}
                     visible={t === shown}
                     quotes={t === shown ? live?.quotes : undefined}
-                    {...{ instruments, indicators, timezone, drawing, onTool, changeCell, activate }}
+                    newsVersion={t === shown ? live?.news : undefined}
+                    {...{ instruments, indicators, timezone, drawing, news, onTool, changeCell, activate }}
                   />
                 ))}
             </main>
@@ -267,6 +284,8 @@ type ChartsProps = {
   indicators: Indicator[];
   timezone: string;
   drawing: Drawing;
+  news: boolean;
+  newsVersion?: number;
   onTool: (tool: Tool | null) => void;
   changeCell: (tab: string, cell: string, next: Partial<Omit<Cell, "key">>) => void;
   activate: (tab: string, cell: string) => void;

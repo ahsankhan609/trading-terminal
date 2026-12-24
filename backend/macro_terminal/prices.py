@@ -145,6 +145,7 @@ class Snapshot(BaseModel):
     yahoo: SourceStatus
     quotes: list[Quote]
     history: HistoryStatus
+    news: int = 0  # goes up when there is news to show
 
 
 class Mt5Source:

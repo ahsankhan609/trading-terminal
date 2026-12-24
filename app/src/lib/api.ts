@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { askForChart, type Content } from "@/chart/tabs";
+import { askForNews } from "@/lib/news";
 
 export type Health = {
   state: "connecting" | "connected" | "error";
@@ -15,6 +16,8 @@ export type Settings = {
   accent: "amber" | "orange" | "green";
   font_size: number;
   history_paused: boolean;
+  /** News sources that are switched off. */
+  news_off: string[];
 };
 
 export type Instrument = {
@@ -60,6 +63,42 @@ export type Live = {
   yahoo: SourceStatus;
   quotes: Quote[];
   history: { done: number; total: number; paused: boolean; current: string | null };
+  /** Goes up when there is news to show. */
+  news: number;
+};
+
+export type Headline = {
+  id: number;
+  published_at: string;
+  title: string;
+  publisher: string | null;
+  /** The id of the news source it came from. */
+  source: string;
+  url: string | null;
+  urgent: boolean;
+  read: boolean;
+  crypto: boolean;
+  /** From −1 to 1. Only few sources give it. */
+  sentiment: number | null;
+  symbols: string[];
+  /** When it arrived here. */
+  ingested_at: string;
+};
+
+export type Story = Headline & { body: string | null; author: string | null };
+
+export type NewsFilter = { watchlist?: boolean; crypto?: boolean; symbol?: string; source?: string; urgent?: boolean; search?: string };
+
+/** The names by which news about an instrument is found: those we know, and those the user added. */
+export type NewsNames = { found_by: string[]; own: string[] };
+
+export type NewsSource = {
+  id: string;
+  name: string;
+  about: string;
+  state: "off" | "waiting" | "ok" | "no_key" | "error";
+  message: string;
+  checked_at: string | null;
 };
 
 export type Timeframe =
@@ -222,6 +261,16 @@ export const api = {
   layouts: () => request<SavedLayout[]>("GET", "/layouts"),
   saveLayout: (layout: Omit<SavedLayout, "id">) => request<SavedLayout>("PUT", "/layouts", layout),
   deleteLayout: (id: number) => request<null>("DELETE", `/layouts/${id}`),
+  news: (filter: NewsFilter, limit: number, before?: number) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    for (const [key, value] of Object.entries({ ...filter, before })) if (value) query.set(key, String(value));
+    return request<Headline[]>("GET", `/news?${query}`);
+  },
+  story: (id: number) => request<Story>("GET", `/news/${id}`),
+  markRead: (id: number) => request<null>("POST", `/news/${id}/read`),
+  newsNames: (symbol: string) => request<NewsNames>("GET", `/news/names?symbol=${encodeURIComponent(symbol)}`),
+  saveNewsNames: (symbol: string, names: string[]) => request<NewsNames>("PUT", "/news/names", { symbol, names }),
+  newsSources: () => request<NewsSource[]>("GET", "/news/sources"),
   providers: () => request<Provider[]>("GET", "/credentials"),
   saveKey: (id: string, values: Record<string, string>) => request<Provider>("PUT", `/credentials/${id}`, values),
   deleteKey: (id: string) => request<Provider>("DELETE", `/credentials/${id}`),
@@ -234,6 +283,13 @@ export async function openChart(symbol: string) {
   askForChart(symbol);
   if (isTauri()) await invoke("open_charts");
   else window.open("/?charts", "charts");
+}
+
+/** Show the news window, with this item if there is one, in the news of this instrument. */
+export async function openNews(id: number | null, symbol: string) {
+  askForNews({ id, symbol });
+  if (isTauri()) await invoke("open_news");
+  else window.open("/?news", "news");
 }
 
 /** The object from before when nothing in it changed, so that its chart does not have to look again. */

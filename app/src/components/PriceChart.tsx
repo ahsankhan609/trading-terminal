@@ -19,6 +19,7 @@ import type { Cell } from "@/chart/tabs";
 import { type Anchor, type Shape, type Tool, TOOLS, type XY } from "@/chart/tools";
 import { useDrawings } from "@/chart/useDrawings";
 import { zoomPrices } from "@/chart/wheel";
+import { ChartNews } from "@/components/ChartNews";
 import { IconButton, ShapeBar, ViewButtons } from "@/components/ChartTools";
 import { StudyLegend } from "@/components/StudyList";
 import type { Bar, Indicator, Instrument, Quote, Timeframe } from "@/lib/api";
@@ -57,6 +58,10 @@ type Props = {
   /** There are more charts beside it, so it says which one it is. */
   several: boolean;
   drawing: Drawing;
+  /** The news is shown on the chart. */
+  news: boolean;
+  /** Goes up when there is news to show. */
+  newsVersion?: number;
   onTool: (tool: Tool | null) => void;
   onStudies: (cell: string, studies: Study[]) => void;
 };
@@ -69,7 +74,7 @@ type Writing = { at: Anchor; place: XY; shape?: Shape };
 const NEW_COLOUR = "#4da3ff";
 
 export const PriceChart = memo(function PriceChart(props: Props) {
-  const { cell, instrument, quote, timezone, indicators, link, active, visible, several, drawing, onTool } = props;
+  const { cell, instrument, quote, timezone, indicators, link, active, visible, several, drawing, news, newsVersion, onTool } = props;
   const { key, timeframe, studies } = cell;
   const { tool, magnet, hidden } = drawing;
   const onStudies = (next: Study[]) => props.onStudies(key, next);
@@ -410,6 +415,9 @@ export const PriceChart = memo(function PriceChart(props: Props) {
             className="absolute z-10 h-8 w-64 -translate-y-1/2 border border-primary bg-background px-2 outline-none"
             style={{ left: writing.place.x, top: writing.place.y }}
           />
+        )}
+        {news && visible && Boolean(state?.count) && parts.current && (
+          <ChartNews chart={parts.current.chart} feed={parts.current.feed} box={box} symbol={symbol} version={newsVersion} timezone={timezone} />
         )}
         <ViewButtons shown={low} onZoom={zoom} onScroll={scroll} onReset={reset} />
         {fixed && (

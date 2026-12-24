@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.3.0 has price history, live quotes and charts with indicators, drawing tools and saved layouts. News is next. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.3.0 has price history, live quotes and charts with indicators, drawing tools and saved layouts. News works in the code here, and is still to get sentiment and alerts. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -22,6 +22,10 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - Indicators on the charts: SMA, EMA, Bollinger Bands, VWAP, Ichimoku Cloud, RSI, MACD and ATR, each with its own inputs and colours
 - Drawing tools: trend line, ray, horizontal and vertical line, parallel channel, rectangle, Fibonacci retracement, text and measure. Drawings are saved in the app for each instrument, and show in all its charts
 - The mouse wheel zooms the prices on the price axis, the time on the time axis, and both on the candles (only the time with Ctrl). "Auto" fits the prices to the candles again
+- News from 26 sources, such as central banks, investingLive, Reuters headlines, Seeking Alpha, Benzinga and eight sites about crypto. Each item is stored once and tagged with the instruments it is about, and new ones appear by themselves
+- A News screen with filters, the ten newest items below each instrument, and marks with the news on the charts
+- News found by the names newspapers use, whatever the symbol is, with room for names of your own
+- Translation of news into about 100 languages, in a window with Google Translate
 - MetaTrader 5 opened and closed together with the app
 - Price history from 1 minute to 1 month in the database, loaded in small steps that continue after a restart
 - Missing candles are found, requested again, and explained; weekends, daily breaks and holidays are not counted
@@ -132,6 +136,16 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - 2m and 3m candles are calculated from the 1-minute ones, 10m from 5m, 2h, 6h and 12h from 1h, and monthly candles from the daily ones.
 - MT5 days start at midnight on the broker's clock, which for IC Markets is always 17:00 in New York.
 - MT5 volume counts price changes, not traded contracts. Yahoo counts contracts, or shares for an index, so on a chart each source's volume has its own scale. DXY and the US 10-year yield have no volume.
+
+## News and its limits
+
+- Free sources are minutes behind paid terminals. Central banks are asked every 30 seconds to 5 minutes, most others every 1 to 5 minutes, and Google News about each instrument every few minutes.
+- The full text is mostly there for investingLive, Benzinga, BeInCrypto, Cryptonews and Bitcoin Magazine. The others give a summary or only the headline, with a link to the original.
+- The instruments and the "urgent" mark come from rules about words in the headline and the text, so some are wrong.
+- Finnhub and Marketaux need their free API key. The others need none. Any source can be switched off in the News screen.
+- Crypto news is stored even while no coin is in the watchlist. The last 30 days are loaded once: from the sites that offer older pages, and from Google News up to 100 headlines a day.
+- "Translate to" sends the headline and text of that item to Google, only when it is clicked.
+- News is collected while the app is open. What was published while it was closed is only found if a source still lists it.
 
 ## Where your data is
 

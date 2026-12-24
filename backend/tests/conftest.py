@@ -45,13 +45,15 @@ def memory_keyring():
 @pytest.fixture
 def offline_config():
     """Points at a port where nothing listens."""
-    return Config(_env_file=None, db_port=1, db_password="unused", api_token=TOKEN, prices=False)
+    return Config(
+        _env_file=None, db_port=1, db_password="unused", api_token=TOKEN, prices=False, news=False
+    )
 
 
 @pytest.fixture
 async def db_config():
     """A throwaway database, so tests never touch the real one."""
-    base = Config(api_token=TOKEN, prices=False)
+    base = Config(api_token=TOKEN, prices=False, news=False)
     password = base.db_password.get_secret_value()
     name = f"mt_test_{os.getpid()}_{uuid.uuid4().hex[:8]}"
     admin = await asyncpg.connect(
