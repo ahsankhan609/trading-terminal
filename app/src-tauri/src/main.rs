@@ -1,8 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod alert;
 mod backend;
 
-use tauri::{AppHandle, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 /// Shows a window of its own, and makes it if it is not there yet. Its page is index.html?name.
 fn open_window(app: &AppHandle, name: &str, title: &str) -> Result<(), String> {
@@ -58,13 +59,33 @@ async fn open_translation(app: AppHandle, text: String, to: String) -> Result<()
     shown.map_err(|e| e.to_string())
 }
 
+/// Lets Windows show urgent news. A click tells the main window which item it was,
+/// or none for a test.
+#[tauri::command]
+async fn show_alert(app: AppHandle, title: String, lines: Vec<String>, sound: bool, id: Option<i64>) -> Result<(), String> {
+    let clicked = move || {
+        let _ = app.emit_to("main", "alert-clicked", id);
+    };
+    alert::show(&title, &lines, sound, clicked).map_err(|e| e.message())
+}
+
+/// Windows needs the icon of the alerts as a file.
+fn register_alerts(folder: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let icon = folder.join("alert.png");
+    std::fs::write(&icon, include_bytes!("../icons/128x128.png"))?;
+    Ok(alert::register(&icon)?)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_translation])
+        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_translation, show_alert])
         .setup(|app| {
             let log_dir = app.path().app_log_dir()?;
             app.manage(backend::start(&log_dir));
+            if let Err(error) = register_alerts(&log_dir) {
+                eprintln!("alerts have no name and icon: {error}");
+            }
             Ok(())
         })
         // Closing the main window closes the others too, and with them the backend and MetaTrader 5.

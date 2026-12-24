@@ -16,6 +16,8 @@ class AppSettings(BaseModel):
     history_paused: bool = False  # stops loading older candles; new ones are still stored
 
     news_off: list[str] = []  # news sources that are switched off
+    alerts: bool = True  # Windows shows urgent news
+    alert_sound: bool = True
 
     @field_validator("timezone")
     @classmethod

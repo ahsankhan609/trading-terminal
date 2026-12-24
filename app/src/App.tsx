@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CommandBar } from "@/components/CommandBar";
 import { StatusBar } from "@/components/StatusBar";
 import { api, BackendUnreachable, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
+import { useAlerts } from "@/lib/alerts";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -59,6 +60,7 @@ export default function App() {
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [loadError, setLoadError] = useState("");
   const connected = health.state === "connected";
+  useAlerts(live?.alerts ?? 0, settings?.alert_sound ?? true);
 
   useEffect(() => {
     if (!connected) return;

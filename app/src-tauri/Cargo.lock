@@ -1823,6 +1823,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-opener",
  "uuid",
+ "windows",
 ]
 
 [[package]]

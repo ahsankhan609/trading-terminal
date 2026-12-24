@@ -53,7 +53,7 @@ PROVIDERS = {
         Provider(
             "opencode_zen",
             "OpenCode Zen",
-            "LLM: free models for graph extraction",
+            "Sentiment of the news, by a free AI model",
             "https://opencode.ai/auth",
             (API_KEY,),
         ),

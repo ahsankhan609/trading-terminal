@@ -30,6 +30,7 @@ CRYPTO_DAYS = "google:crypto"  # days of crypto news that Google was asked about
 CRYPTO_ID = 0  # in place of an instrument, because crypto news is kept without one
 COMPANY_SECONDS = 300  # between two questions about one company
 COMPANY_DAYS = 7  # that are loaded for a company that was added
+RETRY_SECONDS = 30  # after a connection that failed, and then twice as long each time
 OFF_SECONDS = 5  # how soon a source that is switched on again starts
 
 
@@ -54,7 +55,9 @@ class Headline(BaseModel):
     crypto: bool
     sentiment: float | None
     ingested_at: datetime
+    impact: float | None  # from 0 to 1: whether it moves whole markets
     symbols: list[str]  # the instruments it is about, the most important first
+    moods: list[float | None]  # the sentiment for each of them, from -1 to +1
 
 
 class Story(Headline):
@@ -139,7 +142,7 @@ class News:
             except httpx.HTTPError:  # its own message can have an API key in it
                 failures += 1
                 status.state, status.message = "error", "The source does not answer."
-                wait = min(LONGEST_WAIT, source.every * 2**failures)
+                wait = min(LONGEST_WAIT, RETRY_SECONDS * 2 ** (failures - 1))
             except Exception as exc:
                 failures += 1
                 # Only the kind of error, because its text can have an API key in it.
@@ -475,9 +478,13 @@ async def set_search_names(pool: asyncpg.Pool, symbol: str, names: list[str]) ->
 COLUMNS = (
     "n.id, n.published_at, n.title, n.publisher, n.source_api AS source, n.url, n.urgent,"
     " n.read_at IS NOT NULL AS read, n.sentiment, n.crypto, n.ingested_at,"
+    " n.impact,"
     " ARRAY(SELECT i.symbol FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
     "  WHERE t.news_id = n.id AND i.in_watchlist"
-    "  ORDER BY t.relevance DESC, i.sort_order) AS symbols"
+    "  ORDER BY t.relevance DESC, i.sort_order) AS symbols,"
+    " ARRAY(SELECT t.sentiment FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
+    "  WHERE t.news_id = n.id AND i.in_watchlist"
+    "  ORDER BY t.relevance DESC, i.sort_order) AS moods"
 )
 
 
@@ -518,6 +525,15 @@ async def headlines(
         before,
         limit,
         crypto,
+    )
+    return [Headline(**r) for r in rows]
+
+
+async def headlines_by_id(pool: asyncpg.Pool, ids: list[int]) -> list[Headline]:
+    rows = await pool.fetch(
+        f"SELECT {COLUMNS} FROM news n WHERE n.id = ANY($1::bigint[])"  # noqa: S608
+        " ORDER BY n.published_at DESC, n.id DESC",
+        ids,
     )
     return [Headline(**r) for r in rows]
 

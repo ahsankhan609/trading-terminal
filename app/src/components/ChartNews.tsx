@@ -1,6 +1,7 @@
 import type { IChartApi } from "lightweight-charts";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { Feed } from "@/chart/feed";
+import { Mood, moodOf } from "@/components/Mood";
 import { Bolt, Flash } from "@/components/NewsFeed";
 import { type Headline, openNews } from "@/lib/api";
 import { ago, useNews, useNow } from "@/lib/news";
@@ -176,7 +177,7 @@ function Card({ title, items, symbol, now, timezone, style, onEnter, onLeave }: 
           <li key={item.id}>
             <button type="button" onClick={() => void show(item.id)} className="mt-2 block w-full text-left hover:text-primary">
               <span className="block truncate text-muted-foreground" title={formatTime(item.published_at, timezone)}>
-                {ago(item.published_at, now)} · {item.publisher}
+                <Mood mood={moodOf(item, symbol)} /> {ago(item.published_at, now)} · {item.publisher}
               </span>
               <span className="line-clamp-3">
                 {item.urgent && <><Flash /> </>}

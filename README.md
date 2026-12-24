@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.3.0 has price history, live quotes and charts with indicators, drawing tools and saved layouts. News works in the code here, and is still to get sentiment and alerts. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.3.0 has price history, live quotes and charts with indicators, drawing tools and saved layouts. News with sentiment and alerts works in the code here, and comes with version 0.4.0. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -25,7 +25,9 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - News from 26 sources, such as central banks, investingLive, Reuters headlines, Seeking Alpha, Benzinga and eight sites about crypto. Each item is stored once and tagged with the instruments it is about, and new ones appear by themselves
 - A News screen with filters, the ten newest items below each instrument, and marks with the news on the charts
 - News found by the names newspapers use, whatever the symbol is, with room for names of your own
-- Translation of news into about 100 languages, in a window with Google Translate
+- Sentiment of each item for each instrument: a stronger dollar is good for `USDJPY` and bad for gold
+- Windows notifications with sound for urgent news, such as a central bank decision
+- Translation of news into over 80 languages, in a window with Google Translate
 - MetaTrader 5 opened and closed together with the app
 - Price history from 1 minute to 1 month in the database, loaded in small steps that continue after a restart
 - Missing candles are found, requested again, and explained; weekends, daily breaks and holidays are not counted
@@ -141,9 +143,10 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 
 - Free sources are minutes behind paid terminals. Central banks are asked every 30 seconds to 5 minutes, most others every 1 to 5 minutes, and Google News about each instrument every few minutes.
 - The full text is mostly there for investingLive, Benzinga, BeInCrypto, Cryptonews and Bitcoin Magazine. The others give a summary or only the headline, with a link to the original.
-- The instruments and the "urgent" mark come from rules about words in the headline and the text, so some are wrong.
+- The instruments come from rules about words in the headline and the text, so some are wrong.
 - Finnhub and Marketaux need their free API key. The others need none. Any source can be switched off in the News screen.
 - Crypto news is stored even while no coin is in the watchlist. The last 30 days are loaded once: from the sites that offer older pages, and from Google News up to 100 headlines a day.
+- Sentiment and "urgent" come from Jev, an AI model that OpenCode Zen offers free for a limited time. It needs your free API key, and the headline and the start of the text are sent there. It can be wrong. Without it, there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
 - "Translate to" sends the headline and text of that item to Google, only when it is clicked.
 - News is collected while the app is open. What was published while it was closed is only found if a source still lists it.
 

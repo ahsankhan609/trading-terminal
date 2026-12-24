@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints, ValidationError
 
 from . import __doc__ as description
-from . import charts, credentials, history, indicators, layouts, mt5, news
+from . import alerts, charts, credentials, history, indicators, layouts, mt5, news, sentiment
 from .candles import ICMARKETS_CLOCK
 from .config import Config
 from .connection_tests import TestResult, run_test
@@ -128,6 +128,8 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     brokers = brokers or brokers_for(config)
     prices = Prices(database, brokers, Yahoo())
     collector = news.News(database)
+    rater = sentiment.Rater(database, collector)
+    urgent = alerts.Alerts(database)
     expected_token = config.api_token.get_secret_value().encode()
 
     @contextlib.asynccontextmanager
@@ -146,11 +148,15 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     async def collect_news() -> None:
         while True:  # the settings say which sources are off, so they are read first
             try:
-                collector.off = set((await load_settings(database.pool)).news_off)
+                saved = await load_settings(database.pool)
+                collector.off, urgent.on = set(saved.news_off), saved.alerts
                 break
             except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
                 await asyncio.sleep(0.5)
-        await collector.run()
+        async with asyncio.TaskGroup() as group:
+            group.create_task(collector.run())
+            group.create_task(rater.run())
+            group.create_task(urgent.run())
 
     def broker_status(broker_id: str, *, log_in: bool) -> TestResult:
         program = next((b.program for b in brokers if b.id == broker_id), None)
@@ -310,7 +316,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
 
     @app.get("/news/sources")
     async def news_sources() -> list[news.SourceStatus]:
-        return collector.status()
+        return [*collector.status(), rater.status()]
 
     @app.get("/news/names")
     async def news_names(symbol: str) -> news.SearchNames:
@@ -326,6 +332,11 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         await instrument(symbol)
         await news.set_search_names(database.pool, symbol, list(dict.fromkeys(names)))
         return await news_names(symbol)
+
+    @app.post("/news/alerts")
+    async def take_alerts() -> list[news.Headline]:
+        """The main window shows these. Each one is given only once."""
+        return await urgent.take()
 
     @app.get("/news/{news_id}")
     async def news_story(news_id: int) -> news.Story:
@@ -350,7 +361,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
                 if version != prices.version or now - checked > STATUS_SECONDS:
                     version, checked = prices.version, now
                     snapshot = prices.snapshot()
-                    snapshot.news = collector.version
+                    snapshot.news, snapshot.alerts = collector.version, urgent.waiting
                     message = snapshot.model_dump_json()
                     if message != sent:
                         await socket.send_text(message)
@@ -380,7 +391,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
             fields = ", ".join(str(e["loc"][0]) for e in exc.errors())
             raise HTTPException(422, f"Invalid value for: {fields}.") from None
         prices.paused = saved.history_paused
-        collector.off = set(saved.news_off)
+        collector.off, urgent.on = set(saved.news_off), saved.alerts
         return saved
 
     # Plain `def` endpoints run in a thread, so Credential Manager never blocks the event loop.

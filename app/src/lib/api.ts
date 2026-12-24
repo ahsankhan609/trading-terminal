@@ -18,6 +18,9 @@ export type Settings = {
   history_paused: boolean;
   /** News sources that are switched off. */
   news_off: string[];
+  /** Windows shows urgent news. */
+  alerts: boolean;
+  alert_sound: boolean;
 };
 
 export type Instrument = {
@@ -65,6 +68,8 @@ export type Live = {
   history: { done: number; total: number; paused: boolean; current: string | null };
   /** Goes up when there is news to show. */
   news: number;
+  /** Urgent news that waits to be shown by Windows. */
+  alerts: number;
 };
 
 export type Headline = {
@@ -78,9 +83,13 @@ export type Headline = {
   urgent: boolean;
   read: boolean;
   crypto: boolean;
-  /** From −1 to 1. Only few sources give it. */
+  /** How good it is for what it is about, from −1 to 1. */
   sentiment: number | null;
+  /** From 0 to 1: whether it moves whole markets. */
+  impact: number | null;
   symbols: string[];
+  /** The sentiment for each of the symbols. */
+  moods: (number | null)[];
   /** When it arrived here. */
   ingested_at: string;
 };
@@ -270,6 +279,7 @@ export const api = {
   markRead: (id: number) => request<null>("POST", `/news/${id}/read`),
   newsNames: (symbol: string) => request<NewsNames>("GET", `/news/names?symbol=${encodeURIComponent(symbol)}`),
   saveNewsNames: (symbol: string, names: string[]) => request<NewsNames>("PUT", "/news/names", { symbol, names }),
+  takeAlerts: () => request<Headline[]>("POST", "/news/alerts"),
   newsSources: () => request<NewsSource[]>("GET", "/news/sources"),
   providers: () => request<Provider[]>("GET", "/credentials"),
   saveKey: (id: string, values: Record<string, string>) => request<Provider>("PUT", `/credentials/${id}`, values),

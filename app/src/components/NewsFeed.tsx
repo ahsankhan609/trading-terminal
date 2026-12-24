@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Mood, MoodSymbol, moodOf, signed } from "@/components/Mood";
 import { panel, useClosing } from "@/components/panel";
 import { Translate } from "@/components/Translate";
 import { Button } from "@/components/ui/button";
@@ -97,7 +98,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, asked }: Pro
         </Select>
         <Select aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)} className="w-52">
           <option value="">Any source</option>
-          {sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {sources.filter((s) => s.id !== "sentiment").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
         <button
           type="button"
@@ -207,7 +208,10 @@ function Row({ item, now, active, onOpen }: { item: Headline; now: number; activ
         <span className="flex w-24 shrink-0 items-center gap-2 whitespace-nowrap">{ago(item.published_at, now)}</span>
         <span className="truncate">{item.publisher}</span>
         <span className="ml-auto shrink-0">
-          {item.symbols.slice(0, SHOWN).join("  ") || (item.crypto && "Crypto")}
+          {item.symbols.slice(0, SHOWN).map((symbol, n) => (
+            <span key={symbol} className="ml-3"><MoodSymbol symbol={symbol} mood={item.moods[n] ?? null} /></span>
+          ))}
+          {!item.symbols.length && item.crypto && <>Crypto <Mood mood={item.sentiment} /></>}
           {more > 0 && ` +${more}`}
         </span>
       </span>
@@ -267,11 +271,7 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
               {story.symbols.map((symbol) => <Chip key={symbol} {...{ symbol, instruments, live }} />)}
             </div>
           )}
-          {story.sentiment !== null && (
-            <p className="mt-3 text-muted-foreground">
-              Sentiment <span className={changeTone(story.sentiment)}>{story.sentiment > 0 ? "+" : ""}{story.sentiment.toFixed(2)}</span>, from −1 to +1
-            </p>
-          )}
+          <Sentiment story={story} />
           <div className="mt-5 space-y-3 leading-relaxed">
             {story.body?.split(/\n{2,}/).map((part, n) => <p key={n} className="whitespace-pre-line">{part}</p>)}
             {!story.body && <p className="text-muted-foreground">This source gives only the headline. The full text is on its website.</p>}
@@ -290,6 +290,21 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
         </div>
       )}
     </article>
+  );
+}
+
+/** What a model thinks it means for each price. */
+function Sentiment({ story }: { story: Story }) {
+  const rated = story.symbols.map((symbol) => ({ symbol, mood: moodOf(story, symbol) })).filter((r) => r.mood !== null);
+  if (!rated.length && story.sentiment === null) return null;
+  return (
+    <p className="mt-3 flex flex-wrap items-baseline gap-x-4 text-muted-foreground">
+      <span title="Rated by an AI model, from −1 to +1. It can be wrong.">Sentiment</span>
+      {rated.map(({ symbol, mood }) => (
+        <span key={symbol}><MoodSymbol symbol={symbol} mood={mood} /> {signed(mood!)}</span>
+      ))}
+      {!rated.length && <span><Mood mood={story.sentiment} /> {signed(story.sentiment!)}</span>}
+    </p>
   );
 }
 

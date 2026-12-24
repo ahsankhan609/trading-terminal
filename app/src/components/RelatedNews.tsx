@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { Mood, moodOf } from "@/components/Mood";
 import { Flash } from "@/components/NewsFeed";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -125,10 +126,11 @@ function Newest({ symbol, version, timezone }: { symbol: string; version?: numbe
           <button
             type="button"
             onClick={() => openNews(item.id, symbol).catch((e) => setFailed(String(e)))}
-            className="grid w-full grid-cols-[6.5rem_9rem_minmax(0,1fr)] items-baseline gap-3 border-b py-1 text-left hover:bg-muted"
+            className="grid w-full grid-cols-[6.5rem_9rem_0.75rem_minmax(0,1fr)] items-baseline gap-3 border-b py-1 text-left hover:bg-muted"
           >
             <span title={formatTime(item.published_at, timezone)} className="text-muted-foreground">{ago(item.published_at, now)}</span>
             <span className="truncate text-muted-foreground">{item.publisher}</span>
+            <span><Mood mood={moodOf(item, symbol)} /></span>
             <span className={cn("truncate", item.read && "text-muted-foreground")} title={item.title}>
               {item.urgent && <><Flash /> </>}
               {item.title}

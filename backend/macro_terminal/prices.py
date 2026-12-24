@@ -146,6 +146,7 @@ class Snapshot(BaseModel):
     quotes: list[Quote]
     history: HistoryStatus
     news: int = 0  # goes up when there is news to show
+    alerts: int = 0  # urgent news that waits to be shown by Windows
 
 
 class Mt5Source:

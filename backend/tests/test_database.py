@@ -130,6 +130,8 @@ async def test_settings_round_trip(db_config):
             "font_size": 15,
             "history_paused": False,
             "news_off": [],
+            "alerts": True,
+            "alert_sound": True,
         }
         for bad in ({"timezone": "Mars/Base"}, {"font_size": 99}, {"nope": 1}):
             assert (await client.put("/settings", headers=AUTH, json=bad)).status_code == 422

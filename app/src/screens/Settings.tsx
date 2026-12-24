@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauri } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
+import { testAlert } from "@/lib/alerts";
 import { api, type Broker, type Health, type Provider, type Settings as SettingsData, type TestResult } from "@/lib/api";
 import { systemTimezone, timezones } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -201,6 +202,33 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
               <ProviderRow key={p.id} provider={p} onChange={update} />
             ))}
           </div>
+        </Section>
+
+        <Section title="Alerts">
+          <label className="flex items-center gap-3">
+            <input type="checkbox" checked={settings.alerts} onChange={(e) => save({ alerts: e.target.checked })} className="size-4 accent-primary" />
+            Let Windows show urgent news, such as a central bank decision
+          </label>
+          <label className="mt-2 flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={settings.alert_sound}
+              disabled={!settings.alerts}
+              onChange={(e) => save({ alert_sound: e.target.checked })}
+              className="size-4 accent-primary"
+            />
+            With sound
+          </label>
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={() => testAlert(settings.alert_sound).catch((e) => setError(`Windows did not show the alert. ${String(e)}`))}
+          >
+            Show a test alert
+          </Button>
+          <p className="mt-3 max-w-[70ch] text-muted-foreground">
+            A click on an alert opens the news. There is at most one a minute. “Do not disturb” in Windows hides them.
+          </p>
         </Section>
 
         <Section title="Time">
