@@ -1,0 +1,40 @@
+"""User preferences, stored in the settings table. API keys are never stored here."""
+
+from typing import Literal
+from zoneinfo import available_timezones
+
+import asyncpg
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class AppSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    timezone: str | None = None  # None until the app detects it from Windows on first run
+    accent: Literal["amber", "orange", "green"] = "amber"
+    font_size: int = Field(default=13, ge=11, le=17)
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str | None) -> str | None:
+        if value is not None and value not in available_timezones():
+            raise ValueError("unknown timezone")
+        return value
+
+
+async def load_settings(pool: asyncpg.Pool) -> AppSettings:
+    rows = await pool.fetch("SELECT key, value FROM settings")
+    known = {r["key"]: r["value"] for r in rows if r["key"] in AppSettings.model_fields}
+    return AppSettings.model_validate(known)
+
+
+async def save_settings(pool: asyncpg.Pool, changes: dict) -> AppSettings:
+    """Validate and store only the given keys; other settings keep their values."""
+    validated = AppSettings.model_validate(changes).model_dump(include=set(changes))
+    async with pool.acquire() as conn:
+        await conn.executemany(
+            "INSERT INTO settings (key, value) VALUES ($1, $2)"
+            " ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()",
+            list(validated.items()),
+        )
+    return await load_settings(pool)

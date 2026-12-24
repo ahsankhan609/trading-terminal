@@ -1,0 +1,31 @@
+name: macro-terminal
+
+services:
+  db:
+    # Pinned so an update never changes the database under you. To upgrade, back up first.
+    image: timescale/timescaledb-ha:pg17@sha256:c2ae222e787ab773646b332f5bae9530eaaee23506623aa040f74d07fe9b8a42
+    container_name: macro-terminal-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: macro
+      POSTGRES_DB: macro_terminal
+      POSTGRES_PASSWORD: ${MT_DB_PASSWORD:?Run scripts/setup.ps1 first}
+      TIMESCALEDB_TELEMETRY: "off"
+      # Read once, when the database is first created: tune for 4 GB, not the whole laptop.
+      TS_TUNE_MEMORY: 4GB
+      TS_TUNE_NUM_CPUS: "4"
+    ports:
+      # Loopback only: nothing else on the network can reach the database.
+      - "127.0.0.1:${MT_DB_PORT:-5434}:5432"
+    volumes:
+      - db-data:/home/postgres/pgdata
+    shm_size: 512mb
+    healthcheck:
+      # Over TCP, because the temporary server used during first-time setup has no TCP.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U macro -d macro_terminal"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:

@@ -1,0 +1,133 @@
+import { useEffect, useState } from "react";
+import { CommandBar } from "@/components/CommandBar";
+import { StatusBar } from "@/components/StatusBar";
+import { api, BackendUnreachable, type Health, type Instrument, type Settings as SettingsData } from "@/lib/api";
+import { SCREENS, type ScreenId } from "@/lib/screens";
+import { systemTimezone } from "@/lib/time";
+import { cn } from "@/lib/utils";
+import { Markets } from "@/screens/Markets";
+import { Planned } from "@/screens/Planned";
+import { Settings } from "@/screens/Settings";
+
+const STARTING: Health = {
+  state: "connecting",
+  message: "Starting the backend.",
+  postgres: null,
+  timescaledb: null,
+  pgvector: null,
+};
+/** Python takes a few seconds to start, or longer on a busy laptop. */
+const STARTUP_GRACE_MS = 45_000;
+
+function useHealth() {
+  const [health, setHealth] = useState(STARTING);
+  useEffect(() => {
+    const started = Date.now();
+    let reached = false;
+    let timer: number;
+    let stopped = false;
+    async function poll() {
+      let next: Health;
+      try {
+        next = await api.health();
+        reached = true;
+      } catch (error) {
+        const waiting = error instanceof BackendUnreachable && !reached && Date.now() - started < STARTUP_GRACE_MS;
+        next = waiting ? STARTING : { ...STARTING, state: "error", message: (error as Error).message };
+      }
+      if (stopped) return;
+      setHealth(next);
+      timer = window.setTimeout(poll, next.state === "connected" ? 5000 : 1000);
+    }
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  return health;
+}
+
+export default function App() {
+  const health = useHealth();
+  const [screen, setScreen] = useState<ScreenId>("markets");
+  const [selected, setSelected] = useState("GOLD");
+  const [settings, setSettings] = useState<SettingsData | null>(null);
+  const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [loadError, setLoadError] = useState("");
+  const connected = health.state === "connected";
+
+  useEffect(() => {
+    if (!connected) return;
+    let stale = false;
+    async function load() {
+      const [list, saved] = await Promise.all([api.instruments(), api.settings()]);
+      const current = saved.timezone ? saved : await api.saveSettings({ timezone: systemTimezone });
+      if (stale) return;
+      setInstruments(list);
+      setSettings(current);
+      setLoadError("");
+    }
+    load().catch((error: Error) => !stale && setLoadError(error.message));
+    return () => {
+      stale = true;
+    };
+  }, [connected]);
+
+  useEffect(() => {
+    if (!settings) return;
+    document.documentElement.dataset.accent = settings.accent;
+    document.documentElement.style.fontSize = `${settings.font_size}px`;
+  }, [settings]);
+
+  const current = SCREENS.find((s) => s.id === screen)!;
+  return (
+    <div className="flex h-full flex-col">
+      <CommandBar
+        instruments={instruments}
+        onScreen={setScreen}
+        onInstrument={(symbol) => {
+          setSelected(symbol);
+          setScreen("markets");
+        }}
+      />
+      <nav aria-label="Screens" className="flex shrink-0 overflow-x-auto border-b">
+        {SCREENS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            aria-current={s.id === screen ? "page" : undefined}
+            onClick={() => setScreen(s.id)}
+            className={cn(
+              "h-8 shrink-0 border-r px-4 hover:bg-muted",
+              s.id === screen && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+            )}
+          >
+            {s.name}
+          </button>
+        ))}
+      </nav>
+      <main className="min-h-0 flex-1">
+        {!settings ? (
+          <div className="p-4">
+            <p>{loadError || health.message}</p>
+            {health.state === "error" && (
+              <p className="mt-2 text-muted-foreground">This screen updates by itself when the connection returns.</p>
+            )}
+          </div>
+        ) : "phase" in current ? (
+          <Planned {...current} />
+        ) : screen === "settings" ? (
+          <Settings
+            settings={settings}
+            health={health}
+            onSave={async (changes) => setSettings(await api.saveSettings(changes))}
+          />
+        ) : (
+          <Markets instruments={instruments} selected={selected} onSelect={setSelected} />
+        )}
+      </main>
+      <StatusBar health={health} timezone={settings?.timezone ?? systemTimezone} />
+    </div>
+  );
+}

@@ -1,0 +1,55 @@
+@import "tailwindcss";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+/* Token names follow shadcn/ui, so components added with its CLI pick up this theme. */
+:root {
+  color-scheme: dark;
+  --accent-hue: #ffb000;
+  --background: #000000;
+  --card: #0b0b0a;
+  --muted: #171614;
+  --border: #2e2b26;
+  --input: #6b655a;
+  --foreground: #e2ddd2;
+  --muted-foreground: #a39b8b;
+  --positive: #3ecf6a;
+  --destructive: #ff6257;
+}
+:root[data-accent="orange"] { --accent-hue: #ff8533; }
+:root[data-accent="green"] { --accent-hue: #4fd675; }
+
+@theme inline {
+  --font-sans: "JetBrains Mono", Consolas, monospace;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--accent-hue);
+  --color-primary: var(--accent-hue);
+  --color-primary-foreground: #000000;
+  --color-positive: var(--positive);
+  --color-destructive: var(--destructive);
+  --radius-sm: 1px;
+  --radius-md: 2px;
+}
+
+@layer base {
+  * { @apply border-border; }
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-background text-foreground font-mono;
+    font-size: 1rem;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+  }
+  :focus-visible { outline: 2px solid var(--accent-hue); outline-offset: -1px; }
+  button:not(:disabled), select, a { cursor: pointer; }
+  ::selection { background: var(--accent-hue); color: #000; }
+  * { scrollbar-color: var(--border) transparent; scrollbar-width: thin; }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "macro-terminal"
+version = "0.1.0"
+description = "Personal macro trading terminal"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }

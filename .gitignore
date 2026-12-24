@@ -1,3 +1,42 @@
+# ===== Macro Terminal =====
+# Secrets and local data: never on GitHub
+.env
+.env.*
+!.env.example
+/data/
+/media/
+/backups/
+*.dump
+*login*.txt
+*password*.txt
+*secret*.txt
+*.pem
+*.key
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Frontend and Tauri
+node_modules/
+dist/
+app/src-tauri/target/
+app/src-tauri/gen/schemas/
+*.tsbuildinfo
+
+# Logs, OS and editors
+*.log
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json
+
+# ===== Python (GitHub template) =====
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -14,7 +53,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+# Only at the root: app/src/lib is source code.
+/lib/
 lib64/
 parts/
 sdist/
@@ -221,3 +261,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+!.env.example

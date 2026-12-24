@@ -1,0 +1,83 @@
+"""One cheap authenticated request per provider, to prove that a stored key works.
+
+Messages are written here and never copied from a provider's error or an exception,
+because FRED and Marketaux put the key in the URL and it would leak into the UI or logs.
+"""
+
+import httpx
+from pydantic import BaseModel
+
+
+class TestResult(BaseModel):
+    __test__ = False  # not a pytest class
+
+    ok: bool
+    message: str
+
+
+REJECTED = TestResult(ok=False, message="Key rejected. Check it and save it again.")
+
+
+async def _fred(client: httpx.AsyncClient, keys: dict[str, str]) -> httpx.Response:
+    return await client.get(
+        "https://api.stlouisfed.org/fred/series",
+        params={"series_id": "CPIAUCSL", "file_type": "json", "api_key": keys["api_key"]},
+    )
+
+
+async def _marketaux(client: httpx.AsyncClient, keys: dict[str, str]) -> httpx.Response:
+    return await client.get(
+        "https://api.marketaux.com/v1/news/all",
+        params={"limit": 1, "api_token": keys["api_key"]},
+    )
+
+
+async def _finnhub(client: httpx.AsyncClient, keys: dict[str, str]) -> httpx.Response:
+    return await client.get(
+        "https://finnhub.io/api/v1/quote",
+        params={"symbol": "AAPL"},
+        headers={"X-Finnhub-Token": keys["api_key"]},
+    )
+
+
+async def _opencode_zen(client: httpx.AsyncClient, keys: dict[str, str]) -> httpx.Response:
+    # Public without a key, but it answers 401 when a key is sent and is not valid.
+    return await client.get(
+        "https://opencode.ai/zen/v1/models",
+        headers={"Authorization": f"Bearer {keys['api_key']}"},
+    )
+
+
+REQUESTS = {
+    "fred": _fred,
+    "marketaux": _marketaux,
+    "finnhub": _finnhub,
+    "opencode_zen": _opencode_zen,
+}
+
+
+async def run_test(
+    provider_id: str,
+    keys: dict[str, str],
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> TestResult:
+    try:
+        async with httpx.AsyncClient(timeout=20, transport=transport) as client:
+            response = await REQUESTS[provider_id](client, keys)
+    except httpx.TimeoutException:
+        return TestResult(ok=False, message="No answer within 20 seconds. Try again.")
+    except httpx.HTTPError, httpx.InvalidURL, ValueError:
+        # ValueError covers characters that cannot go in a header, such as a pasted “smart quote”.
+        return TestResult(
+            ok=False, message="The request could not be sent. Check the key and your internet."
+        )
+
+    status = response.status_code
+    if status == 200:
+        return TestResult(ok=True, message="Connected.")
+    # FRED reports a bad key as 400, not 401.
+    if status in (401, 403) or (provider_id == "fred" and status == 400):
+        return REJECTED
+    if status in (402, 429):
+        return TestResult(ok=False, message="Request limit reached. Try again later.")
+    return TestResult(ok=False, message=f"The provider answered with an error (HTTP {status}).")

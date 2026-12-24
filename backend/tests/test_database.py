@@ -1,0 +1,135 @@
+"""Needs the Docker database. Each test creates and drops its own database."""
+
+import asyncio
+from datetime import UTC, datetime
+
+import asyncpg
+import httpx
+import pytest
+from conftest import TOKEN
+
+from macro_terminal.api import create_app
+from macro_terminal.database import Database, MigrationError, migrate
+
+AUTH = {"X-MT-Token": TOKEN}
+
+
+@pytest.fixture
+async def database(db_config):
+    db = Database(db_config)
+    task = asyncio.create_task(db.supervise())
+    async with asyncio.timeout(30):
+        while db.status.state != "connected":
+            assert db.status.state != "error", db.status.message
+            await asyncio.sleep(0.05)
+    yield db
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_schema_matches_the_plan(database):
+    tables = {
+        r["tablename"]
+        for r in await database.pool.fetch(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+        )
+    }
+    assert tables == {
+        "instruments",
+        "candles",
+        "news",
+        "news_instruments",
+        "documents",
+        "media",
+        "kg_entities",
+        "kg_relations",
+        "econ_events",
+        "macro_series",
+        "macro_observations",
+        "fedwatch_snapshots",
+        "settings",
+        "schema_migrations",
+    }
+    assert database.status.timescaledb
+    assert database.status.pgvector
+    assert await database.pool.fetchval("SELECT count(*) FROM instruments") == 15
+    assert await database.pool.fetchval("SELECT count(*) FROM instruments WHERE is_reference") == 2
+
+
+async def test_candles_is_a_compressed_hypertable_and_upserts(database):
+    pool = database.pool
+    jobs = await pool.fetch(
+        "SELECT config FROM timescaledb_information.jobs WHERE hypertable_name = 'candles'"
+    )
+    assert len(jobs) == 1, "exactly one columnstore policy"
+
+    insert = (
+        "INSERT INTO candles (instrument_id, timeframe, ts, bid_open, bid_high, bid_low, bid_close)"
+        " VALUES (1, '1h', $1, 1, 2, 0.5, $2)"
+        " ON CONFLICT (instrument_id, timeframe, ts) DO UPDATE SET bid_close = excluded.bid_close"
+    )
+    ts = datetime(2020, 1, 1, tzinfo=UTC)
+    await pool.execute(insert, ts, 1.1)
+    chunk = await pool.fetchval("SELECT show_chunks('candles')::text")
+    await pool.execute(f"CALL convert_to_columnstore('{chunk}')")
+    await pool.execute(insert, ts, 1.5)  # a correction to history that is already compressed
+    assert [r["bid_close"] for r in await pool.fetch("SELECT bid_close FROM candles")] == [1.5]
+
+    with pytest.raises(asyncpg.CheckViolationError):
+        await pool.execute(insert.replace("'1h'", "'2m'"), ts, 1.0)
+
+
+async def test_migrations_run_once_and_detect_edits(database, tmp_path):
+    async with database.pool.acquire() as conn:
+        assert await migrate(conn) == []
+
+        extra = tmp_path / "9000_extra.sql"
+        extra.write_text("CREATE TABLE extra (id int);")
+        assert await migrate(conn, tmp_path) == ["9000_extra.sql"]
+        extra.write_text("CREATE TABLE extra (id bigint);")
+        with pytest.raises(MigrationError):
+            await migrate(conn, tmp_path)
+
+
+async def test_failed_migration_leaves_nothing_behind(database, tmp_path):
+    (tmp_path / "9001_bad.sql").write_text("CREATE TABLE half (id int); SELECT nope;")
+    async with database.pool.acquire() as conn:
+        with pytest.raises(asyncpg.PostgresError):
+            await migrate(conn, tmp_path)
+        assert await conn.fetchval("SELECT to_regclass('half')") is None
+
+
+async def test_reconnects_after_the_connection_drops(database, monkeypatch):
+    monkeypatch.setattr("macro_terminal.database.PING_SECONDS", 0.05)
+    monkeypatch.setattr("macro_terminal.database.RETRY_SECONDS", 0.05)
+    old = database.pool
+    old.terminate()
+    async with asyncio.timeout(20):
+        while database.status.state != "connected" or database._pool in (old, None):
+            await asyncio.sleep(0.05)
+    assert await database.pool.fetchval("SELECT 1") == 1
+
+
+async def test_settings_round_trip(db_config):
+    app = create_app(db_config)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://api") as client,
+    ):
+        async with asyncio.timeout(30):
+            while (await client.get("/health", headers=AUTH)).json()["state"] != "connected":
+                await asyncio.sleep(0.05)
+
+        assert (await client.get("/settings", headers=AUTH)).json()["timezone"] is None
+        r = await client.put("/settings", headers=AUTH, json={"timezone": "Asia/Karachi"})
+        assert r.json()["timezone"] == "Asia/Karachi"
+        r = await client.put("/settings", headers=AUTH, json={"font_size": 15})
+        assert r.json() == {
+            "timezone": "Asia/Karachi",
+            "accent": "amber",
+            "font_size": 15,
+        }
+        for bad in ({"timezone": "Mars/Base"}, {"font_size": 99}, {"nope": 1}):
+            assert (await client.put("/settings", headers=AUTH, json=bad)).status_code == 422
+        assert (await client.get("/settings", headers=AUTH)).json()["font_size"] == 15
+        assert len((await client.get("/instruments", headers=AUTH)).json()) == 15
