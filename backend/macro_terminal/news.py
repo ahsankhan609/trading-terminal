@@ -59,6 +59,7 @@ class Headline(BaseModel):
     symbols: list[str]  # the instruments it is about, the most important first
     moods: list[float | None]  # the sentiment for each of them, from -1 to +1
     comment: str | None  # why it moves the prices, in Urdu
+    comment_source: Literal["article", "summary", "headline"] | None  # what was read for it
     comments: list[str | None]  # the same in one sentence for each of the symbols
 
 
@@ -369,7 +370,8 @@ class News:
             news_id = old["id"]
             longer = len(item.body or "") > len(old["body"] or "")
             rated = old["sentiment"] is None and item.sentiment is not None
-            if not longer and not rated and (old["crypto"] or not crypto):
+            direct = old["source_api"] == "google" and source != "google"  # a link that opens
+            if not longer and not rated and not direct and (old["crypto"] or not crypto):
                 if item.tickers:  # this source knows better which company it is about
                     await _save_tags(db, news_id, tags)
                 return None
@@ -382,9 +384,10 @@ class News:
                 item.sentiment,
                 crypto,
             )
-            if old["source_api"] == "google" and source != "google":
+            if direct:
                 await db.execute(
-                    "UPDATE news SET url = $2, publisher = $3, author = $4, source_api = $5"
+                    "UPDATE news SET url = $2, publisher = $3, author = $4, source_api = $5,"
+                    " commented_at = NULL"  # now the whole article can be read
                     " WHERE id = $1 AND NOT EXISTS (SELECT FROM news WHERE url = $2)",
                     news_id,
                     item.url,
@@ -480,7 +483,7 @@ async def set_search_names(pool: asyncpg.Pool, symbol: str, names: list[str]) ->
 COLUMNS = (
     "n.id, n.published_at, n.title, n.publisher, n.source_api AS source, n.url, n.urgent,"
     " n.read_at IS NOT NULL AS read, n.sentiment, n.crypto, n.ingested_at,"
-    " n.impact, n.comment,"
+    " n.impact, n.comment, n.comment_source,"
     " ARRAY(SELECT i.symbol FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
     "  WHERE t.news_id = n.id AND i.in_watchlist"
     "  ORDER BY t.relevance DESC, i.sort_order) AS symbols,"

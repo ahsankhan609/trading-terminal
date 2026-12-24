@@ -172,7 +172,7 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered }: L
     <section
       aria-label="Headlines"
       onKeyDown={move}
-      className={cn("min-w-0 overflow-y-auto", open === null ? "flex-1" : "w-[42%] max-w-2xl shrink-0 border-r")}
+      className={cn("min-w-0 overflow-y-auto", open === null ? "flex-1" : "w-[42%] shrink-0 border-r")}
     >
       {error && <p role="alert" className="p-3 text-destructive">{error}</p>}
       {!items && !error && <p className="p-3 text-muted-foreground">Loading.</p>}
@@ -246,14 +246,16 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
   }, [id]);
   const time = readingTime(story?.body ?? null);
   return (
-    <article aria-label="News item" className="min-w-0 flex-1 overflow-y-auto p-5">
+    <article aria-label="News item" className="@container min-w-0 flex-1 overflow-y-auto p-5">
       <button type="button" aria-label="Close" title="Close" onClick={onClose} className="float-right -mt-2 px-2 text-xl hover:text-primary">
         ×
       </button>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {story && (
-        <div className="max-w-[75ch]">
+        <>
           <Translate title={story.title} body={story.body} />
+          {/* The letters grow with the width of the article. */}
+          <div className="mt-4 text-[clamp(1rem,0.5rem+1cqw,1.6rem)]">
           <p className="flex items-center gap-3 text-muted-foreground">
             {story.publisher}
             {story.urgent && (
@@ -262,7 +264,7 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
               </span>
             )}
           </p>
-          <h1 className="mt-2 text-2xl leading-snug font-semibold text-balance">{story.title}</h1>
+          <h1 className="mt-2 text-[1.5em] leading-snug font-semibold">{story.title}</h1>
           <p className="mt-2 text-muted-foreground">
             {[formatTime(story.published_at, timezone), timezone, story.author && `by ${story.author}`, time].filter(Boolean).join(" · ")}
           </p>
@@ -277,7 +279,7 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
             {!story.body && <p className="text-muted-foreground">This source gives only the headline. The full text is on its website.</p>}
           </div>
           {story.url && (
-            <div className="mt-6 flex gap-2">
+            <div className="mt-6 flex gap-2 text-base">
               <Button onClick={() => openLink(story.url!).catch((e) => setError(String(e)))}>Open the original</Button>
               <Button
                 variant="outline"
@@ -287,7 +289,8 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
               </Button>
             </div>
           )}
-        </div>
+          </div>
+        </>
       )}
     </article>
   );

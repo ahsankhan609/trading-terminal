@@ -6,7 +6,9 @@ Checked on 2026-12-24:
   was refused after about 20, so it is asked once a minute.
 - The free plan of Marketaux allows 100 requests a day, with 3 items each. Finnhub allows 60 a
   minute.
-- MarketWatch's feed stopped in June 2025. Stocktwits asks for a robot check, so it is not used.
+- Tried on 25 December 2026, but not used: Yahoo Finance and The Motley Fool do not allow programs,
+  and the articles of CNBC, MarketWatch, BBC and RTTNews cannot be opened for the comments.
+- MarketWatch's old feed stopped in June 2025. Stocktwits asks for a robot check, so it is not used.
 """
 
 import re
@@ -337,9 +339,11 @@ class Source:
     read: Callable[[httpx.AsyncClient, str], Awaitable[list[Item]]] | None  # None: Google
     key: str | None = None  # the provider whose API key it needs
     crypto: bool = False  # all its news is about cryptocurrencies
+    full_text: bool = False  # it gives whole articles
 
 
 INVESTING = "https://www.investing.com/rss/"
+NASDAQ = "https://www.nasdaq.com/feed/rssoutbound?category="
 SOURCES = (
     Source(
         "fed",
@@ -393,6 +397,7 @@ SOURCES = (
         "Currencies and macro, with the full text",
         60,
         Feeds("investingLive", "https://investinglive.com/feed/"),
+        full_text=True,
     ),
     Source(
         "investing",
@@ -421,6 +426,56 @@ SOURCES = (
         "Shares and indices, with the full text",
         120,
         Feeds("Benzinga", "https://www.benzinga.com/feed"),
+        full_text=True,
+    ),
+    Source(
+        "nasdaq",
+        "Nasdaq",
+        "Shares, currencies and commodities, also from RTTNews, Zacks and Barchart",
+        300,
+        Feeds(
+            "Nasdaq",
+            NASDAQ + "Markets",
+            NASDAQ + "Stocks",
+            NASDAQ + "Commodities",
+            NASDAQ + "Currencies",
+        ),
+    ),
+    Source(
+        "wallst247",
+        "24/7 Wall St.",
+        "Shares and companies",
+        300,
+        Feeds("24/7 Wall St.", "https://247wallst.com/feed/"),
+    ),
+    Source(
+        "fxempire",
+        "FXEmpire",
+        "Forecasts for commodities, indices and currencies",
+        300,
+        Feeds("FXEmpire", "https://www.fxempire.com/api/v1/en/articles/rss/news"),
+    ),
+    Source(
+        "actionforex",
+        "Action Forex",
+        "Analysis of currencies",
+        600,
+        Feeds("Action Forex", "https://www.actionforex.com/feed/"),
+    ),
+    Source(
+        "mining",
+        "Mining.com",
+        "Gold, silver and mines, with the full text",
+        600,
+        Feeds("Mining.com", "https://www.mining.com/feed/"),
+        full_text=True,
+    ),
+    Source(
+        "rigzone",
+        "Rigzone",
+        "Oil and gas",
+        600,
+        Feeds("Rigzone", "https://www.rigzone.com/news/rss/rigzone_latest.aspx"),
     ),
     Source(
         "fxstreet",
@@ -474,6 +529,7 @@ SOURCES = (
         300,
         Pages("BeInCrypto", "https://beincrypto.com/feed/"),
         crypto=True,
+        full_text=True,
     ),
     Source(
         "cryptoslate",
@@ -498,6 +554,7 @@ SOURCES = (
         600,
         Pages("Cryptonews", "https://cryptonews.com/news/feed/"),
         crypto=True,
+        full_text=True,
     ),
     Source(
         "bitcoinmagazine",
@@ -506,6 +563,7 @@ SOURCES = (
         600,
         Pages("Bitcoin Magazine", "https://bitcoinmagazine.com/feed"),
         crypto=True,
+        full_text=True,
     ),
     Source(
         "sec",

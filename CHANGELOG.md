@@ -4,6 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+### Added
+
+- News from Nasdaq, 24/7 Wall St., FXEmpire, Action Forex, Mining.com and Rigzone, with direct links. That makes 32 sources.
+
+### Changed
+
+- The comments are written after reading the whole article, and not only the headline and the start of the text. The tooltip says so, and marks a comment when the article could not be opened. Comments that were stored are written again.
+- The news window uses its full width, and the letters of the article grow with it.
+
 ## [0.4.0] - 2026-12-25
 
 News: from 26 sources, with its sentiment for every instrument, comments in Urdu and Windows notifications.

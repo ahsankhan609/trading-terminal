@@ -68,7 +68,7 @@ function SearchNames({ symbol }: { symbol: string }) {
   }
 
   return (
-    <div className="mt-2 flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
       <span>
         {names.found_by.length || names.own.length ? "Found by:" : "No newspaper writes about this one."} {names.found_by.join(", ")}
       </span>
@@ -120,7 +120,7 @@ function Newest({ symbol, version, timezone }: { symbol: string; version?: numbe
   if (!items) return null;
   if (!items.length) return <p className="mt-3 text-muted-foreground">No news about {symbol} yet.</p>;
   return (
-    <ul className="mt-3 max-w-5xl border-t">
+    <ul className="mt-3 border-t">
       {items.map((item) => (
         <li key={item.id}>
           <button

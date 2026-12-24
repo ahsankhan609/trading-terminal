@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -18,7 +19,7 @@ log = logging.getLogger(__name__)
 
 FIRST_WAIT, LONGEST_WAIT = 30.0, 3600.0  # seconds after an error
 LONG_LIMIT = 600.0  # seconds: a limit that lasts longer is not one per minute
-# Google does not say how long to wait. At busy times several requests in a row can fail.
+# When Google does not say how long to wait. At busy times several requests in a row can fail.
 MINUTE_LIMIT, DAY_LIMIT, BUSY = 90.0, 3600.0, 45.0
 DATABASE_ERRORS = (DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
 
@@ -68,10 +69,11 @@ def check_google(response: httpx.Response) -> None:
         case 404:
             raise Refused("Google does not offer the free model any more.", LONGEST_WAIT)
         case 402 | 429:
-            day = response.status_code == 402 or "quota_exceeded" in text or "PerDay" in text
+            day = response.status_code == 402 or re.search("quota_exceeded|per ?day", text, re.I)
+            asked = _seconds(response)
             raise LimitReached(
                 "Google's free limit is reached. It goes on later by itself.",
-                max(DAY_LIMIT if day else MINUTE_LIMIT, _seconds(response)),
+                max(DAY_LIMIT, asked) if day else asked + 2 if asked else MINUTE_LIMIT,
             )
         case 503:
             raise Refused(

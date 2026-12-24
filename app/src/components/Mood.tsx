@@ -52,6 +52,12 @@ export function MoodSymbol({ item, symbol, number }: { item: Headline; symbol: s
   );
 }
 
+/** A comment that is not from the whole article is marked. */
+function Read({ source }: { source: Headline["comment_source"] }) {
+  if (source === "article") return <>From the whole article.</>;
+  return <span className="text-primary">{source === "summary" ? "Only a short summary was read." : "Only the headline was read."}</span>;
+}
+
 const WIDTH = 420;
 const GAP = 6;
 const EDGE = 8; // kept free at the edge of the window
@@ -106,7 +112,7 @@ function Tip({ item, symbol, anchor }: About & { anchor: DOMRect }) {
       {item.comment && <p lang="ur" dir="rtl" className={cn("mt-2 font-urdu", own && "border-t pt-2")}>{item.comment}</p>}
       <p className="mt-2 text-sm text-muted-foreground">
         {item.comment
-          ? "Written by an AI model. It can be wrong."
+          ? <><Read source={item.comment_source} /> Written by an AI model. It can be wrong.</>
           : mood === null || !toneOf(mood)
             ? "No clear effect on the price."
             : "No comment yet."}

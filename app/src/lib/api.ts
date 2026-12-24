@@ -92,6 +92,8 @@ export type Headline = {
   moods: (number | null)[];
   /** Why it moves the prices, in Urdu, and in one sentence for each of the symbols. */
   comment: string | null;
+  /** What the model had read when it wrote the comment. */
+  comment_source: "article" | "summary" | "headline" | null;
   comments: (string | null)[];
   /** When it arrived here. */
   ingested_at: string;
