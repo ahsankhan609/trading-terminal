@@ -2,6 +2,23 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
+## [0.2.1] - 2026-12-24
+
+### Added
+
+- The gain or loss of today, this week and this month in points and percent, below the price of the selected instrument.
+- Today's points in the watchlist.
+- The app opens with the instrument that was on screen last.
+
+### Changed
+
+- "late", "idle" and "old" now stand next to the name in the watchlist.
+
+### Fixed
+
+- The change of the US 10-year yield today was measured from the close of two days ago, and could have the wrong sign.
+- A double click on a new instrument could give an error.
+
 ## [0.2.0] - 2026-12-24
 
 Prices: history for all 15 instruments is stored in the database, and quotes update while the app is open.
@@ -42,5 +59,6 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.2.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.1
 [0.2.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.1.0

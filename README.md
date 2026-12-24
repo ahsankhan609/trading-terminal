@@ -2,9 +2,9 @@
 
 A desktop terminal for following macro-driven markets on Windows 11. It is being built to bring prices, news, the economic calendar, macro data and a personal research library into one keyboard-driven window, with everything stored in a database on your own computer.
 
-![Macro Terminal showing live prices in the watchlist, and the gold price with its stored history](docs/screenshot.png)
+![Macro Terminal showing live prices in the watchlist, and the US 500 with its change today, this week and this month](docs/screenshot.png)
 
-> **Early development.** Version 0.2.0 stores price history and shows live quotes. There are no charts yet. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.2.1 stores price history and shows live quotes. There are no charts yet. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -14,7 +14,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 
 - Desktop app with a terminal theme and a command bar: press Ctrl+K, type an instrument (`GOLD`, `Nvidia`) or a screen (`SET`), then Enter
 - Watchlist of 13 instruments (metals, oil, indices, forex) plus the US dollar index and the US 10-year yield for reference. Search in the command bar, or click "+ Click to add…", to add any of the 9,000 currencies, metals, energies, indices, shares and cryptocurrencies that IC Markets offers
-- Live quotes for all of them, with a clear mark when a price is late, idle or no longer updating
+- Live quotes for all of them, with the gain or loss of today, this week and this month in points and percent, and a clear mark when a price is late, idle or no longer updating
 - MetaTrader 5 opened and closed together with the app
 - Price history from 1 minute to 1 month in the database, loaded in small steps that continue after a restart
 - Missing candles are found, requested again, and explained; weekends, daily breaks and holidays are not counted
@@ -28,7 +28,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | Phase | Adds | Version | Status |
 | --- | --- | --- | --- |
 | 0 | App, database, settings, keys | 0.1.0 | Done |
-| 1 | Price history and live quotes | 0.2.0 | Done |
+| 1 | Price history and live quotes | 0.2.1 | Done |
 | 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Next |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Planned |
 | 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Planned |

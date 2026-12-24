@@ -54,7 +54,6 @@ class YahooRefused(Exception):
 class YahooQuote(NamedTuple):
     price: float
     ts: datetime
-    change_pct: float | None
 
 
 def oldest(timeframe: str, now: datetime) -> datetime:
@@ -142,9 +141,8 @@ class Yahoo:
 
     async def quote(self, symbol: str) -> YahooQuote:
         meta = (await self._chart(symbol, interval="1d", range="1d"))["meta"]
-        price, previous = meta["regularMarketPrice"], meta.get("chartPreviousClose")
+        # Its "chartPreviousClose" was the close of two days ago on 2026-12-24, so it is not used.
         return YahooQuote(
-            price=price,
+            price=meta["regularMarketPrice"],
             ts=datetime.fromtimestamp(meta["regularMarketTime"], UTC),
-            change_pct=(price / previous - 1) * 100 if previous else None,
         )

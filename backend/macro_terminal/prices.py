@@ -9,8 +9,9 @@ import asyncio
 import logging
 import math
 import time
+from bisect import bisect_left
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 import asyncpg
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 
 MT5_QUOTE_SECONDS = 0.05  # MT5 answers in about a millisecond
 YAHOO_QUOTE_SECONDS = 60
+CLOSES_SECONDS = 10
 MT5_TIMEOUT = 90  # every request waits while MT5 downloads old years
 CHECK_EVERY = 3600
 # MT5 is opened once, just after the app starts. If the app was closed and reopened quickly, the
@@ -101,7 +103,10 @@ class Quote(BaseModel):
     source: Literal["icmarkets", "yahoo", "calculated"]
     bid: float
     ask: float | None
-    change_pct: float | None
+    change_pct: float | None  # today: since the close of the day before
+    # The last closes before this week and this month, to measure their changes from.
+    week_close: float | None = None
+    month_close: float | None = None
     time: datetime
     # live: moving now. delayed: about 10 minutes late. idle: the market is not trading.
     # stale: the source is not connected, so this is the last price it gave.
@@ -389,6 +394,7 @@ class Prices:
         self._yahoo_status = SourceStatus(state="connecting", message="Asking Yahoo Finance.")
         self._quotes: dict[str, Quote] = {}
         self._order: list[str] = []
+        self._closes: dict[str, list[tuple[date, float]]] = {}  # of the last weeks, oldest first
         # A source's name to ours, for what is in the watchlist.
         self._names: dict[Source, dict[str, str]] = {id: {} for id in (*self._brokers, "yahoo")}
         # What the database knows: our name first, then others, such as US100 and NAS100 for USTEC.
@@ -398,6 +404,7 @@ class Prices:
         self._can_search = False
         self._focus: str | None = None
         self._loaders: dict[Source, Loader] = {}
+        self._adding = asyncio.Lock()
         self.paused = False
         self.version = 0  # goes up with every new price from a broker
 
@@ -418,7 +425,7 @@ class Prices:
                 state = "idle"
             else:
                 state = "delayed" if quote.source == "yahoo" else "live"
-            quotes.append(quote.model_copy(update={"state": state}))
+            quotes.append(quote.model_copy(update={"state": state} | self._changes(quote)))
         return Snapshot(
             brokers=brokers,
             yahoo=self._yahoo_status,
@@ -433,6 +440,27 @@ class Prices:
             ),
         )
 
+    def _changes(self, quote: Quote) -> dict[str, float | None]:
+        closes = self._closes.get(quote.symbol, [])
+        today = self._trading_day(quote.time)
+
+        def close_before(day: date) -> float | None:
+            i = bisect_left(closes, (day,))
+            # An older one means that the candles in between are not loaded yet.
+            return closes[i - 1][1] if i and (day - closes[i - 1][0]).days <= 7 else None
+
+        found: dict[str, float | None] = {
+            "week_close": close_before(today - timedelta(days=today.weekday())),
+            "month_close": close_before(today.replace(day=1)),
+        }
+        if quote.source == "yahoo" and (yesterday := close_before(today)):
+            found["change_pct"] = (quote.bid / yesterday - 1) * 100
+        return found
+
+    def _trading_day(self, ts: datetime) -> date:
+        """The broker's day, which starts at 17:00 in New York."""
+        return datetime.fromtimestamp(utc_to_server(ts, self._main.clock), UTC).date()
+
     # ------------------------------------------------------------ the loops
     async def run(self) -> None:
         """Run until cancelled."""
@@ -444,6 +472,7 @@ class Prices:
                     group.create_task(self._forever(self._quotes_loop, broker))
                     group.create_task(self._forever(self._history_loop, broker))
                 group.create_task(self._forever(self._yahoo_loop))
+                group.create_task(self._forever(self._closes_loop))
         finally:
             for broker in self._brokers.values():
                 await broker.stop()
@@ -458,6 +487,23 @@ class Prices:
             except Exception:
                 log.exception("price loop failed")
                 await asyncio.sleep(5)
+
+    async def _closes_loop(self) -> None:
+        while True:
+            await self._read_closes()
+            await asyncio.sleep(CLOSES_SECONDS)
+
+    async def _read_closes(self) -> None:
+        rows = await self._database.pool.fetch(
+            "SELECT i.symbol, c.ts, c.bid_close FROM candles c"
+            " JOIN instruments i ON i.id = c.instrument_id"
+            " WHERE i.in_watchlist AND c.timeframe = '1d' AND c.ts > now() - interval '45 days'"
+            " ORDER BY c.ts"
+        )
+        closes: dict[str, list[tuple[date, float]]] = {}
+        for symbol, ts, close in rows:
+            closes.setdefault(symbol, []).append((self._trading_day(ts), close))
+        self._closes = closes
 
     async def _wait_for_instruments(self) -> None:
         while True:
@@ -571,6 +617,10 @@ class Prices:
 
     async def add(self, symbol: str, source: Source) -> str:
         """Put an instrument that `search` found in the watchlist. Returns our name for it."""
+        async with self._adding:  # a double click asks twice
+            return await self._add(symbol, source)
+
+    async def _add(self, symbol: str, source: Source) -> str:
         new = next((s for s in self._offered if (s.symbol, s.source) == (symbol, source)), None)
         if new is None:
             raise UnknownSymbol
@@ -596,7 +646,7 @@ class Prices:
             symbol,
             source,
         )
-        if row["symbol"] in self._order:  # a double click asks twice
+        if row["symbol"] in self._order:
             return row["symbol"]
         self._known.setdefault((source, symbol), [row["symbol"], *row["aliases"]])
         await self._loaders[source].add(db, self._follow(row))
@@ -744,7 +794,7 @@ class Prices:
                             source="yahoo",
                             bid=q.price,
                             ask=None,
-                            change_pct=q.change_pct,
+                            change_pct=None,  # see _changes
                             time=q.ts,
                         )
                     self._yahoo_status = SourceStatus(

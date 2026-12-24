@@ -262,6 +262,51 @@ async def test_quote_states(offline_config, link):
     assert state("icmarkets", 1) == "live"
 
 
+async def test_changes_are_measured_from_the_last_closes(offline_config, link):
+    """Of the day, week and month before the quote. Days start at 17:00 in New York."""
+    service = Prices(None, [icmarkets(link)], Yahoo())
+    monday = datetime(2026, 12, 21, tzinfo=UTC)
+    closes = {  # days from that Monday
+        "GOLD": {-21: 90.0, -20: 95.0, -4: 96.0, -3: 100.0, 0: 101.0, 1: 102.0},
+        "US10Y": {-3: 4.979, 1: 5.011, 2: 5.028, 3: 5.024},
+    }
+    service._closes = {
+        symbol: [((monday + timedelta(days=d)).date(), close) for d, close in days.items()]
+        for symbol, days in closes.items()
+    }
+
+    def changes(symbol, source, time):
+        service._order = [symbol]
+        service._quotes[symbol] = Quote(
+            symbol=symbol, source=source, bid=5.024, ask=None, change_pct=None, time=time
+        )
+        quote = service.snapshot().quotes[0]
+        return quote.change_pct, quote.week_close, quote.month_close
+
+    thursday = monday + timedelta(days=3, hours=14)
+    assert changes("GOLD", "icmarkets", thursday) == (None, 100.0, 90.0)
+    today, week, month = changes("US10Y", "yahoo", thursday)
+    assert today == pytest.approx((5.024 / 5.028 - 1) * 100), "yesterday, not two days ago"
+    assert (week, month) == (4.979, None), "nothing is guessed when candles are not loaded"
+    # The new week starts on Sunday at 17:00 in New York, which is 22:00 UTC in winter.
+    assert changes("GOLD", "icmarkets", monday - timedelta(hours=3))[1] is None
+    assert changes("GOLD", "icmarkets", monday - timedelta(hours=1))[1] == 100.0
+
+
+async def test_closes_are_read_from_the_daily_candles(database, link):
+    service = Prices(database, [icmarkets(link)], Yahoo())
+    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    noon = midnight - timedelta(days=2, hours=12)
+    await database.pool.execute(
+        "INSERT INTO candles (instrument_id, timeframe, ts, bid_open, bid_high, bid_low, bid_close)"
+        " SELECT id, '1d', t, 1, 1, 1, 7 FROM instruments, unnest($1::timestamptz[]) t"
+        " WHERE symbol IN ('GOLD', 'GOLD.MQ')",
+        [noon, noon - timedelta(days=60)],
+    )
+    await service._read_closes()
+    assert service._closes == {"GOLD": [(noon.date(), 7.0)]}
+
+
 def test_the_live_connection_needs_the_token(offline_config):
     with TestClient(create_app(offline_config)) as client:
         for protocols in (None, ["wrong"]):

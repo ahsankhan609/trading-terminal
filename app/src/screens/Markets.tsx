@@ -33,8 +33,21 @@ const SOURCE_TEXT = {
 
 const formatPrice = (value: number, i: Instrument) =>
   value.toLocaleString("en-US", { minimumFractionDigits: i.price_decimals, maximumFractionDigits: i.price_decimals });
-const formatChange = (value: number) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(2)}%`;
+const sign = (value: number) => (value >= 0 ? "+" : "−");
+const formatPercent = (value: number) => `${sign(value)}${Math.abs(value).toFixed(2)}%`;
+const formatPoints = (value: number, i: Instrument) => sign(value) + formatPrice(Math.abs(value), i);
 const changeTone = (value: number) => (value >= 0 ? "text-positive" : "text-destructive");
+
+type Change = { points: number; percent: number };
+
+const changeSince = (quote: Quote, close: number | null): Change | null =>
+  close ? { points: quote.bid - close, percent: (quote.bid / close - 1) * 100 } : null;
+
+function changeToday(quote: Quote, i: Instrument) {
+  if (quote.change_pct == null) return null;
+  // The percentage is rounded, so the close it was measured from is, too.
+  return changeSince(quote, Number((quote.bid / (1 + quote.change_pct / 100)).toFixed(i.price_decimals)));
+}
 
 /** A price that flashes green when it rises and red when it falls. */
 function TickPrice({ value, text, active }: { value: number; text: string; active: boolean }) {
@@ -58,6 +71,8 @@ function TickPrice({ value, text, active }: { value: number; text: string; activ
 
 function Row({ instrument: i, quote, active, onSelect }: { instrument: Instrument; quote?: Quote; active: boolean; onSelect: () => void }) {
   const old = quote?.state === "idle" || quote?.state === "stale";
+  const today = quote && changeToday(quote, i);
+  const tone = cn("text-right", today && !active && changeTone(today.points));
   return (
     <button
       type="button"
@@ -65,18 +80,21 @@ function Row({ instrument: i, quote, active, onSelect }: { instrument: Instrumen
       onClick={onSelect}
       title={i.name}
       className={cn(
-        "grid w-full grid-cols-[4.5rem_1fr_4.5rem_2.5rem] items-baseline gap-2 border-b px-3 py-1 text-left hover:bg-muted",
+        "grid w-full grid-cols-[minmax(0,1fr)_5.5rem_5rem_4.25rem] items-baseline gap-2 border-b px-3 py-1 text-left hover:bg-muted",
         active && "bg-primary text-primary-foreground hover:bg-primary",
       )}
     >
-      <span className="truncate font-semibold">{i.symbol}</span>
+      <span className="truncate font-semibold">
+        {i.symbol}
+        {quote && STATE_LABEL[quote.state] && (
+          <span className={cn("ml-2 font-normal", !active && "text-muted-foreground")}>{STATE_LABEL[quote.state]}</span>
+        )}
+      </span>
       <span className={cn("text-right", old && !active && "text-muted-foreground")}>
         {quote ? <TickPrice value={quote.bid} text={formatPrice(quote.bid, i)} active={active} /> : "–"}
       </span>
-      <span className={cn("text-right", quote?.change_pct != null && !active && changeTone(quote.change_pct))}>
-        {quote?.change_pct != null && formatChange(quote.change_pct)}
-      </span>
-      <span className={cn("text-right", !active && "text-muted-foreground")}>{quote && STATE_LABEL[quote.state]}</span>
+      <span className={tone}>{today && formatPoints(today.points, i)}</span>
+      <span className={tone}>{today && formatPercent(today.percent)}</span>
     </button>
   );
 }
@@ -253,6 +271,27 @@ function OpenBroker({ broker }: { broker: Broker }) {
   );
 }
 
+/** The gain or loss of today, this week and this month, in points and percent. */
+function Changes({ instrument: i, quote }: { instrument: Instrument; quote: Quote }) {
+  const changes = [
+    { label: "Today", change: changeToday(quote, i) },
+    { label: "This week", change: changeSince(quote, quote.week_close) },
+    { label: "This month", change: changeSince(quote, quote.month_close) },
+  ];
+  return (
+    <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-2">
+      {changes.map(({ label, change }) => (
+        <div key={label}>
+          <dt className="text-muted-foreground">{label}</dt>
+          <dd className={change ? changeTone(change.points) : "text-muted-foreground"}>
+            {change ? `${formatPoints(change.points, i)} (${formatPercent(change.percent)})` : "–"}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; quote?: Quote; timezone: string }) {
   const unit = i.asset_class === "rate" ? "%" : "";
   return (
@@ -261,13 +300,8 @@ function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; qu
       <p className="text-muted-foreground">{i.name}</p>
       {quote ? (
         <>
-          <p className="mt-4 flex flex-wrap items-baseline gap-x-4">
-            <span className={cn("text-3xl font-semibold", quote.state === "stale" && "text-muted-foreground")}>
-              {formatPrice(quote.bid, i)}{unit}
-            </span>
-            {quote.change_pct != null && (
-              <span className={changeTone(quote.change_pct)}>{formatChange(quote.change_pct)} today</span>
-            )}
+          <p className={cn("mt-4 text-3xl font-semibold", quote.state === "stale" && "text-muted-foreground")}>
+            {formatPrice(quote.bid, i)}{unit}
           </p>
           {quote.ask != null && (
             <p className="mt-1 text-muted-foreground">
@@ -278,6 +312,7 @@ function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; qu
           <p className="mt-1 text-muted-foreground">
             {STATE_TEXT[quote.state]} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
           </p>
+          <Changes instrument={i} quote={quote} />
         </>
       ) : (
         <p className="mt-4 text-muted-foreground">Waiting for the first price.</p>
@@ -315,7 +350,7 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
   const quotes = new Map(live?.quotes.map((q) => [q.symbol, q]));
   return (
     <div className="flex h-full">
-      <section aria-label="Watchlist" className="w-88 shrink-0 overflow-y-auto border-r">
+      <section aria-label="Watchlist" className="w-100 shrink-0 overflow-y-auto border-r">
         {live?.brokers.filter((b) => b.state === "closed").map((b) => <OpenBroker key={b.id} broker={b} />)}
         {GROUPS.map(({ title, match }) => {
           const members = instruments.filter(match);

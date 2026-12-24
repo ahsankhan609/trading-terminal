@@ -18,6 +18,7 @@ const STARTING: Health = {
 };
 /** Python takes a few seconds to start, or longer on a busy laptop. */
 const STARTUP_GRACE_MS = 45_000;
+const LAST_INSTRUMENT = "last-instrument";
 
 function useHealth() {
   const [health, setHealth] = useState(STARTING);
@@ -51,7 +52,7 @@ function useHealth() {
 export default function App() {
   const health = useHealth();
   const [screen, setScreen] = useState<ScreenId>("markets");
-  const [selected, setSelected] = useState("GOLD");
+  const [selected, setSelected] = useState(() => localStorage.getItem(LAST_INSTRUMENT) ?? "GOLD");
   const live = useLive(selected);
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
@@ -66,6 +67,8 @@ export default function App() {
       const current = saved.timezone ? saved : await api.saveSettings({ timezone: systemTimezone });
       if (stale) return;
       setInstruments(list);
+      // The remembered one may not be in the watchlist any more.
+      setSelected((last) => (list.some((i) => i.symbol === last) ? last : (list[0]?.symbol ?? "")));
       setSettings(current);
       setLoadError("");
     }
@@ -74,6 +77,8 @@ export default function App() {
       stale = true;
     };
   }, [connected]);
+
+  useEffect(() => localStorage.setItem(LAST_INSTRUMENT, selected), [selected]);
 
   useEffect(() => {
     if (!settings) return;

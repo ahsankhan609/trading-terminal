@@ -37,7 +37,11 @@ export type Quote = {
   source: "icmarkets" | "yahoo" | "calculated";
   bid: number;
   ask: number | null;
+  /** Today, since the close of the day before. */
   change_pct: number | null;
+  /** The last closes before this week and this month. */
+  week_close: number | null;
+  month_close: number | null;
   time: string;
   /** idle: the market is not trading. stale: the source is not connected. */
   state: "live" | "delayed" | "idle" | "stale";
