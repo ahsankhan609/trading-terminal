@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { askForChart, type Content } from "@/chart/tabs";
 
 export type Health = {
   state: "connecting" | "connected" | "error";
@@ -92,6 +93,8 @@ export type IndicatorValues = {
   after: Record<string, (number | null)[]>;
 };
 
+export type SavedLayout = Content & { id: number; name: string };
+
 export type SeriesHistory = {
   symbol: string;
   timeframe: string;
@@ -170,12 +173,29 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+const CHANGED = "changed";
+
+/** Tells the other windows that the watchlist or the settings are different now. */
+function announce<T>(result: T) {
+  localStorage.setItem(CHANGED, crypto.randomUUID());
+  return result;
+}
+
+/** Runs when another window has changed the watchlist or the settings. Returns how to stop it. */
+export function onOtherWindow(run: () => void) {
+  const changed = (event: StorageEvent) => event.key === CHANGED && run();
+  window.addEventListener("storage", changed);
+  return () => window.removeEventListener("storage", changed);
+}
+
 export const api = {
   health: () => request<Health>("GET", "/health"),
   instruments: () => request<Instrument[]>("GET", "/instruments"),
   searchSymbols: (search: string) => request<Offered[]>("GET", `/symbols?search=${encodeURIComponent(search)}`),
-  addInstrument: ({ symbol, source }: Offered) => request<{ symbol: string }>("POST", "/instruments", { symbol, source }),
-  removeInstrument: (symbol: string) => request<null>("DELETE", `/instruments/${encodeURIComponent(symbol)}`),
+  addInstrument: ({ symbol, source }: Offered) => 
+    request<{ symbol: string }>("POST", "/instruments", { symbol, source }).then(announce),
+  removeInstrument: (symbol: string) => 
+    request<null>("DELETE", `/instruments/${encodeURIComponent(symbol)}`).then(announce),
   settings: () => request<Settings>("GET", "/settings"),
   history: (symbol: string) => request<SeriesHistory[]>("GET", `/history?symbol=${encodeURIComponent(symbol)}`),
   /** The newest candles that start before `before`, oldest first. */
@@ -198,7 +218,10 @@ export const api = {
     if (before !== undefined) query.set("before", new Date(before * 1000).toISOString());
     return request<IndicatorValues>("GET", `/indicators/${id}?${query}`);
   },
-  saveSettings: (changes: Partial<Settings>) => request<Settings>("PUT", "/settings", changes),
+  saveSettings: (changes: Partial<Settings>) => request<Settings>("PUT", "/settings", changes).then(announce),
+  layouts: () => request<SavedLayout[]>("GET", "/layouts"),
+  saveLayout: (layout: Omit<SavedLayout, "id">) => request<SavedLayout>("PUT", "/layouts", layout),
+  deleteLayout: (id: number) => request<null>("DELETE", `/layouts/${id}`),
   providers: () => request<Provider[]>("GET", "/credentials"),
   saveKey: (id: string, values: Record<string, string>) => request<Provider>("PUT", `/credentials/${id}`, values),
   deleteKey: (id: string) => request<Provider>("DELETE", `/credentials/${id}`),
@@ -206,11 +229,17 @@ export const api = {
   checkBroker: (id: Broker["id"]) => request<TestResult>("POST", `/brokers/${id}/check`),
 };
 
-/** Show the chart window of an instrument, or bring it to the front if it is already open. */
+/** Show the chart window, with a tab for this instrument. */
 export async function openChart(symbol: string) {
-  const name = encodeURIComponent(symbol);
-  if (isTauri()) await invoke("open_chart", { symbol, name });
-  else window.open(`/?chart=${name}`, `chart-${name}`);
+  askForChart(symbol);
+  if (isTauri()) await invoke("open_charts");
+  else window.open("/?charts", "charts");
+}
+
+/** The object from before when nothing in it changed, so that its chart does not have to look again. */
+function unchanged(quote: Quote, live: Live | null) {
+  const before = live?.quotes.find((q) => q.symbol === quote.symbol);
+  return before && JSON.stringify(before) === JSON.stringify(quote) ? before : quote;
 }
 
 /**
@@ -242,7 +271,10 @@ export function useLive(selected: string): Live | null {
         socket = new WebSocket(url.replace("http", "ws") + "/live", token);
         open.current = socket;
         socket.onopen = () => open.current?.send(latest.current);
-        socket.onmessage = (event) => setLive(JSON.parse(event.data) as Live);
+        socket.onmessage = (event) => {
+          const next = JSON.parse(event.data) as Live;
+          setLive((before) => ({ ...next, quotes: next.quotes.map((quote) => unchanged(quote, before)) }));
+        };
         socket.onclose = retry;
       } catch {
         retry();

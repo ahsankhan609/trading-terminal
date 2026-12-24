@@ -1,10 +1,13 @@
 import { HistogramSeries, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import type { Moment, View } from "@/chart/link";
 import { api, type Bar, type Older, type Timeframe } from "@/lib/api";
 import { after, clockFor, join, secondsOf, withPrice } from "@/lib/bars";
 
 const PAGE = 1500;
 const VISIBLE = 150; // candles on screen when a chart opens
 const REFRESH_MS = 5000;
+const MOST = 5000; // candles the backend gives at once
+const FAR = 20_000; // candles that are loaded to follow another chart
 const VOLUME_MARGINS = { top: 0.2, bottom: 0 };
 
 /** A candle, and its time on the axis. */
@@ -35,6 +38,9 @@ export class Feed {
   private emptyUntil = 0; // when to ask again for older candles after there were none
   private timer = 0;
   private stopped = false;
+  private sleeping = false;
+  private refreshing = false;
+  private wanted: View | null = null; // what another chart shows, while that is not loaded here
   private price: { value: number; time: number } | null = null;
   private readonly clock: (time: number) => number;
   private readonly seconds: number;
@@ -65,6 +71,14 @@ export class Feed {
     this.chart.timeScale().unsubscribeVisibleLogicalRangeChange(this.chooseAxis);
   }
 
+  /** Asks for nothing while its tab is not on screen. */
+  sleep(sleeping: boolean) {
+    if (sleeping === this.sleeping) return;
+    this.sleeping = sleeping;
+    clearTimeout(this.timer);
+    if (!sleeping && !this.refreshing) void this.refresh();
+  }
+
   /** The candle at a place on the time axis, or the newest one. With the one before it. */
   at(index = this.bars.length - 1) {
     const found = this.bars[index];
@@ -78,12 +92,12 @@ export class Feed {
   }
 
   /** The place of the last candle that starts at this time or before it, or -1. */
-  private last(time: number) {
+  private last(time: number, startOf = ({ bar }: Shown) => bar[0]) {
     let low = 0;
     let high = this.bars.length - 1;
     while (low <= high) {
       const middle = (low + high) >> 1;
-      if (this.bars[middle]!.bar[0] <= time) low = middle + 1;
+      if (startOf(this.bars[middle]!) <= time) low = middle + 1;
       else high = middle - 1;
     }
     return high;
@@ -122,6 +136,60 @@ export class Feed {
     // A new instrument has few candles. The empty space beside them fills up as older ones load.
     const from = Math.min(Math.max(0, count - VISIBLE), count - 60);
     this.chart.timeScale().setVisibleLogicalRange({ from: from + room, to: count + Math.max(5, room + 2) });
+  }
+
+  momentAt(index: number): Moment {
+    const long = this.seconds >= 86400;
+    return { time: this.timeAt(index), date: long ? (this.bars[index]?.at ?? null) : null };
+  }
+
+  /** The place of a candle of another chart. */
+  placeOf({ time, date }: Moment) {
+    if (date === null || this.seconds < 86400 || !this.bars.length || date < this.bars[0]!.at) return this.indexOf(time);
+    return this.last(date, (b) => b.at);
+  }
+
+  /** What is on screen, in times. */
+  view(): View | null {
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    if (!range || !this.bars.length) return null;
+    const newest = this.bars.length - 1;
+    const [from, to] = [Math.round(range.from), Math.round(range.to)];
+    return {
+      timeframe: this.timeframe,
+      from: this.momentAt(from),
+      to: this.momentAt(to),
+      part: range.to - to,
+      count: range.to - range.from,
+      room: range.to >= newest ? range.to - newest : null,
+    };
+  }
+
+  /** Shows the same time as another chart, which can have other candles. Older ones are loaded first. */
+  follow(view: View) {
+    this.wanted = view;
+    this.catchUp();
+  }
+
+  private catchUp() {
+    const [view, first, scale] = [this.wanted, this.bars[0]?.bar[0], this.chart.timeScale()];
+    const own = scale.getVisibleLogicalRange();
+    if (!view || first === undefined || !own) return;
+    if (view.room === null && view.to.time < first) {
+      // Minutes of many years ago are not worth waiting for. This chart then stays where it is.
+      if ((first - view.to.time) / this.spacing(0) > FAR) this.wanted = null;
+      else void this.loadOlder(true);
+      return;
+    }
+    this.wanted = null;
+    const to = view.room === null ? this.placeOf(view.to) + view.part : this.bars.length - 1 + view.room;
+    let count = view.count;
+    if (view.timeframe !== this.timeframe) {
+      count = this.placeOf(view.to) - this.placeOf(view.from);
+      // The same days can be thousands of short candles, or only two long ones: then only the end is the same.
+      if (count < 15 || count > scale.width() / 2) count = own.to - own.from;
+    }
+    scale.setVisibleLogicalRange({ from: to - count, to });
   }
 
   /** Places on the axis for lines that go on after the newest candle. */
@@ -218,6 +286,7 @@ export class Feed {
   }
 
   private refresh = async () => {
+    this.refreshing = true;
     try {
       const first = !this.bars.length;
       let page = await api.candles(this.symbol, this.timeframe, first ? PAGE : 10);
@@ -237,11 +306,13 @@ export class Feed {
       this.closing = page.closes_at;
       if (this.price) this.tick(this.price.value, this.price.time);
       this.report();
+      this.catchUp();
       void this.loadOlder();
     } catch (error) {
       this.report((error as Error).message);
     }
-    if (!this.stopped) this.timer = window.setTimeout(this.refresh, this.bars.length ? REFRESH_MS : 1000);
+    this.refreshing = false;
+    if (!this.stopped && !this.sleeping) this.timer = window.setTimeout(this.refresh, this.bars.length ? REFRESH_MS : 1000);
   };
 
   /** Only the candles that changed, so that the view does not move. */
@@ -259,16 +330,22 @@ export class Feed {
   }
 
   /** Called whenever the view moves. Loads the page before the first candle when that comes near. */
-  private loadOlder = async () => {
+  private loadOlder = async (now?: unknown) => {
     const range = this.chart.timeScale().getVisibleLogicalRange();
     const first = this.bars[0]?.bar[0];
-    if (this.busy || !range || first === undefined || range.from > PAGE / 5 || Date.now() < this.emptyUntil) return;
+    if (this.busy || !range || first === undefined) return; // the page that is loading catches up
+    if (Date.now() < this.emptyUntil) {
+      this.wanted = null;
+      return;
+    }
+    if (now !== true && range.from > PAGE / 5) return;
+    const limit = now === true ? MOST : PAGE;
     this.busy = true;
     try {
-      const { bars, older } = await api.candles(this.symbol, this.timeframe, PAGE, first);
+      const { bars, older } = await api.candles(this.symbol, this.timeframe, limit, first);
       if (this.stopped || this.bars[0]?.bar[0] !== first) return;
       // None now, but a new instrument is still loading its history.
-      if (bars.length < PAGE) this.emptyUntil = Date.now() + REFRESH_MS / 2;
+      if (bars.length < limit) this.emptyUntil = Date.now() + REFRESH_MS / 2;
       this.older = [...this.older, ...older.filter((o) => !this.older.some((known) => known.until === o.until))];
       if (bars.length) {
         this.replace([...bars, ...this.bars.map(({ bar }) => bar)]);
@@ -280,6 +357,7 @@ export class Feed {
       this.report((error as Error).message);
     } finally {
       this.busy = false;
+      if (!this.stopped) this.catchUp();
     }
   };
 }

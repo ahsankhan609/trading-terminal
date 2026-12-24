@@ -7,18 +7,22 @@ import {
   type IChartApi,
   type IPaneApi,
   type Time,
+  type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Countdown, SourceChange } from "@/chart/drawings";
 import { Feed, type FeedState } from "@/chart/feed";
+import type { Link } from "@/chart/link";
 import { Pen } from "@/chart/pen";
 import { Studies, type Study } from "@/chart/studies";
+import type { Cell } from "@/chart/tabs";
 import { type Anchor, type Shape, type Tool, TOOLS, type XY } from "@/chart/tools";
 import { useDrawings } from "@/chart/useDrawings";
-import { IconButton, ShapeBar, Toolbar, ViewButtons } from "@/components/ChartTools";
+import { zoomPrices } from "@/chart/wheel";
+import { IconButton, ShapeBar, ViewButtons } from "@/components/ChartTools";
 import { StudyLegend } from "@/components/StudyList";
 import type { Bar, Indicator, Instrument, Quote, Timeframe } from "@/lib/api";
-import { secondsOf } from "@/lib/bars";
+import { secondsOf, TIMEFRAMES } from "@/lib/bars";
 import { changeTone, formatPercent, formatPoints, formatPrice } from "@/lib/quotes";
 import { cn } from "@/lib/utils";
 
@@ -36,14 +40,25 @@ function timeLabel(shown: number, timeframe: Timeframe) {
   }).format(shown * 1000);
 }
 
+/** What the drawing toolbar says. It is the same for all charts. */
+export type Drawing = { tool: Tool | null; magnet: boolean; hidden: boolean };
+
 type Props = {
+  cell: Cell;
   instrument: Instrument;
   quote?: Quote;
-  timeframe: Timeframe;
   timezone: string;
   indicators: Indicator[];
-  studies: Study[];
-  onStudies: (studies: Study[]) => void;
+  link: Link;
+  /** The keyboard works on this chart. */
+  active: boolean;
+  /** False while another tab is on screen. Nothing is loaded or drawn then. */
+  visible: boolean;
+  /** There are more charts beside it, so it says which one it is. */
+  several: boolean;
+  drawing: Drawing;
+  onTool: (tool: Tool | null) => void;
+  onStudies: (cell: string, studies: Study[]) => void;
 };
 
 type Parts = { chart: IChartApi; feed: Feed; studies: Studies; countdown: Countdown; pen: Pen; volume: () => IPaneApi<Time> };
@@ -53,7 +68,11 @@ type Writing = { at: Anchor; place: XY; shape?: Shape };
 
 const NEW_COLOUR = "#4da3ff";
 
-export function PriceChart({ instrument, quote, timeframe, timezone, indicators, studies, onStudies }: Props) {
+export const PriceChart = memo(function PriceChart(props: Props) {
+  const { cell, instrument, quote, timezone, indicators, link, active, visible, several, drawing, onTool } = props;
+  const { key, timeframe, studies } = cell;
+  const { tool, magnet, hidden } = drawing;
+  const onStudies = (next: Study[]) => props.onStudies(key, next);
   const box = useRef<HTMLDivElement>(null);
   const parts = useRef<Parts>(null);
   const [state, setState] = useState<FeedState | null>(null);
@@ -61,13 +80,11 @@ export function PriceChart({ instrument, quote, timeframe, timezone, indicators,
   const [, setDrawn] = useState(0);
   const { symbol, price_decimals: decimals } = instrument;
   const drawings = useDrawings(symbol);
-  const [tool, setTool] = useState<Tool | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [magnet, setMagnet] = useState(false);
-  const [hidden, setHidden] = useState(false);
   const [writing, setWriting] = useState<Writing | null>(null);
   const written = useRef<Writing>(null);
   const [away, setAway] = useState(false); // the newest candle is not on screen
+  const [fixed, setFixed] = useState(false); // the prices no longer fit themselves to the candles
   const [low, setLow] = useState(false); // the mouse is near the bottom
   // The chart lives longer than one render, and always needs the newest of these.
   const change = useRef(drawings.change);
@@ -108,10 +125,18 @@ export function PriceChart({ instrument, quote, timeframe, timezone, indicators,
       1,
     );
     chart.panes().forEach((pane, i) => pane.setStretchFactor(i ? 1 : 4));
-    chart.subscribeCrosshairMove((move) => setPointed(move.point && move.logical !== undefined ? move.logical : undefined));
+    chart.subscribeCrosshairMove(({ point, logical, paneIndex }) => {
+      const on = point && logical !== undefined;
+      setPointed(on ? logical : undefined);
+      const price = on && paneIndex === 0 ? candles.coordinateToPrice(point.y) : null;
+      link.point(key, on ? { moment: feed.momentAt(logical), price, symbol } : null);
+    });
     const feed = new Feed(chart, candles, volume, colours, symbol, timeframe, timezone, {
       onChange: setState,
-      onBars: (change) => drawn.onBars(change),
+      onBars: (change) => {
+        drawn.onBars(change);
+        if (change === "all" && link.lead !== key) link.align();
+      },
     });
     const drawn = new Studies(chart, feed, indicators, decimals, () => setDrawn((n) => n + 1));
     const countdown = new Countdown(feed, colours);
@@ -134,15 +159,49 @@ export function PriceChart({ instrument, quote, timeframe, timezone, indicators,
       {
         onShapes: (shapes) => change.current(shapes),
         onSelect: setSelected,
-        onDone: () => setTool(null),
+        onDone: () => onTool(null),
         onWrite: (at, place, shape) => setWriting({ at, place, shape }),
       },
     );
     candles.attachPrimitive(pen);
-    chart.timeScale().subscribeVisibleLogicalRangeChange((range) => setAway(Boolean(range) && range!.to < feed.bars.length - 1));
+    chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      setAway(Boolean(range) && range!.to < feed.bars.length - 1);
+      link.view(key, feed.view());
+    });
+    const showLevel = (shown: boolean) => {
+      if (chart.options().crosshair.horzLine.visible === shown) return;
+      chart.applyOptions({ crosshair: { horzLine: { visible: shown, labelVisible: shown } } });
+    };
+    const lookAtPrices = () => setFixed(!chart.priceScale("right").options().autoScale);
+    const stopZoom = zoomPrices(chart, box.current!, candles, () => volume.getPane(), lookAtPrices);
+    // The chart changes this itself when the prices are dragged or double-clicked, and does not report it.
+    const dragged = () => window.setTimeout(() => parts.current?.chart === chart && lookAtPrices());
+    for (const event of ["mouseup", "dblclick"]) window.addEventListener(event, dragged);
+    const leave = link.join(key, {
+      view: () => feed.view(),
+      follow: (view) => feed.follow(view),
+      point: (point) => {
+        const place = point ? feed.placeOf(point.moment) : -1;
+        const range = chart.timeScale().getVisibleLogicalRange();
+        // Outside the screen, the chart would put it on the candle at the edge.
+        const there = range && place >= range.from && place <= range.to ? feed.at(place) : null;
+        // The price of another instrument means nothing here, so then only the time is shown.
+        const level = there && point?.symbol === symbol ? point.price : null;
+        showLevel(!there || level !== null);
+        if (there) chart.setCrosshairPosition(level ?? there.bar[4], there.at as UTCTimestamp, candles);
+        else {
+          chart.clearCrosshairPosition();
+          setPointed(undefined); // the chart does not report this
+        }
+      },
+    });
     parts.current = { chart, feed, studies: drawn, countdown, pen, volume: () => volume.getPane() };
     return () => {
       parts.current = null;
+      leave();
+      stopZoom();
+      for (const event of ["mouseup", "dblclick"]) window.removeEventListener(event, dragged);
+      setFixed(false);
       feed.stop();
       drawn.stop();
       // Removing the chart does not tell these, and they would keep their timer and mouse events.
@@ -153,7 +212,13 @@ export function PriceChart({ instrument, quote, timeframe, timezone, indicators,
       setPointed(undefined);
       setWriting(null);
     };
-  }, [symbol, decimals, timeframe, timezone, indicators]);
+  }, [symbol, decimals, timeframe, timezone, indicators, link, key, onTool]);
+
+  useEffect(() => parts.current?.feed.sleep(!visible), [visible, symbol, decimals, timeframe, timezone, indicators]);
+
+  useEffect(() => {
+    if (!active || tool) setSelected(null);
+  }, [active, tool]);
 
   useEffect(() => parts.current?.studies.show(studies), [studies, symbol, decimals, timeframe, timezone, indicators]);
 
@@ -181,11 +246,17 @@ export function PriceChart({ instrument, quote, timeframe, timezone, indicators,
     };
   }, [panes, symbol, timeframe, timezone, indicators]);
 
+  function fitPrices() {
+    for (const pane of parts.current?.chart.panes() ?? []) pane.priceScale("right").setAutoScale(true);
+    setFixed(false);
+  }
+
   function reset() {
     const now = parts.current;
     if (!now) return;
+    link.lead = key; // with the keyboard, the mouse can be over another chart
     now.feed.showNewest(now.studies.room());
-    for (const pane of now.chart.panes()) pane.priceScale("right").setAutoScale(true);
+    fitPrices();
   }
 
   function changeView(move: (from: number, to: number) => { from: number; to: number }) {
@@ -213,22 +284,23 @@ export function PriceChart({ instrument, quote, timeframe, timezone, indicators,
     written.current = writing;
     const { at, shape } = writing;
     setWriting(null);
-    setTool(null);
+    onTool(null);
     if (!text.trim()) return shape ? remove(shape.key) : undefined;
     if (shape) return drawings.change(shapes.map((s) => (s.key === shape.key ? { ...s, text } : s)));
     drawings.change([...shapes, { key: crypto.randomUUID(), tool: "text", points: [at], colour: NEW_COLOUR, width: 1, text }]);
   }
 
   useEffect(() => {
+    if (!active || !visible) return;
     const press = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement) return;
       const letter = event.code.replace("Key", "");
       const chosen = event.altKey && !event.ctrlKey && TOOLS.find((t) => t.key === letter);
       if (event.altKey && !event.ctrlKey && letter === "R") reset();
-      else if (chosen) setTool(chosen.id);
+      else if (chosen) onTool(chosen.id);
       else if (event.ctrlKey && !event.altKey && letter === "Z") undo?.();
       else if (event.key === "Escape") {
-        if (!parts.current?.pen.cancel()) setTool(null);
+        if (!parts.current?.pen.cancel()) onTool(null);
         setSelected(null);
       } else if ((event.key === "Delete" || event.key === "Backspace") && selected) remove(selected);
       else return;
@@ -290,89 +362,84 @@ export function PriceChart({ instrument, quote, timeframe, timezone, indicators,
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-5 border-b px-3">
-        {shown && <Values instrument={instrument} timeframe={timeframe} hasVolume={state.hasVolume} {...shown} />}
+      <div className={cn("flex min-h-8 shrink-0 items-center border-b px-3", several ? "gap-x-3 overflow-hidden whitespace-nowrap" : "flex-wrap gap-x-5")}>
+        {several && (
+          <span className="font-semibold text-primary" title={instrument.name}>
+            {symbol} {TIMEFRAMES.find((t) => t.id === timeframe)?.label}
+          </span>
+        )}
+        {shown && <Values short={several} instrument={instrument} timeframe={timeframe} hasVolume={state.hasVolume} {...shown} />}
         {state?.error && <span role="alert" className="text-destructive">{state.error}</span>}
         {!state && <span className="text-muted-foreground">Loading.</span>}
         {state && !state.count && !state.error && (
           <span className="text-muted-foreground">No candles are stored yet. They appear here as they load.</span>
         )}
       </div>
-      <div className="flex min-h-0 flex-1">
-        <Toolbar
-          tool={tool}
-          onTool={(next) => {
-            setTool(next);
-            setSelected(null);
-            if (next) setHidden(false);
-          }}
-          magnet={magnet}
-          onMagnet={() => setMagnet(!magnet)}
-          hidden={hidden}
-          onHidden={() => setHidden(!hidden)}
-          count={shapes.length}
-          onUndo={undo}
-          onRemoveAll={() => {
-            drawings.change([]);
-            setSelected(null);
-          }}
-        />
-        <div
-          className="relative min-w-0 flex-1 overflow-hidden"
-          onMouseMove={(e) => setLow(e.clientY > e.currentTarget.getBoundingClientRect().bottom - 140)}
-          onMouseLeave={() => setLow(false)}
-        >
-          <div ref={box} className="absolute inset-0" />
-          <div className="pointer-events-none absolute top-1 left-2 z-10">{legends(false)}</div>
-          {state?.hasVolume && parts.current && shown && (
-            <div className="pointer-events-none absolute left-2 z-10 bg-background/70" style={{ top: topOf(parts.current.volume()) }}>
-              Volume <span className="text-muted-foreground">{shown.bar[5] == null ? "–" : compact.format(shown.bar[5])}</span>
-            </div>
-          )}
-          {legends(true)}
-          {selectedShape && !hidden && (
-            <ShapeBar
-              shape={selectedShape}
-              onChange={(next) => drawings.change(shapes.map((s) => (s.key === next.key ? next : s)))}
-              onRemove={() => remove(selectedShape.key)}
-            />
-          )}
-          {writing && (
-            <input
-              key={writing.shape?.key}
-              autoFocus
-              aria-label="Text on the chart"
-              placeholder="Text, then Enter"
-              defaultValue={writing.shape?.text}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") write(e.currentTarget.value);
-                if (e.key === "Escape") write(writing.shape?.text ?? "");
-              }}
-              onBlur={(e) => write(e.currentTarget.value)}
-              className="absolute z-10 h-8 w-64 -translate-y-1/2 border border-primary bg-background px-2 outline-none"
-              style={{ left: writing.place.x, top: writing.place.y }}
-            />
-          )}
-          <ViewButtons shown={low} onZoom={zoom} onScroll={scroll} onReset={reset} />
-          {away && (
-            <IconButton
-              icon="newest"
-              label="Go to the newest candle"
-              keys="Alt+R"
-              onClick={reset}
-              className="absolute right-24 bottom-10 z-10 border bg-card"
-            />
-          )}
-        </div>
+      <div
+        className="relative min-h-0 flex-1 overflow-hidden"
+        onMouseMove={(e) => setLow(e.clientY > e.currentTarget.getBoundingClientRect().bottom - 140)}
+        onMouseLeave={() => setLow(false)}
+      >
+        <div ref={box} className="absolute inset-0" />
+        <div className="pointer-events-none absolute top-1 left-2 z-10">{legends(false)}</div>
+        {state?.hasVolume && parts.current && shown && (
+          <div className="pointer-events-none absolute left-2 z-10 bg-background/70" style={{ top: topOf(parts.current.volume()) }}>
+            Volume <span className="text-muted-foreground">{shown.bar[5] == null ? "–" : compact.format(shown.bar[5])}</span>
+          </div>
+        )}
+        {legends(true)}
+        {selectedShape && !hidden && (
+          <ShapeBar
+            shape={selectedShape}
+            onChange={(next) => drawings.change(shapes.map((s) => (s.key === next.key ? next : s)))}
+            onRemove={() => remove(selectedShape.key)}
+          />
+        )}
+        {writing && (
+          <input
+            key={writing.shape?.key}
+            autoFocus
+            aria-label="Text on the chart"
+            placeholder="Text, then Enter"
+            defaultValue={writing.shape?.text}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") write(e.currentTarget.value);
+              if (e.key === "Escape") write(writing.shape?.text ?? "");
+            }}
+            onBlur={(e) => write(e.currentTarget.value)}
+            className="absolute z-10 h-8 w-64 -translate-y-1/2 border border-primary bg-background px-2 outline-none"
+            style={{ left: writing.place.x, top: writing.place.y }}
+          />
+        )}
+        <ViewButtons shown={low} onZoom={zoom} onScroll={scroll} onReset={reset} />
+        {fixed && (
+          <button
+            type="button"
+            title="Fit the prices to the candles again (or double-click the prices)"
+            onClick={fitPrices}
+            className="absolute right-1 bottom-0.5 z-10 border bg-card px-2 text-primary hover:bg-muted"
+          >
+            Auto
+          </button>
+        )}
+        {away && (
+          <IconButton
+            icon="newest"
+            label="Go to the newest candle"
+            keys="Alt+R"
+            onClick={reset}
+            className="absolute right-24 bottom-10 z-10 border bg-card"
+          />
+        )}
       </div>
     </div>
   );
-}
+});
 
-type ValuesProps = { instrument: Instrument; timeframe: Timeframe; hasVolume: boolean; bar: Bar; before?: Bar; at: number };
+type ValuesProps = { instrument: Instrument; timeframe: Timeframe; hasVolume: boolean; short: boolean; bar: Bar; before?: Bar; at: number };
 
 /** The numbers of the candle below the mouse, or else of the newest one. */
-function Values({ instrument: i, timeframe, hasVolume, bar, before, at }: ValuesProps) {
+function Values({ instrument: i, timeframe, hasVolume, short, bar, before, at }: ValuesProps) {
   const [, open, high, low, close] = bar;
   const change = before && { points: close - before[4], percent: (close / before[4] - 1) * 100 };
   const values = [
@@ -380,14 +447,14 @@ function Values({ instrument: i, timeframe, hasVolume, bar, before, at }: Values
     ["High", formatPrice(high, i)],
     ["Low", formatPrice(low, i)],
     ["Close", formatPrice(close, i)],
-    ...(hasVolume ? [] : [["Volume", "not available"]]),
+    ...(hasVolume || short ? [] : [["Volume", "not available"]]),
   ];
   return (
     <>
       <span>{timeLabel(at, timeframe)}</span>
       {values.map(([name, value]) => (
-        <span key={name}>
-          <span className="text-muted-foreground">{name} </span>
+        <span key={name} title={name}>
+          <span className="text-muted-foreground">{short ? name![0] : name} </span>
           {value}
         </span>
       ))}

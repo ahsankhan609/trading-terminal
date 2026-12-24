@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CommandBar } from "@/components/CommandBar";
 import { StatusBar } from "@/components/StatusBar";
-import { api, BackendUnreachable, type Health, type Instrument, type Offered, type Settings as SettingsData, useLive } from "@/lib/api";
+import { api, BackendUnreachable, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -72,9 +72,12 @@ export default function App() {
       setSettings(current);
       setLoadError("");
     }
-    load().catch((error: Error) => !stale && setLoadError(error.message));
+    const reload = () => void load().catch((error: Error) => !stale && setLoadError(error.message));
+    reload();
+    const ignore = onOtherWindow(reload);
     return () => {
       stale = true;
+      ignore();
     };
   }, [connected]);
 

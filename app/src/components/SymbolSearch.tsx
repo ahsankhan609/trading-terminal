@@ -14,10 +14,13 @@ const CLASS_NAME: Record<Offered["asset_class"], string> = {
   other: "Other",
 };
 
-/** Everything that can be watched and matches `text`. The command bar and the watchlist both use this. */
-export function useSymbolSearch(text: string) {
+const NONE: Offered[] = [];
+
+/** Everything that can be watched and matches `text`, or `first` while there is no text. */
+export function useSymbolSearch(text: string, first = NONE) {
   const search = text.trim();
-  const [found, setFound] = useState<Offered[]>([]);
+  const [results, setFound] = useState<Offered[]>([]);
+  const found = search ? results : first;
   const [active, setActive] = useState(0);
   const [message, setMessage] = useState("");
 

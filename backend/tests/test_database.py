@@ -37,6 +37,7 @@ async def test_schema_matches_the_plan(database):
         "macro_observations",
         "fedwatch_snapshots",
         "settings",
+        "chart_layouts",
         "schema_migrations",
     }
     assert database.status.timescaledb

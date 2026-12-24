@@ -4,7 +4,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Macro Terminal showing live prices in the watchlist, and the US 500 with its change today, this week and this month](docs/screenshot.png)
 
-> **Early development.** Version 0.2.1 stores price history and shows live quotes. The next version adds charts: they work in the code here, with indicators but without layouts yet. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.2.1 stores price history and shows live quotes. The next version adds charts: they work in the code here. Your own indicators in Python are still to come. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -15,9 +15,11 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - Desktop app with a terminal theme and a command bar: press Ctrl+K, type an instrument (`GOLD`, `Nvidia`) or a screen (`SET`), then Enter
 - Watchlist of 13 instruments (metals, oil, indices, forex) plus the US dollar index and the US 10-year yield for reference. Search in the command bar, or click "+ Click to add…", to add any of the 9,000 currencies, metals, energies, indices, shares and cryptocurrencies that IC Markets offers
 - Live quotes for all of them, with open, high, low and close of today, the gain or loss of today, this week and this month in points and percent, and a clear mark when a price is late, idle or no longer updating
-- "open chart" next to the instrument opens its price chart with volume in a window of its own, in 15 timeframes from 1 minute to 1 month. The newest candle moves with the live price and counts down to its close, and older ones load while scrolling back
+- "open chart" next to the instrument opens its price chart with volume in the chart window, in 15 timeframes from 1 minute to 1 month. The newest candle moves with the live price and counts down to its close, and older ones load while scrolling back
+- Tabs in the chart window, each with one to four charts. The charts of a tab can share their instrument, timeframe, crosshair and time range. Tabs are remembered, and a layout can be saved under a name and opened again with one click
 - Indicators on the charts: SMA, EMA, Bollinger Bands, VWAP, Ichimoku Cloud, RSI, MACD and ATR, each with its own inputs and colours
-- Drawing tools: trend line, ray, horizontal and vertical line, parallel channel, rectangle, Fibonacci retracement, text and measure. Drawings are saved in the app for each instrument
+- Drawing tools: trend line, ray, horizontal and vertical line, parallel channel, rectangle, Fibonacci retracement, text and measure. Drawings are saved in the app for each instrument, and show in all its charts
+- The mouse wheel zooms the prices on the price axis, the time on the time axis, and both on the candles (only the time with Ctrl). "Auto" fits the prices to the candles again
 - MetaTrader 5 opened and closed together with the app
 - Price history from 1 minute to 1 month in the database, loaded in small steps that continue after a restart
 - Missing candles are found, requested again, and explained; weekends, daily breaks and holidays are not counted
@@ -97,7 +99,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 
 - The shell starts the backend on a free local port with a new random token each launch. The backend rejects any request without that token, and it exits by itself when the app closes or crashes.
 - The database listens on `127.0.0.1` only, on port 5434 or the next free one. `setup.ps1` writes the port and a random password into `.env`. It is separate from any other PostgreSQL on this laptop.
-- Every chart is a window of its own, which can only talk to the backend. Closing the main window closes them all.
+- The charts have a window of their own, which can only talk to the backend. All its charts share one connection for live prices, and a tab that is not on screen loads and draws nothing. Closing the main window closes it too.
 - If Docker is stopped, the app says so and reconnects when it returns.
 - Most prices come from MetaTrader 5. The app opens it at the start and closes it at the end, unless you had opened it yourself. It connects only to the copy in `C:\Program Files\MetaTrader 5 IC Markets Global` (set `MT_ICMARKETS_TERMINAL` in `.env` to change that), and it never places orders.
 - An IC Markets login can be saved in Settings for when its MetaTrader 5 is not logged in by itself. It is kept in Windows Credential Manager. A password that can trade is removed again, and a refused login is not tried again by itself.

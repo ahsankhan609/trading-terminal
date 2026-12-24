@@ -4,10 +4,10 @@ import App from "./App";
 import { ChartWindow } from "./screens/ChartWindow";
 import "./index.css";
 
-const chart = new URLSearchParams(location.search).get("chart");
+const charts = new URLSearchParams(location.search).has("charts");
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {chart ? <ChartWindow symbol={chart} /> : <App />}
+    {charts ? <ChartWindow /> : <App />}
   </StrictMode>,
 );

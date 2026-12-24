@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from . import __doc__ as description
-from . import charts, credentials, history, indicators, mt5
+from . import charts, credentials, history, indicators, layouts, mt5
 from .candles import ICMARKETS_CLOCK
 from .config import Config
 from .connection_tests import TestResult, run_test
@@ -257,6 +257,18 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
             limit + indicators.warm_up(indicator, timeframe, inputs),
         )
         return await asyncio.to_thread(indicators.calculate, indicator, page.bars, inputs, limit)
+
+    @app.get("/layouts")
+    async def list_layouts() -> list[layouts.SavedLayout]:
+        return await layouts.load_all(database.pool)
+
+    @app.put("/layouts")
+    async def save_layout(layout: layouts.Layout) -> layouts.SavedLayout:
+        return await layouts.save(database.pool, layout)
+
+    @app.delete("/layouts/{layout_id}")
+    async def delete_layout(layout_id: int) -> None:
+        await layouts.delete(database.pool, layout_id)
 
     @app.websocket("/live")
     async def live(socket: WebSocket) -> None:

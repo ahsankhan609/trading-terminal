@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "charts",
+  "description": "What the chart window may do: only open the TradingView link in the browser",
+  "windows": ["charts"],
+  "permissions": ["opener:default"]
+}

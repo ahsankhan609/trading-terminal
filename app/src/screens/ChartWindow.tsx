@@ -1,49 +1,57 @@
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "@/chart/link";
 import type { Study } from "@/chart/studies";
-import { PriceChart } from "@/components/PriceChart";
+import { activeCell, type Cell, gridOf, nameOf, shownCells, type Tab, useTabs } from "@/chart/tabs";
+import type { Tool } from "@/chart/tools";
+import { useDrawings } from "@/chart/useDrawings";
+import { Toolbar } from "@/components/ChartTools";
+import { LayoutMenu } from "@/components/LayoutMenu";
+import { type Drawing, PriceChart } from "@/components/PriceChart";
 import { AddIndicator } from "@/components/StudyList";
+import { SymbolPicker } from "@/components/SymbolPicker";
 import { TickPrice } from "@/components/TickPrice";
-import { api, type Indicator, type Instrument, type Settings, type Timeframe, useLive } from "@/lib/api";
+import { api, type Indicator, type Instrument, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
 import { TIMEFRAMES } from "@/lib/bars";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, STATE_TEXT } from "@/lib/quotes";
 import { formatTime, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
-const STUDIES = "indicators";
+const KEPT = 4; // tabs that stay as they were while another one is on screen
 
-/** The indicators this instrument had the last time, or else the ones that were used last. */
-function savedStudies(symbol: string): Study[] {
-  try {
-    const saved = localStorage.getItem(`${STUDIES}:${symbol}`) ?? localStorage.getItem(STUDIES);
-    return saved ? (JSON.parse(saved) as Study[]) : [];
-  } catch {
-    return [];
-  }
+/** The same object while nothing in it changes, so that the charts are not made again. */
+function useSame<T>(): [T | null, (next: T) => void] {
+  const [value, setValue] = useState<T | null>(null);
+  return [value, useCallback((next: T) => setValue((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)), [])];
 }
 
-/** The chart of one instrument, in a window of its own. */
-export function ChartWindow({ symbol }: { symbol: string }) {
-  const live = useLive(symbol);
-  const [timeframe, setTimeframe] = useState<Timeframe>("1d");
-  const [loaded, setLoaded] = useState<{ instrument?: Instrument; settings: Settings; indicators: Indicator[] } | null>(null);
+/** The charts, in a window of their own: tabs with one to four charts each. */
+export function ChartWindow() {
+  const tabs = useTabs();
+  const { shown, changeCell, activate } = tabs;
+  const cell = shown && activeCell(shown);
+  const live = useLive(cell?.symbol ?? "");
+  const [instruments, setInstruments] = useSame<Instrument[]>();
+  const [settings, setSettings] = useSame<Settings>();
+  const [indicators, setIndicators] = useSame<Indicator[]>();
   const [error, setError] = useState("");
-  const [studies, setStudies] = useState(() => savedStudies(symbol));
-
-  function changeStudies(next: Study[]) {
-    setStudies(next);
-    for (const key of [`${STUDIES}:${symbol}`, STUDIES]) localStorage.setItem(key, JSON.stringify(next));
-  }
+  const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
+  const onTool = useCallback((tool: Tool | null) => {
+    setDrawing((d) => ({ ...d, tool, hidden: tool ? false : d.hidden }));
+  }, []);
 
   useEffect(() => {
     let timer: number;
     let stopped = false;
     async function load() {
+      clearTimeout(timer);
       try {
-        const [instruments, settings, indicators] = await Promise.all([api.instruments(), api.settings(), api.indicators()]);
+        const [list, saved, known] = await Promise.all([api.instruments(), api.settings(), api.indicators()]);
         if (stopped) return;
-        document.documentElement.dataset.accent = settings.accent;
-        document.documentElement.style.fontSize = `${settings.font_size}px`;
-        setLoaded({ instrument: instruments.find((i) => i.symbol === symbol), settings, indicators });
+        document.documentElement.dataset.accent = saved.accent;
+        document.documentElement.style.fontSize = `${saved.font_size}px`;
+        setInstruments(list);
+        setSettings(saved);
+        setIndicators(known);
         setError("");
       } catch (e) {
         if (stopped) return;
@@ -52,61 +60,269 @@ export function ChartWindow({ symbol }: { symbol: string }) {
       }
     }
     void load();
+    const ignore = onOtherWindow(() => void load());
     return () => {
       stopped = true;
       clearTimeout(timer);
+      ignore();
     };
-  }, [symbol]);
+  }, [setInstruments, setSettings, setIndicators]);
 
-  if (!loaded) return <p className="p-4">{error || "Loading."}</p>;
-  const { instrument, settings, indicators } = loaded;
-  if (!instrument) return <p className="p-4">{symbol} is not in the watchlist any more. You can close this window.</p>;
+  // Tabs that were on screen before keep their place and zoom. The oldest of them are let go.
+  const recent = useRef<string[]>([]);
+  if (shown && recent.current[0] !== shown.key) {
+    recent.current = [shown.key, ...recent.current.filter((k) => k !== shown.key)].slice(0, KEPT);
+  }
 
+  if (!instruments || !settings || !indicators) return <p className="p-4">{error || "Loading."}</p>;
   const timezone = settings.timezone ?? systemTimezone;
-  const quote = live?.quotes.find((q) => q.symbol === symbol);
-  const today = quote && changeToday(quote, instrument);
+
+  /** A new instrument is added to the watchlist first, and has to be known before its chart opens. */
+  const known = (use: (symbol: string) => void) => async (symbol: string) => {
+    if (!instruments.some((i) => i.symbol === symbol)) setInstruments(await api.instruments());
+    use(symbol);
+  };
+  const instrument = instruments.find((i) => i.symbol === cell?.symbol);
   return (
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 border-b px-3 py-2">
-        <h1 className="text-xl font-semibold text-primary" title={instrument.name}>{symbol}</h1>
-        {quote && (
-          <>
-            <span className="text-xl font-semibold">
-              <TickPrice value={quote.bid} text={formatPrice(quote.bid, instrument)} active={false} />
-            </span>
-            {today && (
-              <span className={changeTone(today.points)}>
-                {formatPoints(today.points, instrument)} ({formatPercent(today.percent)}) today
-              </span>
-            )}
-            <span className="text-muted-foreground">
-              {STATE_TEXT[quote.state]} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
-            </span>
-          </>
-        )}
-      </header>
-      <div className="flex shrink-0 border-b">
-        <div role="group" aria-label="Timeframe" className="flex min-w-0 overflow-x-auto">
-        {TIMEFRAMES.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            aria-pressed={t.id === timeframe}
-            onClick={() => setTimeframe(t.id)}
-            className={cn(
-              "h-8 shrink-0 border-r px-3 hover:bg-muted",
-              t.id === timeframe && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-        </div>
-        <AddIndicator indicators={indicators} studies={studies} onStudies={changeStudies} />
+      <div className="flex shrink-0 border-b bg-card">
+        <TabStrip tabs={tabs.tabs} shown={shown?.key} onShow={tabs.show} onClose={tabs.close} onMove={tabs.move} />
+        <SymbolPicker label="Open a new tab" instruments={instruments} onPick={known(tabs.addTab)} className="h-8 px-3 text-positive hover:bg-muted">
+          +
+        </SymbolPicker>
       </div>
-      <main className="min-h-0 flex-1">
-        <PriceChart instrument={instrument} quote={quote} timeframe={timeframe} timezone={timezone} indicators={indicators} studies={studies} onStudies={changeStudies} />
-      </main>
+      {shown && cell ? (
+        <>
+          <Header symbol={cell.symbol} instrument={instrument} instruments={instruments} timezone={timezone}
+            quote={live?.quotes.find((q) => q.symbol === cell.symbol)}
+            onPick={known((symbol) => changeCell(shown.key, cell.key, { symbol }))}
+          />
+          <div className="flex shrink-0 border-b">
+            <div role="group" aria-label="Timeframe" className="flex min-w-0 overflow-x-auto">
+              {TIMEFRAMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={t.id === cell.timeframe}
+                  onClick={() => changeCell(shown.key, cell.key, { timeframe: t.id })}
+                  className={cn(
+                    "h-8 shrink-0 border-r px-3 hover:bg-muted",
+                    t.id === cell.timeframe && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+                  )}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <AddIndicator indicators={indicators} studies={cell.studies} onStudies={(studies) => changeCell(shown.key, cell.key, { studies })} />
+            <LayoutMenu
+              key={shown.key}
+              tab={shown}
+              onGrid={(grid) => tabs.setGrid(shown.key, grid)}
+              onSync={(sync) => tabs.setSync(shown.key, sync)}
+              onOpen={tabs.openLayout}
+              onSaved={(name) => tabs.rename(shown.key, name)}
+              onDeleted={tabs.forget}
+            />
+          </div>
+          <div className="flex min-h-0 flex-1">
+            <DrawingTools key={cell.symbol} symbol={cell.symbol} drawing={drawing} onDrawing={setDrawing} onTool={onTool} />
+            <main className="relative min-w-0 flex-1">
+              {tabs.tabs
+                .filter((t) => recent.current.includes(t.key))
+                .map((t) => (
+                  <Charts
+                    key={t.key}
+                    tab={t}
+                    visible={t === shown}
+                    quotes={t === shown ? live?.quotes : undefined}
+                    {...{ instruments, indicators, timezone, drawing, onTool, changeCell, activate }}
+                  />
+                ))}
+            </main>
+          </div>
+        </>
+      ) : (
+        <p className="p-4">No chart is open. Click + to open one, or “open chart” in the main window.</p>
+      )}
     </div>
   );
 }
+
+type StripProps = {
+  tabs: Tab[];
+  shown?: string;
+  onShow: (key: string) => void;
+  onClose: (key: string) => void;
+  onMove: (key: string, onto: string) => void;
+};
+
+function TabStrip({ tabs, shown, onShow, onClose, onMove }: StripProps) {
+  const [dragged, setDragged] = useState<string | null>(null);
+  return (
+    <div role="group" aria-label="Tabs" className="flex min-w-0 overflow-x-auto">
+      {tabs.map((tab) => {
+        const name = nameOf(tab);
+        return (
+          <div
+            key={tab.key}
+            draggable
+            onDragStart={() => setDragged(tab.key)}
+            onDragEnd={() => setDragged(null)}
+            onDragOver={(e) => {
+              if (!dragged) return;
+              e.preventDefault();
+              if (dragged !== tab.key) onMove(dragged, tab.key);
+            }}
+            onAuxClick={(e) => e.button === 1 && onClose(tab.key)}
+            className={cn(
+              "flex shrink-0 items-center border-r hover:bg-muted",
+              tab.key === shown && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+              tab.key === dragged && "opacity-50",
+            )}
+          >
+            <button type="button" aria-current={tab.key === shown} title={name} onClick={() => onShow(tab.key)} className="h-8 max-w-56 truncate pl-3">
+              {name}
+            </button>
+            <button type="button" aria-label={`Close ${name}`} title="Close" onClick={() => onClose(tab.key)} className="h-8 px-2 opacity-70 hover:opacity-100">
+              ×
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type HeaderProps = {
+  symbol: string;
+  instrument?: Instrument;
+  instruments: Instrument[];
+  quote?: Quote;
+  timezone: string;
+  onPick: (symbol: string) => void;
+};
+
+/** The active chart: its instrument, which can be changed here, and the price. */
+function Header({ symbol, instrument, instruments, quote, timezone, onPick }: HeaderProps) {
+  const today = quote && instrument && changeToday(quote, instrument);
+  return (
+    <header className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 border-b px-3 py-2">
+      <SymbolPicker
+        label="Show another instrument"
+        instruments={instruments}
+        onPick={onPick}
+        className="text-xl font-semibold text-primary underline decoration-dotted underline-offset-4"
+      >
+        {symbol}
+      </SymbolPicker>
+      {quote && instrument && (
+        <>
+          <span className="text-xl font-semibold">
+            <TickPrice key={symbol} value={quote.bid} text={formatPrice(quote.bid, instrument)} active={false} />
+          </span>
+          {today && (
+            <span className={changeTone(today.points)}>
+              {formatPoints(today.points, instrument)} ({formatPercent(today.percent)}) today
+            </span>
+          )}
+          <span className="text-muted-foreground">
+            {STATE_TEXT[quote.state]} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
+          </span>
+        </>
+      )}
+    </header>
+  );
+}
+
+type ToolsProps = {
+  symbol: string;
+  drawing: Drawing;
+  onDrawing: (drawing: Drawing) => void;
+  onTool: (tool: Tool | null) => void;
+};
+
+function DrawingTools({ symbol, drawing, onDrawing, onTool }: ToolsProps) {
+  const { shapes, change, undo } = useDrawings(symbol);
+  return (
+    <Toolbar
+      tool={drawing.tool}
+      onTool={onTool}
+      magnet={drawing.magnet}
+      onMagnet={() => onDrawing({ ...drawing, magnet: !drawing.magnet })}
+      hidden={drawing.hidden}
+      onHidden={() => onDrawing({ ...drawing, hidden: !drawing.hidden })}
+      count={shapes.length}
+      onUndo={undo}
+      onRemoveAll={() => change([])}
+    />
+  );
+}
+
+type ChartsProps = {
+  tab: Tab;
+  visible: boolean;
+  quotes?: Quote[];
+  instruments: Instrument[];
+  indicators: Indicator[];
+  timezone: string;
+  drawing: Drawing;
+  onTool: (tool: Tool | null) => void;
+  changeCell: (tab: string, cell: string, next: Partial<Omit<Cell, "key">>) => void;
+  activate: (tab: string, cell: string) => void;
+};
+
+/** The charts of one tab. */
+const Charts = memo(function Charts({ tab, visible, quotes, instruments, changeCell, activate, ...rest }: ChartsProps) {
+  const [link] = useState(() => new Link());
+  const cells = shownCells(tab);
+  const active = activeCell(tab).key;
+  const { areas, columns } = gridOf(tab.grid);
+  useEffect(() => {
+    link.lead ||= active;
+    link.set(tab.sync);
+  }, [link, tab.sync, active]);
+  const onStudies = useCallback((cell: string, studies: Study[]) => changeCell(tab.key, cell, { studies }), [changeCell, tab.key]);
+  return (
+    <div
+      className={cn("absolute inset-0 grid auto-rows-fr gap-px bg-border", !visible && "invisible")}
+      style={{ gridTemplateAreas: areas.map((row) => `"${[...row].join(" ")}"`).join(" "), gridTemplateColumns: columns }}
+    >
+      {cells.map((cell, i) => {
+        const instrument = instruments.find((known) => known.symbol === cell.symbol);
+        return (
+          <section
+            key={cell.key}
+            aria-label={`${cell.symbol} chart`}
+            style={{ gridArea: "abcd"[i] }}
+            onPointerEnter={() => (link.lead = cell.key)}
+            onPointerDownCapture={() => {
+              link.lead = cell.key;
+              activate(tab.key, cell.key);
+            }}
+            className="relative min-h-0 min-w-0 bg-background"
+          >
+            {instrument ? (
+              <PriceChart
+                cell={cell}
+                instrument={instrument}
+                quote={quotes?.find((q) => q.symbol === cell.symbol)}
+                link={link}
+                active={cell.key === active}
+                visible={visible}
+                several={cells.length > 1}
+                onStudies={onStudies}
+                {...rest}
+              />
+            ) : (
+              <p className="p-4">{cell.symbol} is not in the watchlist any more. Click its name above to choose another one.</p>
+            )}
+            {cells.length > 1 && cell.key === active && (
+              <div aria-hidden className="pointer-events-none absolute inset-0 z-20 border border-primary" />
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+});
