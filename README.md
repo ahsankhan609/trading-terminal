@@ -4,7 +4,9 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Macro Terminal showing live prices in the watchlist, and the US 500 with its change today, this week and this month](docs/screenshot.png)
 
-> **Early development.** Version 0.2.1 stores price history and shows live quotes. The next version adds charts: they work in the code here. Your own indicators in Python are still to come. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
+
+> **Early development.** Version 0.3.0 has price history, live quotes and charts with indicators, drawing tools and saved layouts. News is next. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -34,11 +36,13 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | --- | --- | --- | --- |
 | 0 | App, database, settings, keys | 0.1.0 | Done |
 | 1 | Price history and live quotes | 0.2.1 | Done |
-| 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | In progress |
-| 3 | Live news with sentiment and alerts | 0.4.0 | Planned |
+| 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Done |
+| 3 | Live news with sentiment and alerts | 0.4.0 | In progress |
 | 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Planned |
 | 5 | Article capture, semantic search, knowledge graph | 0.6.0 | Planned |
 | 6 | Backtesting, portfolio risk, machine learning | 0.7.0 | Planned |
+
+Indicators of your own, written in Python, come later.
 
 ## Built with
 

@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+Charts: every instrument in 15 timeframes, with indicators, drawing tools, tabs and saved layouts.
+
 ### Added
 
 - "open chart" next to the instrument name opens its price chart in the chart window: candles and volume, daily at first, and 14 other timeframes from 1 minute to 1 month.
@@ -82,6 +86,7 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.3.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.3.0
 [0.2.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.1
 [0.2.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.1.0
