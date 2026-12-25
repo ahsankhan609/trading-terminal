@@ -272,15 +272,16 @@ class Tasks:
             unit="stories",
             per_minute=round(speed, 1),
             last=status.checked_at,
-            can_run=waiting > 0,
+            can_run=waiting > 0 and worker.can_hurry,
         )
         if status.state == "off":
             task.state = "paused"
         elif status.state == "no_key":
             task.state = "off"
         elif status.state == "error":
-            task.state = "waiting" if worker.waits_for_limit else "error"
-            task.next = worker.goes_on_at
+            task.state, task.next = "error", worker.goes_on_at
+        elif status.state == "waiting" and worker.waits_for_limit:
+            task.state, task.next = "waiting", worker.goes_on_at
         elif waiting and speed:
             task.seconds_left = round(waiting / speed * 60)
         return task

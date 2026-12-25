@@ -1,18 +1,22 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { Mood, MoodSymbol, signed } from "@/components/Mood";
+import { hasEffect, Mood, MoodSymbol, Read, signed, WrittenBy } from "@/components/Mood";
 import { panel, useClosing } from "@/components/panel";
 import { TickPrice } from "@/components/TickPrice";
 import { Translate } from "@/components/Translate";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api, type Headline, type Instrument, type Live, type NewsFilter, type NewsSource, openChart, type Story } from "@/lib/api";
+import { modelName } from "@/lib/models";
 import { ago, type Asked, readingTime, useNews, useNow } from "@/lib/news";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, stateText } from "@/lib/quotes";
 import { formatTime } from "@/lib/time";
-import { cn } from "@/lib/utils";
+import { cn, mixed } from "@/lib/utils";
 
+const READING = 1500; // milliseconds: who only looks through the list needs no explanation
+const AGAIN = 30_000; // looks again whether it is written now
+const MOST = 6; // times
 const BOLT = "M7 0 1 9h4l-1 7 7-10H7z";
 
 export function Flash() {
@@ -275,6 +279,7 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
             </div>
           )}
           <Sentiment story={story} />
+          <Why key={story.id} story={story} onWritten={setStory} />
           <div className="mt-5 space-y-3 leading-relaxed">
             {story.body?.split(/\n{2,}/).map((part, n) => <p key={n} className="whitespace-pre-line">{part}</p>)}
             {!story.body && <p className="text-muted-foreground">This source gives only the headline. The full text is on its website.</p>}
@@ -302,10 +307,52 @@ function Sentiment({ story }: { story: Story }) {
   if (!story.symbols.length && story.sentiment === null) return null;
   return (
     <p className="mt-3 flex flex-wrap items-baseline gap-x-4 text-muted-foreground">
-      <span title="Rated by an AI model, from −1 to +1. It can be wrong.">Sentiment</span>
+      <span title={`Rated by ${story.rating_model ? modelName(story.rating_model) : "an AI model"}, from −1 to +1. It can be wrong.`}>Sentiment</span>
       {story.symbols.map((symbol) => <MoodSymbol key={symbol} item={story} symbol={symbol} number />)}
       {!story.symbols.length && <span><Mood item={story} /> {signed(story.sentiment!)}</span>}
     </p>
+  );
+}
+
+/** Why it moves the prices. An item without a comment gets one now, before all other work. */
+function Why({ story, onWritten }: { story: Story; onWritten: (story: Story) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [tries, setTries] = useState(0);
+  const gaveUp = tries >= MOST;
+  const missing = !story.comment && story.rating_model !== null && hasEffect(story);
+  const { id } = story;
+  useEffect(() => {
+    if (!missing || gaveUp) return;
+    let stale = false;
+    let timer = window.setTimeout(() => {
+      api.explainNews(id).then(
+        (found) => !stale && onWritten(found),
+        () => {
+          if (stale) return;
+          setBusy(true);
+          timer = window.setTimeout(() => setTries((n) => n + 1), AGAIN);
+        },
+      );
+    }, READING);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [id, missing, gaveUp, tries, onWritten]);
+  if (!story.comment && !missing) return null;
+  return (
+    <section aria-label="Why it moves prices" className="mt-5 border-l-2 border-l-primary pl-4">
+      {story.comment ? (
+        <>
+          <p lang="ur" dir="rtl" className="font-urdu">{mixed(story.comment)}</p>
+          <p className="mt-2 text-base text-muted-foreground"><Read source={story.comment_source} /> <WrittenBy item={story} /></p>
+        </>
+      ) : (
+        <p role="status" className="text-muted-foreground">
+          {gaveUp ? "No explanation could be written now." : busy ? "The free models are busy. The explanation comes by itself, also when you close this." : "The explanation is being written."}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -356,7 +403,7 @@ function useSources(version: number | undefined) {
 }
 
 function sourceState(s: NewsSource, timezone: string) {
-  if (s.state === "waiting") return "Not asked yet";
+  if (s.state === "waiting") return s.message || "Not asked yet";
   if (s.state === "ok") return s.checked_at ? `Checked ${formatTime(s.checked_at, timezone).split(", ").at(-1)}` : "";
   return s.message;
 }

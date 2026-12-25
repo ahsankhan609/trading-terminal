@@ -3,10 +3,14 @@ import { CommandBar } from "@/components/CommandBar";
 import { StatusBar } from "@/components/StatusBar";
 import { api, BackendUnreachable, HIDDEN, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
 import { useShown } from "@/lib/shown";
+import { saveDrawings } from "@/chart/useDrawings";
 import { useAlerts } from "@/lib/alerts";
+import { type AskedEvent, onAskedEvent } from "@/lib/calendar";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { Calendar } from "@/screens/Calendar";
+import { Macro } from "@/screens/Macro";
 import { Markets } from "@/screens/Markets";
 import { NewsFeed } from "@/components/NewsFeed";
 import { Planned } from "@/screens/Planned";
@@ -72,7 +76,22 @@ export default function App() {
     setTab("tasks");
     setScreen("settings");
   }, []);
-  useAlerts(live?.alerts ?? 0, live?.notices ?? 0, settings?.alert_sound ?? true, showTasks);
+  const [asked, setAsked] = useState<AskedEvent | null>(null);
+  const showEvent = useCallback((next: AskedEvent) => {
+    setAsked(next);
+    setScreen("calendar");
+  }, []);
+  const eventShown = useCallback(() => setAsked(null), []);
+  useEffect(() => onAskedEvent(showEvent), [showEvent]);
+  useEffect(() => {
+    if (connected) saveDrawings();
+  }, [connected]);
+  const [part, setPart] = useState("overview");
+  const showMacro = useCallback((next: string) => {
+    setPart(next || "overview");
+    setScreen("macro");
+  }, []);
+  useAlerts(live, settings?.alert_sound ?? true, showTasks, showEvent, showMacro);
 
   useEffect(() => {
     if (!connected) return;
@@ -168,6 +187,10 @@ export default function App() {
             off={settings.news_off}
             onOff={async (news_off) => setSettings(await api.saveSettings({ news_off }))}
           />
+        ) : screen === "calendar" ? (
+          <Calendar version={live?.calendar} timezone={settings.timezone ?? systemTimezone} asked={asked} onShown={eventShown} />
+        ) : screen === "macro" ? (
+          <Macro part={part} onPart={setPart} version={live?.macro} instruments={instruments} timezone={settings.timezone ?? systemTimezone} />
         ) : screen === "settings" ? (
           <Settings
             settings={settings}
@@ -191,6 +214,7 @@ export default function App() {
               setInstruments(left);
               setSelected(left[0]?.symbol ?? "");
             }}
+            onEvent={(event) => showEvent({ event })}
             onPause={async (history_paused) => setSettings(await api.saveSettings({ history_paused }))}
           />
         )}

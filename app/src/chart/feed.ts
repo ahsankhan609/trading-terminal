@@ -27,6 +27,7 @@ export class Feed {
   bars: Shown[] = [];
   /** Where the source of the candles changes, newest first. */
   older: Older[] = [];
+  hasVolume = false;
   private closing: number | null = null;
   /**
    * The volume of each source, newest first. They count different things: price changes, contracts
@@ -52,7 +53,7 @@ export class Feed {
     private readonly colours: { up: string; down: string },
     readonly symbol: string,
     readonly timeframe: Timeframe,
-    timezone: string,
+    readonly timezone: string,
     private readonly listener: Listener,
   ) {
     this.volumes = [volume];
@@ -120,6 +121,21 @@ export class Feed {
     if (index < 0) return Math.round(first.bar[0] + index * this.spacing(0));
     const late = index - this.bars.length + 1;
     return late > 0 ? Math.round(newest.bar[0] + late * this.spacing(-200)) : this.bars[index]!.bar[0];
+  }
+
+  /** What the axis says at a time, also where there are no candles. */
+  labelOf(time: number) {
+    const bar = this.bars[this.indexOf(time)];
+    return this.seconds >= 86400 && bar ? bar.at : this.clock(time);
+  }
+
+  /** The start of the candle that the axis calls so. */
+  timeOf(label: number) {
+    const [first, newest] = [this.bars[0], this.bars.at(-1)];
+    if (!first || !newest) return 0;
+    if (label < first.at) return first.bar[0] + label - first.at;
+    if (label >= newest.at + this.seconds) return newest.bar[0] + label - newest.at;
+    return this.bars[this.last(label, (b) => b.at)]!.bar[0];
   }
 
   /** The usual time between two candles there, with nights and weekends in it. */
@@ -281,6 +297,7 @@ export class Feed {
     const main = this.older[0]?.until ?? 0; // older sources may not have it either
     const newest = this.bars.slice(-500).filter(({ bar }) => bar[0] >= main);
     const hasVolume = newest.filter(({ bar }) => bar[5]).length > newest.length / 2;
+    this.hasVolume = hasVolume;
     this.volumes[0]!.getPane().setVisible(hasVolume);
     this.listener.onChange({ count: this.bars.length, hasVolume, error });
   }

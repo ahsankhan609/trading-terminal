@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { AddInstrument } from "@/components/AddInstrument";
+import { AgendaLines } from "@/components/AgendaLines";
 import { RelatedNews } from "@/components/RelatedNews";
 import { TickPrice } from "@/components/TickPrice";
 import { Button } from "@/components/ui/button";
-import { api, type Bar, openChart, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
+import { api, type Bar, type CalendarEvent, openChart, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
 import { join, withPrice } from "@/lib/bars";
 import { changeSince, changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, stateText } from "@/lib/quotes";
 import { formatDay, formatTime } from "@/lib/time";
@@ -311,9 +312,12 @@ function DayPrices({ instrument: i, quote }: { instrument: Instrument; quote?: Q
   );
 }
 
-function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; quote?: Quote; timezone: string }) {
+type DetailProps = { instrument: Instrument; quote?: Quote; timezone: string; calendar?: number; onEvent: (event: CalendarEvent) => void };
+
+function Detail({ instrument: i, quote, timezone, calendar, onEvent }: DetailProps) {
   const [error, setError] = useState("");
   const unit = i.asset_class === "rate" ? "%" : "";
+  const agenda = <AgendaLines symbol={i.symbol} version={calendar} timezone={timezone} onEvent={onEvent} />;
   return (
     <>
       <div className="flex items-baseline gap-4">
@@ -342,11 +346,15 @@ function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; qu
           <p className="mt-1 text-muted-foreground">
             {stateText(quote, timezone)} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
           </p>
+          {agenda}
           <DayPrices instrument={i} quote={quote} />
           <Changes instrument={i} quote={quote} />
         </>
       ) : (
-        <p className="mt-4 text-muted-foreground">Waiting for the first price.</p>
+        <>
+          <p className="mt-4 text-muted-foreground">Waiting for the first price.</p>
+          {agenda}
+        </>
       )}
     </>
   );
@@ -374,9 +382,10 @@ type Props = {
   onAdd: (found: Offered) => Promise<void>;
   onRemove: (symbol: string) => Promise<void>;
   onPause: (paused: boolean) => Promise<void>;
+  onEvent: (event: CalendarEvent) => void;
 };
 
-export function Markets({ instruments, selected, onSelect, live, timezone, onAdd, onRemove, onPause }: Props) {
+export function Markets({ instruments, selected, onSelect, live, timezone, onAdd, onRemove, onPause, onEvent }: Props) {
   const current = instruments.find((i) => i.symbol === selected);
   const quotes = new Map(live?.quotes.map((q) => [q.symbol, q]));
   return (
@@ -406,7 +415,7 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
       </section>
       {current && (
         <section className="min-w-0 flex-1 overflow-y-auto p-4">
-          <Detail instrument={current} quote={quotes.get(current.symbol)} timezone={timezone} />
+          <Detail instrument={current} quote={quotes.get(current.symbol)} timezone={timezone} calendar={live?.calendar} onEvent={onEvent} />
           <RelatedNews symbol={current.symbol} version={live?.news} timezone={timezone} />
           <PriceHistory symbol={current.symbol} live={live} timezone={timezone} onPause={onPause} />
           <RemoveInstrument key={current.symbol} symbol={current.symbol} onRemove={onRemove} />

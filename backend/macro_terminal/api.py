@@ -6,12 +6,13 @@ import hmac
 import os
 import time
 import traceback
-from collections.abc import AsyncIterator
-from datetime import datetime
+from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any
 from zoneinfo import available_timezones
 
 import asyncpg
+import httpx
 from fastapi import (
     BackgroundTasks,
     Body,
@@ -27,27 +28,52 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.requests import HTTPConnection
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, StringConstraints, ValidationError
+from pydantic import (
+    AfterValidator,
+    AwareDatetime,
+    BaseModel,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 from starlette.middleware.base import RequestResponseEndpoint
 
 from . import __doc__ as description
 from . import (
+    agenda,
+    ai_models,
+    ai_use,
     alerts,
+    analyst,
+    analyst_facts,
     charts,
     comments,
     credentials,
+    drawings,
+    events,
     history,
     indicators,
     layouts,
     logbook,
+    macro,
+    macro_report,
     mt5,
     news,
     preparation,
+    rates,
+    ratings,
+    relations,
     sentiment,
     startup,
     tasks,
+    unfinished,
+    volume,
 )
+from .ai_use import Busy, LimitReached, Refused
 from .backup import Backup, Cloud, clouds, google_program
+from .calendar import Calendar, folder_of
+from .calendar_alerts import Alert, CalendarAlerts
+from .calendar_sources import CalendarSources
 from .candles import ICMARKETS_CLOCK
 from .config import Config, app_version
 from .connection_tests import TestResult, run_test
@@ -58,6 +84,8 @@ from .figures import Figures
 from .github import GitHub, UpdateStatus
 from .indicators import INDICATORS, Indicator, Series
 from .logbook import SLOW, Entry, Logbook
+from .macro_alerts import MacroAlerts
+from .macro_sources import MacroSources
 from .prices import HIDDEN, HIDDEN_SECONDS, Broker, Offered, Prices, Source, UnknownSymbol
 from .settings import AppSettings, load_settings, save_settings
 from .updates import Updates
@@ -70,6 +98,7 @@ ALLOWED_ORIGINS = [
 
 PUSH_SECONDS = 0.03  # a new price is sent within this time
 STATUS_SECONDS = 0.5  # and everything else within this
+KEEP_SECONDS = 600  # a calculation of the Macro screen
 
 
 class CredentialField(BaseModel):
@@ -136,7 +165,13 @@ def _what(request: Request) -> str:
 
 
 # These come from the windows by themselves.
-UNNOTED = {"POST /tasks/notices", "POST /news/alerts", "POST /log"}
+UNNOTED = {
+    "POST /tasks/notices",
+    "POST /news/alerts",
+    "POST /calendar/alerts",
+    "POST /log",
+    "PUT /drawings",  # with every line that is moved
+}
 
 
 def _with(listed: list[str], name: str, wanted: bool) -> list[str]:
@@ -163,6 +198,75 @@ def brokers_for(config: Config) -> list[Broker]:
     ]
 
 
+class ProfileQuery(volume.Wanted):
+    symbol: str
+    start: datetime
+    end: datetime | None = None
+
+
+class DaysQuery(volume.Wanted):
+    symbol: str
+    days: Annotated[int, Field(ge=1, le=60)] = 10
+    newest: bool = False
+
+
+class CalendarPage(BaseModel):
+    events: list[events.Event]
+    problem: str  # why it may be old
+
+
+class MacroPage(BaseModel):
+    fed: rates.Fed | None
+    figures: list[macro.Summary]
+    positions: list[macro.Position]
+    countries: list[macro.Country]
+    fred: bool  # whether there is a key
+
+
+class AiJob(BaseModel):
+    id: str
+    name: str
+    about: str
+    kind: str
+    models: list[str]  # that do it, the first one first
+    ours: list[str]  # that do it when nothing else is chosen
+
+
+class AiPage(BaseModel):
+    jobs: list[AiJob]
+    models: list[ai_use.ModelUse]
+    new_day_at: datetime  # when Google's limits of the day start again
+    ratings: list[ratings.Record]
+
+
+class WantedReport(BaseModel):
+    symbols: Annotated[list[str], Field(min_length=1, max_length=macro_report.MOST)]
+    how: macro_report.How = "strong"
+
+
+def known_topic(topic: str) -> str:
+    if not analyst.known(topic):
+        raise ValueError("There is no report about this.")
+    return topic
+
+
+Topic = Annotated[str, AfterValidator(known_topic)]
+
+
+class WantedAnalysis(BaseModel):
+    topic: Topic
+    title: Annotated[str, StringConstraints(max_length=200)] = ""
+    how: macro_report.How = "strong"
+
+
+class AskedAnalyst(BaseModel):
+    topic: Topic
+    question: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=2, max_length=analyst.LONGEST_QUESTION),
+    ]
+
+
 def create_app(
     config: Config,
     brokers: list[Broker] | None = None,
@@ -172,23 +276,43 @@ def create_app(
     database = Database(config, host)
     brokers = brokers or brokers_for(config)
     book = book or Logbook()
-    prices = Prices(database, brokers, Yahoo())
+    yahoo = Yahoo()
+    prices = Prices(database, brokers, yahoo)
     collector = news.News(database)
     rater = sentiment.Rater(database, collector)
     commenter = comments.Commenter(database, collector)
+    later_commenter = comments.LaterCommenter(database, collector)
+    top_commenter = comments.TopCommenter(database, collector)
+    rating_check = ratings.RatingCheck(database)
     urgent = alerts.Alerts(database)
     github = GitHub()
     backup, updates = Backup(database, config), Updates(database, github)
     company_figures = Figures(database, collector)
+    calendar = Calendar(database, folder_of(config.icmarkets_terminal) if config.prices else None)
+    calendar_sources = CalendarSources(database)
+    calendar_alerts = CalendarAlerts(database)
+    macro_sources = MacroSources(database, yahoo)
+    macro_alerts, reporter = MacroAlerts(database, macro_sources), macro_report.Reporter()
+    explaining = analyst.Analyst()
     if config.docker:
         database.before_changes = backup.before_update
     work = tasks.Tasks(
-        database, prices, collector, [rater, commenter], [company_figures, backup, updates]
+        database,
+        prices,
+        collector,
+        [rater, commenter],
+        [calendar_sources, macro_sources, company_figures, rating_check, backup, updates],
     )
 
     def use(saved: AppSettings) -> None:
         prices.paused = saved.history_paused
+        ai_models.PLAN.chosen = saved.ai_models
         collector.off, urgent.on = set(saved.news_off), saved.alerts
+        calendar_alerts.soon = saved.alert_soon
+        calendar_alerts.results = saved.alert_results
+        calendar_alerts.morning = saved.alert_morning
+        macro_alerts.on = saved.alert_macro
+        calendar_alerts.timezone = saved.timezone or "UTC"
         work.set_paused(set(saved.paused_tasks))
         work.alerts, backup.cloud = saved.alert_problems, saved.backup_cloud
 
@@ -200,6 +324,7 @@ def create_app(
         tasks.append(asyncio.create_task(book.run(database, in_use)))
         if config.prices:
             tasks.append(asyncio.create_task(prices.run()))
+            tasks.append(asyncio.create_task(calendar.run()))
         if config.news:
             tasks.append(asyncio.create_task(collect_news()))
         yield
@@ -222,6 +347,7 @@ def create_app(
         while True:  # the settings say which sources are off, so they are read first
             try:
                 use(await load_settings(database.pool))
+                await ai_use.USE.load(database.pool)
                 break
             except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
                 await asyncio.sleep(0.5)
@@ -229,12 +355,31 @@ def create_app(
             group.create_task(collector.run())
             group.create_task(rater.run())
             group.create_task(commenter.run())
+            group.create_task(later_commenter.run())
+            group.create_task(top_commenter.run())
+            group.create_task(go_on_with_reports())
+            group.create_task(rating_check.run())
+            group.create_task(ai_use.USE.run(database))
             group.create_task(urgent.run())
             group.create_task(work.run())
             group.create_task(company_figures.run())
+            group.create_task(calendar_sources.run())
+            group.create_task(calendar_alerts.run())
+            group.create_task(macro_sources.run())
+            group.create_task(macro_alerts.run())
             if config.docker:  # only one copy of the backend may save the database
                 group.create_task(backup.run())
                 group.create_task(updates.run())
+
+    async def go_on_with_reports() -> None:
+        """Those that were not finished when the app was closed."""
+        with contextlib.suppress(DatabaseUnavailable, asyncpg.PostgresError, HTTPException):
+            for topic, title, symbols in await unfinished.wanted(database.pool):
+                key = await google_key()
+                if topic == unfinished.MACRO:
+                    reporter.start(database.pool, key, symbols, after_restart=True)
+                elif analyst.known(topic):
+                    explaining.start(database.pool, key, topic, title=title, after_restart=True)
 
     def broker_status(broker_id: str, *, log_in: bool) -> TestResult:
         program = next((b.program for b in brokers if b.id == broker_id), None)
@@ -332,7 +477,7 @@ def create_app(
     def put_first(symbol: str) -> bool:
         if not prices.load_first(symbol):
             return False
-        rater.first = commenter.first = symbol
+        rater.first = commenter.first = later_commenter.first = symbol
         return True
 
     @app.get("/preparation")
@@ -372,6 +517,11 @@ def create_app(
         if found is None:
             raise HTTPException(404, "Unknown instrument.")
         return found
+
+    async def instrument_of(symbol: str) -> agenda.Instrument:
+        if not (found := await agenda.instruments(database.pool, symbol)):
+            raise HTTPException(404, "Unknown instrument.")
+        return found[0]
 
     @app.get("/candles")
     async def candles(
@@ -422,6 +572,56 @@ def create_app(
     @app.delete("/layouts/{layout_id}")
     async def delete_layout(layout_id: int) -> None:
         await layouts.delete(database.pool, layout_id)
+
+    @app.get("/drawings")
+    async def load_drawings(symbol: str) -> list[dict[str, Any]] | None:
+        return await drawings.load(database.pool, (await instrument(symbol))["id"])
+
+    @app.put("/drawings")
+    async def save_drawings(new: drawings.Drawings) -> None:
+        await drawings.save(database.pool, (await instrument(new.symbol))["id"], new.shapes)
+
+    @app.get("/drawings/templates")
+    async def drawing_templates() -> list[drawings.Template]:
+        return await drawings.templates(database.pool)
+
+    @app.put("/drawings/templates")
+    async def save_drawing_template(template: drawings.Template) -> None:
+        await drawings.save_template(database.pool, template)
+
+    @app.delete("/drawings/templates")
+    async def delete_drawing_template(tool: str, name: str) -> None:
+        await drawings.delete_template(database.pool, tool, name)
+
+    @app.get("/volume/profile")
+    async def volume_profile(asked: Annotated[ProfileQuery, Query()]) -> volume.Profile:
+        """The volume at each price from `start` until `end`, or until now."""
+        row = await instrument(asked.symbol)
+        until = asked.end or datetime.now(UTC) + timedelta(days=1)
+        try:
+            return await volume.profile(database.pool, row, asked.start, until, asked)
+        except volume.NoVolume as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.get("/volume/days")
+    async def volume_days(asked: Annotated[DaysQuery, Query()]) -> list[volume.Day]:
+        """One for each trading day: only the newest, or up to `days` before it."""
+        row = await instrument(asked.symbol)
+        try:
+            return await volume.days(database.pool, row, asked.days, asked.newest, asked)
+        except volume.NoVolume as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.get("/volume/sums")
+    async def volume_sums(
+        symbol: str,
+        timeframe: charts.Timeframe,
+        start: datetime,
+        end: datetime,
+        price: volume.Price = "hlc3",
+    ) -> volume.Sums:
+        row = await instrument(symbol)
+        return await volume.sums(database.pool, row, timeframe, start, end, price)
 
     @app.get("/news")
     async def list_news(
@@ -481,6 +681,202 @@ def create_app(
         await news.mark_read(database.pool, news_id)
         collector.version += 1  # the other windows show it as read too
 
+    @app.post("/news/{news_id}/comment")
+    async def explain_news(news_id: int) -> news.Story:
+        """For an item without a comment, when somebody opens it."""
+        await news_story(news_id)
+        await google_key()
+        try:
+            async with httpx.AsyncClient() as client:
+                await commenter.now(client, news_id)
+        except Busy, LimitReached, httpx.HTTPError:
+            raise HTTPException(503, "No free model can write now. Please try again.") from None
+        except Refused as exc:
+            raise HTTPException(503, str(exc)) from None
+        return await news_story(news_id)
+
+    @app.get("/calendar")
+    async def list_events(start: AwareDatetime, end: AwareDatetime) -> CalendarPage:
+        if not timedelta(0) < end - start <= timedelta(days=62):
+            raise HTTPException(422, "Ask for at most two months.")
+        found = await events.between(database.pool, start, end)
+        return CalendarPage(events=found, problem=calendar.problem)
+
+    @app.get("/calendar/agenda")
+    async def instrument_agenda(symbol: str) -> agenda.Agenda:
+        """The last and the next important event, and why it may be closed."""
+        return await agenda.agenda(database.pool, await instrument_of(symbol))
+
+    @app.get("/calendar/marks")
+    async def chart_marks(symbol: str, start: AwareDatetime) -> list[events.Event]:
+        return await agenda.marks(database.pool, await instrument_of(symbol), start)
+
+    @app.post("/calendar/alerts")
+    async def take_calendar_alerts() -> list[Alert]:
+        """The main window shows these. Each one is given only once."""
+        ready = [*reporter.ready, *explaining.ready]
+        reporter.ready, explaining.ready = [], []
+        return [*await calendar_alerts.take(), *await macro_alerts.take(), *ready]
+
+    @app.get("/calendar/{event_id}")
+    async def event_details(event_id: str) -> events.Details:
+        if (found := await events.details(database.pool, event_id)) is None:
+            raise HTTPException(404, "This event was not found.")
+        return found
+
+    @app.post("/calendar/{event_id}/note")
+    async def explain_event(event_id: str) -> events.Note:
+        """Written once for each kind of event, when somebody opens one."""
+        found = await event_details(event_id)
+        if found.note:
+            return found.note
+        saved = await asyncio.to_thread(credentials.read, PROVIDERS["google_ai"])
+        if saved is None:
+            raise HTTPException(409, "Add the Google AI Studio key in Settings.")
+        try:
+            async with httpx.AsyncClient() as client:
+                written = await events.write_note(
+                    client, saved["api_key"], found.event, found.url or ""
+                )
+        except Refused as exc:
+            raise HTTPException(503, str(exc)) from None
+        except httpx.HTTPError:
+            raise HTTPException(503, "Google does not answer.") from None
+        await events.save_note(database.pool, found.event, written)
+        return written
+
+    kept: dict[str, tuple[int, float, Any]] = {}
+
+    async def once[T](name: str, make: Callable[[], Awaitable[T]]) -> T:
+        """Calculated again only with new data, or after some minutes, because prices move too."""
+        version, now = macro_sources.version, time.monotonic()
+        if (found := kept.get(name)) and found[0] == version and now - found[1] < KEEP_SECONDS:
+            return found[2]
+        made = await make()
+        kept[name] = (version, now, made)
+        return made
+
+    @app.get("/macro")
+    async def macro_overview() -> MacroPage:
+        async def make() -> MacroPage:
+            db = database.pool
+            return MacroPage(
+                fed=await rates.fed(db),
+                figures=await macro.figures(db),
+                positions=await macro.positions(db),
+                countries=await macro.countries(db),
+                fred=await asyncio.to_thread(credentials.read, PROVIDERS["fred"]) is not None,
+            )
+
+        return await once("overview", make)
+
+    @app.get("/macro/figures/{id}")
+    async def macro_figure(id: str) -> macro.FigureDetails:
+        if (found := await macro.figure(database.pool, id)) is None:
+            raise HTTPException(404, "Unknown figure.")
+        return found
+
+    @app.get("/macro/positions/{code}")
+    async def macro_position(code: str) -> macro.Shown:
+        if (found := await macro.position(database.pool, code)) is None:
+            raise HTTPException(404, "There are no reports about this market.")
+        found.habits = await analyst_facts.habits_of(database.pool, code)
+        return found
+
+    @app.get("/macro/relations")
+    async def macro_relations() -> relations.Relations:
+        return await once("relations", lambda: relations.relations(database.pool))
+
+    @app.get("/macro/relation")
+    async def macro_relation(a: str, b: str) -> macro.Points:
+        return await relations.relation(database.pool, a, b)
+
+    @app.get("/macro/impacts")
+    async def macro_impacts() -> relations.Impacts:
+        return await once("impacts", lambda: relations.impacts(database.pool))
+
+    @app.get("/macro/season")
+    async def macro_season(symbol: str) -> relations.Season:
+        if (found := await relations.season(database.pool, symbol)) is None:
+            raise HTTPException(404, "There are no daily prices of this instrument.")
+        return found
+
+    @app.get("/macro/price")
+    async def macro_price(symbol: str, since: date | None = None) -> list[relations.Part]:
+        return await relations.price(database.pool, symbol, since)
+
+    @app.get("/macro/reports")
+    async def macro_reports() -> list[macro_report.Listed]:
+        return await macro_report.listed(database.pool)
+
+    @app.get("/macro/reports/progress")
+    async def macro_report_progress() -> macro_report.Progress:
+        return reporter.progress
+
+    @app.get("/macro/reports/{id}")
+    async def macro_report_read(id: int) -> macro_report.Report:
+        if (found := await macro_report.read(database.pool, id)) is None:
+            raise HTTPException(404, "This report does not exist.")
+        return found
+
+    @app.post("/macro/reports")
+    async def write_macro_report(wanted: WantedReport) -> macro_report.Progress:
+        return reporter.start(database.pool, await google_key(), wanted.symbols, wanted.how)
+
+    @app.post("/macro/reports/stop")
+    async def stop_macro_report() -> macro_report.Progress:
+        await unfinished.forget(database.pool, unfinished.MACRO)
+        return reporter.stop()
+
+    async def google_key() -> str:
+        saved = await asyncio.to_thread(credentials.read, PROVIDERS["google_ai"])
+        if saved is None:
+            raise HTTPException(409, "Add the Google AI Studio key in Settings.")
+        return saved["api_key"]
+
+    @app.get("/ai")
+    async def ai_page() -> AiPage:
+        """What each model did today, and how often its ratings of the news were right."""
+        return AiPage(
+            jobs=[
+                AiJob(
+                    id=job.id,
+                    name=job.name,
+                    about=job.about,
+                    kind=job.kind,
+                    models=[m.id for m in ai_models.PLAN.models(job.id)],
+                    ours=list(job.models),
+                )
+                for job in ai_models.JOBS.values()
+            ],
+            models=await ai_use.today(database.pool),
+            new_day_at=ai_use.next_day(datetime.now(UTC)),
+            ratings=await ratings.records(database.pool),
+        )
+
+    @app.get("/analyst")
+    async def analyst_report(topic: Topic) -> analyst.Analysis:
+        """What is written about one thing on the screen since the app started, if anything."""
+        return await explaining.read(database.pool, topic)
+
+    @app.post("/analyst")
+    async def write_analyst_report(wanted: WantedAnalysis) -> analyst.Analysis:
+        return explaining.start(
+            database.pool, await google_key(), wanted.topic, wanted.how, wanted.title
+        )
+
+    @app.post("/analyst/stop")
+    async def stop_analyst(topic: Annotated[Topic, Body(embed=True)]) -> analyst.Analysis:
+        await unfinished.forget(database.pool, topic)
+        return explaining.stop(topic)
+
+    @app.post("/analyst/questions")
+    async def ask_analyst(asked: AskedAnalyst) -> analyst.Analysis:
+        found = explaining.ask(await google_key(), asked.topic, asked.question)
+        if found is None:
+            raise HTTPException(409, "No more can be asked about this report. Write it again.")
+        return found
+
     @app.websocket("/live")
     async def live(socket: WebSocket) -> None:
         """Send quotes and status whenever they change."""
@@ -496,6 +892,14 @@ def create_app(
                     version, checked = prices.version, now
                     snapshot = prices.snapshot()
                     snapshot.news, snapshot.alerts = collector.version, urgent.waiting
+                    snapshot.calendar = calendar.version + calendar_sources.version
+                    snapshot.calendar_alerts = (
+                        calendar_alerts.waiting
+                        + macro_alerts.waiting
+                        + len(reporter.ready)
+                        + len(explaining.ready)
+                    )
+                    snapshot.macro = macro_sources.version
                     snapshot.notices, snapshot.work = work.waiting, work.summary
                     snapshot.problem = any(t.state == "error" for t in work.list)
                     message = snapshot.model_dump_json()
@@ -597,7 +1001,7 @@ def create_app(
             changes = {"history_paused": paused}
         elif task_id in ("sentiment", "comments"):
             changes = {"news_off": _with(saved.news_off, task_id, paused)}
-        elif task_id in ("news", "older_news", "figures", "backup", "updates"):
+        elif task_id in ("news", "older_news", "calendar", "figures", "backup", "updates"):
             changes = {"paused_tasks": _with(saved.paused_tasks, task_id, paused)}
         else:
             raise HTTPException(404, "This task cannot be paused.")

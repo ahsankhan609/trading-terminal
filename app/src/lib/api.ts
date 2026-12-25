@@ -1,6 +1,9 @@
+import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import type { Frames, Looks } from "@/chart/settings";
 import { askForChart, type Content } from "@/chart/tabs";
+import type { Shape, Tool } from "@/chart/tools";
 import { askForNews } from "@/lib/news";
 
 export type Health = {
@@ -31,8 +34,16 @@ export type Settings = {
   /** Windows shows urgent news. */
   alerts: boolean;
   alert_sound: boolean;
+  /** And 15 minutes before an important event, its result, and what the day brings. */
+  alert_soon: boolean;
+  alert_results: boolean;
+  alert_morning: boolean;
+  /** Chances of the Fed, big traders at an extreme, and stress. */
+  alert_macro: boolean;
   /** Windows says when a background task has stopped for long. */
   alert_problems: boolean;
+  /** For each job the models that the user chose. */
+  ai_models: Record<string, string[]>;
   paused_tasks: string[];
   /** Where the backups go besides this laptop. */
   backup_cloud: "google" | "onedrive" | "dropbox" | null;
@@ -141,14 +152,90 @@ export type Live = {
   history: { done: number; total: number; paused: boolean; current: string | null };
   /** Goes up when there is news to show. */
   news: number;
+  /** The same for the calendar. */
+  calendar: number;
+  /** And for the Macro screen. */
+  macro: number;
   /** Urgent news that waits to be shown by Windows. */
   alerts: number;
-  /** Problems of the background tasks, which wait for the same. */
+  /** Events of the calendar, which wait for the same. */
+  calendar_alerts: number;
+  /** And problems of the background tasks. */
   notices: number;
   /** What goes on in the background, in a few words. */
   work: string;
   /** `work` is about something that has stopped. */
   problem: boolean;
+};
+
+/** Something in the calendar. The figures are written out, with their unit. */
+export type CalendarEvent = {
+  id: string;
+  at: string;
+  /** Then `at` is midnight UTC of the date. */
+  whole_day: boolean;
+  tentative: boolean;
+  kind: "release" | "event" | "holiday" | "earnings" | "market";
+  currency: string;
+  countries: string[];
+  title: string;
+  importance: "high" | "medium" | "low" | "none";
+  actual: string | null;
+  forecast: string | null;
+  previous: string | null;
+  /** The result less the forecast. */
+  surprise: string | null;
+  /** What the result means for the currency. */
+  effect: "positive" | "negative" | null;
+  source: string;
+  symbols: string[];
+};
+
+/** What stands in the header of an instrument. Each is one moment, its main event first. */
+export type Agenda = { last: CalendarEvent[]; next: CalendarEvent[]; closed: CalendarEvent[] };
+
+/** What an AI model can do, and what it did today. */
+export type AiModel = {
+  model: string;
+  name: string;
+  about: string;
+  kind: "text" | "rating";
+  /** The names of its jobs. */
+  jobs: string[];
+  answered: number;
+  refused: number;
+  a_minute: number;
+  /** The limit, and how much of it is used. */
+  a_day: number | null;
+  used: number;
+  limit_reached: boolean;
+  /** It was busy, so it is left alone until then. */
+  rests_until: string | null;
+  last: "ok" | "busy" | "limit" | "error" | null;
+  last_at: string | null;
+};
+/** A job, the models that do it in this order, and those that the app would choose. */
+export type AiJob = { id: string; name: string; about: string; kind: "text" | "rating"; models: string[]; ours: string[] };
+
+/** How often the ratings of one model were right. */
+export type RatingRecord = { model: string; after: "hour" | "day"; calls: number; days: number; right: number; average: number; luck: boolean; few: boolean };
+export type AiPage = { jobs: AiJob[]; models: AiModel[]; new_day_at: string; ratings: RatingRecord[] };
+export type CalendarAlert = { title: string; lines: string[]; event_id: string | null; macro: string | null };
+
+export type Past = { at: string; actual: number; forecast: number | null; text: string; forecast_text: string | null };
+export type Moves = { count: number; average: number; up: number };
+
+/** How a price moved in the hour after an event, in percent. */
+export type Reaction = { symbol: string; typical: number; usual: number | null; higher: Moves | null; lower: Moves | null };
+export type EventNote = { urdu: string; english: string; model: string };
+
+export type EventDetails = {
+  event: CalendarEvent;
+  period: string | null;
+  past: Past[];
+  reactions: Reaction[];
+  note: EventNote | null;
+  url: string | null;
 };
 
 export type Headline = {
@@ -173,6 +260,10 @@ export type Headline = {
   comment: string | null;
   /** What the model had read when it wrote the comment. */
   comment_source: "article" | "summary" | "headline" | null;
+  comment_model: string | null;
+  /** Another website with the same story, for which the comment was written. */
+  comment_from: string | null;
+  rating_model: string | null;
   comments: (string | null)[];
   /** When it arrived here. */
   ingested_at: string;
@@ -224,6 +315,38 @@ export type IndicatorValues = {
   lines: Record<string, (number | null)[]>;
   after: Record<string, (number | null)[]>;
 };
+
+/** The volume at each price. The lowest row is first, and begins at `low`. */
+export type VolumeProfile = {
+  low: number;
+  high: number;
+  step: number;
+  up: number[];
+  down: number[];
+  poc: number;
+  vah: number;
+  val: number;
+  vwap: number;
+  deviation: number;
+  candles: number;
+  timeframe: string;
+  developing: [time: number, poc: number, vah: number, val: number, vwap: number, deviation: number][];
+  curve: number[];
+  /** The first and last row of each place with little volume. */
+  thin: [number, number][];
+  peaks: number[];
+  valleys: number[];
+  /** When the price came back to a level. Null for one where it did not, or for all while the profile still grows. */
+  touched: Record<"poc" | "vah" | "val" | "vwap", number | null> | null;
+};
+export type DayProfile = VolumeProfile & { start: number; end: number };
+type ProfileQuery = Record<string, string | number | boolean>;
+
+/** What an average has from before the candles on screen. Volume before `until` counts `factor` times. */
+export type VolumeSums = { volume: number; money: number; squares: number; factors: { until: number; factor: number }[] };
+
+/** A look for new drawings. The one without a name is what a tool starts with. */
+export type DrawingTemplate = { tool: Tool; name: string; content: { settings: Looks; frames?: Frames } };
 
 export type SavedLayout = Content & { id: number; name: string };
 
@@ -283,7 +406,8 @@ async function findBackend(): Promise<Backend> {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `seconds` is how long the answer may take. */
+async function request<T>(method: string, path: string, body?: unknown, seconds = 30): Promise<T> {
   const target = await findBackend();
 
   let response: Response;
@@ -292,7 +416,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       method,
       headers: { "X-MT-Token": target.token, ...(body !== undefined && { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(seconds * 1000),
     });
   } catch {
     backend = undefined; // ask the shell again: it knows if the backend process has stopped
@@ -319,6 +443,9 @@ export function onOtherWindow(run: () => void) {
   window.addEventListener("storage", changed);
   return () => window.removeEventListener("storage", changed);
 }
+
+const textOf = (query: ProfileQuery) => Object.fromEntries(Object.entries(query).map(([key, value]) => [key, String(value)]));
+const isoOf = (time: number) => new Date(time * 1000).toISOString();
 
 export const api = {
   health: () => request<Health>("GET", "/health"),
@@ -372,6 +499,23 @@ export const api = {
     return request<IndicatorValues>("GET", `/indicators/${id}?${query}`);
   },
   saveSettings: (changes: Partial<Settings>) => request<Settings>("PUT", "/settings", changes).then(announce),
+  volumeProfile: (symbol: string, start: number, end: number | null, query: ProfileQuery) => {
+    const times = { start: isoOf(start), ...(end && { end: isoOf(end) }) };
+    return request<VolumeProfile>("GET", `/volume/profile?${new URLSearchParams({ symbol, ...times, ...textOf(query) })}`);
+  },
+  volumeDays: (symbol: string, days: number, newest: boolean, query: ProfileQuery) =>
+    request<DayProfile[]>("GET", `/volume/days?${new URLSearchParams({ symbol, ...textOf({ days, newest, ...query }) })}`),
+  volumeSums: (symbol: string, timeframe: Timeframe, start: number, end: number, price: string) => {
+    const query = new URLSearchParams({ symbol, timeframe, start: isoOf(start), end: isoOf(end), price });
+    return request<VolumeSums>("GET", `/volume/sums?${query}`);
+  },
+  /** Null when none were ever saved. */
+  drawings: (symbol: string) => request<Shape[] | null>("GET", `/drawings?symbol=${encodeURIComponent(symbol)}`),
+  saveDrawings: (symbol: string, shapes: Shape[]) => request<null>("PUT", "/drawings", { symbol, shapes }),
+  drawingTemplates: () => request<DrawingTemplate[]>("GET", "/drawings/templates"),
+  saveDrawingTemplate: (template: DrawingTemplate) => request<null>("PUT", "/drawings/templates", template),
+  deleteDrawingTemplate: (tool: Tool, name: string) =>
+    request<null>("DELETE", `/drawings/templates?${new URLSearchParams({ tool, name })}`),
   layouts: () => request<SavedLayout[]>("GET", "/layouts"),
   saveLayout: (layout: Omit<SavedLayout, "id">) => request<SavedLayout>("PUT", "/layouts", layout),
   deleteLayout: (id: number) => request<null>("DELETE", `/layouts/${id}`),
@@ -381,11 +525,43 @@ export const api = {
     return request<Headline[]>("GET", `/news?${query}`);
   },
   story: (id: number) => request<Story>("GET", `/news/${id}`),
+  /** For an item without a comment. It takes some seconds. */
+  explainNews: (id: number) => request<Story>("POST", `/news/${id}/comment`, undefined, 180),
   markRead: (id: number) => request<null>("POST", `/news/${id}/read`),
   newsNames: (symbol: string) => request<NewsNames>("GET", `/news/names?symbol=${encodeURIComponent(symbol)}`),
   saveNewsNames: (symbol: string, names: string[]) => request<NewsNames>("PUT", "/news/names", { symbol, names }),
   takeAlerts: () => request<Headline[]>("POST", "/news/alerts"),
   newsSources: () => request<NewsSource[]>("GET", "/news/sources"),
+  calendar: (start: Date, end: Date) =>
+    request<{ events: CalendarEvent[]; problem: string }>(
+      "GET", `/calendar?${new URLSearchParams({ start: start.toISOString(), end: end.toISOString() })}`,
+    ),
+  macro: () => request<MacroPage>("GET", "/macro"),
+  macroFigure: (id: string) => request<FigureDetails>("GET", `/macro/figures/${encodeURIComponent(id)}`),
+  macroPosition: (code: string) => request<PositionDetails>("GET", `/macro/positions/${encodeURIComponent(code)}`),
+  macroRelations: () => request<Relations>("GET", "/macro/relations"),
+  macroRelation: (a: string, b: string) => request<Point[]>("GET", `/macro/relation?${new URLSearchParams({ a, b })}`),
+  macroImpacts: () => request<Impacts>("GET", "/macro/impacts"),
+  macroSeason: (symbol: string) => request<Season>("GET", `/macro/season?symbol=${encodeURIComponent(symbol)}`),
+  macroPrice: (symbol: string) => request<PricePart[]>("GET", `/macro/price?symbol=${encodeURIComponent(symbol)}`),
+  macroReports: () => request<ListedReport[]>("GET", "/macro/reports"),
+  macroReport: (id: number) => request<Report>("GET", `/macro/reports/${id}`),
+  macroReportProgress: () => request<ReportProgress>("GET", "/macro/reports/progress"),
+  writeMacroReport: (symbols: string[], how: How = "strong") => request<ReportProgress>("POST", "/macro/reports", { symbols, how }),
+  stopMacroReport: () => request<ReportProgress>("POST", "/macro/reports/stop"),
+  analysis: (topic: string) => request<Analysis>("GET", `/analyst?topic=${encodeURIComponent(topic)}`),
+  writeAnalysis: (topic: string, title: string, how: How = "strong") => request<Analysis>("POST", "/analyst", { topic, title, how }),
+  stopAnalysis: (topic: string) => request<Analysis>("POST", "/analyst/stop", { topic }),
+  ai: () => request<AiPage>("GET", "/ai"),
+  askAnalyst: (topic: string, question: string) => request<Analysis>("POST", "/analyst/questions", { topic, question }),
+  agenda: (symbol: string) => request<Agenda>("GET", `/calendar/agenda?symbol=${encodeURIComponent(symbol)}`),
+  /** The important events for a chart of this instrument, the oldest first. */
+  chartEvents: (symbol: string, start: Date) =>
+    request<CalendarEvent[]>("GET", `/calendar/marks?${new URLSearchParams({ symbol, start: start.toISOString() })}`),
+  takeCalendarAlerts: () => request<CalendarAlert[]>("POST", "/calendar/alerts"),
+  calendarEvent: (id: string) => request<EventDetails>("GET", `/calendar/${id}`),
+  /** Written by an AI model when it is asked for the first time, which takes some seconds. */
+  explainEvent: (id: string) => request<EventNote>("POST", `/calendar/${id}/note`, undefined, 120),
   providers: () => request<Provider[]>("GET", "/credentials"),
   saveKey: (id: string, values: Record<string, string>) => request<Provider>("PUT", `/credentials/${id}`, values),
   deleteKey: (id: string) => request<Provider>("DELETE", `/credentials/${id}`),

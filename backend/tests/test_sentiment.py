@@ -156,13 +156,12 @@ async def test_jev_takes_over_while_google_is_away(database, key, answer, wait):
         assert rater.status().state == "ok"
         until, _why = rater._paused[GOOGLE.id, "secret-key"]
         assert until - asyncio.get_running_loop().time() == pytest.approx(wait, abs=5)
-        # Google is left alone until then. Only a limit for the day stops its stored items.
+        # Google is left alone until then.
         await rater._collector.store(
             "fxstreet", [Item("Gold jumps", "https://a.com/9", datetime.now(UTC), "A")]
         )
         await rater.step(client)
         assert seen == ["google", "jev", "jev"]
-        assert (GOOGLE.id in rater._old_at) == (answer.text == "quota_exceeded")
 
 
 async def test_google_goes_on_after_its_pause(database, key):
@@ -179,8 +178,8 @@ async def test_when_no_model_is_there(database, key):
     async with httpx.AsyncClient(transport=transport) as client:
         assert await rater.step(client) == pytest.approx(90, abs=5)  # Google is back first
         assert 80 < await rater.step(client) < 91  # and nothing is asked before
-    assert rater.status().state == "error"
-    assert rater.status().message.startswith("Google's free limit is reached")
+    assert (rater.status().state, rater.status().message) == ("waiting", ai.BREAK)
+    assert rater.waits_for_limit
 
 
 async def test_an_instrument_that_comes_later_is_rated_too(database, key):

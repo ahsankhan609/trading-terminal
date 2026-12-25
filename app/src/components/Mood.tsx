@@ -1,10 +1,15 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-
+import type { ReactNode } from "react";
+import { Hint } from "@/components/Hint";
 import type { Headline } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { modelName } from "@/lib/models";
+import { cn, mixed } from "@/lib/utils";
 
 export const CLEAR = 0.2; // less than this says nothing
+const OLD = 2 * 86_400_000; // as in comments.py
+
+/** It gets a comment only when somebody opens it. */
+export const isOld = (item: Headline) => Date.now() - Date.parse(item.published_at) > OLD;
+export const hasEffect = (item: Headline) => item.urgent || item.moods.some((mood) => mood !== null && Math.abs(mood) >= CLEAR);
 
 /** What the news means for one instrument, from −1 to +1. */
 export const moodOf = (item: Headline, symbol: string) => item.moods[item.symbols.indexOf(symbol)] ?? null;
@@ -52,72 +57,46 @@ export function MoodSymbol({ item, symbol, number }: { item: Headline; symbol: s
 }
 
 /** A comment that is not from the whole article is marked. */
-function Read({ source }: { source: Headline["comment_source"] }) {
+export function Read({ source }: { source: Headline["comment_source"] }) {
   if (source === "article") return <>From the whole article.</>;
   return <span className="text-primary">{source === "summary" ? "Only a short summary was read." : "Only the headline was read."}</span>;
 }
 
-const WIDTH = 420;
-const GAP = 6;
-const EDGE = 8; // kept free at the edge of the window
-
 /** Shows why the news moves the price while the mouse is on it. */
-function Explained({ item, symbol, children }: About & { children: ReactNode }) {
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  return (
-    <span
-      className="cursor-help whitespace-nowrap"
-      onPointerEnter={(e) => setAnchor(e.currentTarget.getBoundingClientRect())}
-      onPointerLeave={() => setAnchor(null)}
-      onPointerDown={() => setAnchor(null)}
-      onWheel={() => setAnchor(null)}
-    >
-      {children}
-      {anchor && createPortal(<Tip item={item} symbol={symbol} anchor={anchor} />, document.body)}
-    </span>
-  );
+function Explained({ children, ...about }: About & { children: ReactNode }) {
+  return <Hint className="whitespace-nowrap" tip={() => <Tip {...about} />}>{children}</Hint>;
 }
 
-function Tip({ item, symbol, anchor }: About & { anchor: DOMRect }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState<number | null>(null);
+function Tip({ item, symbol }: About) {
   const mood = ratingOf({ item, symbol });
   const own = symbol ? item.comments[item.symbols.indexOf(symbol)] : null;
-
-  useLayoutEffect(() => {
-    const height = box.current!.offsetHeight;
-    const below = anchor.bottom + GAP;
-    const fits = below + height <= window.innerHeight - EDGE;
-    setTop(Math.max(EDGE, fits ? below : anchor.top - GAP - height));
-  }, [anchor, item]);
-
-  const width = Math.min(WIDTH, window.innerWidth - 2 * EDGE);
   return (
-    <div
-      ref={box}
-      role="tooltip"
-      style={{
-        width,
-        top: top ?? 0,
-        left: Math.max(EDGE, Math.min(anchor.left, window.innerWidth - width - EDGE)),
-        visibility: top === null ? "hidden" : "visible",
-      }}
-      className="pointer-events-none fixed z-50 border bg-card p-3 text-left font-normal whitespace-normal text-foreground shadow-lg shadow-black"
-    >
+    <>
       <p className="text-muted-foreground">
         {symbol ?? "Sentiment"} <Mark mood={mood} /> {mood !== null && signed(mood)}
       </p>
-      {own && <p lang="ur" dir="rtl" className="mt-2 font-urdu font-semibold">{own}</p>}
-      {item.comment && <p lang="ur" dir="rtl" className={cn("mt-2 font-urdu", own && "border-t pt-2")}>{item.comment}</p>}
+      {own && <p lang="ur" dir="rtl" className="mt-2 font-urdu font-semibold">{mixed(own)}</p>}
+      {item.comment && <p lang="ur" dir="rtl" className={cn("mt-2 font-urdu", own && "border-t pt-2")}>{mixed(item.comment)}</p>}
       <p className="mt-2 text-sm text-muted-foreground">
         {item.comment
-          ? <><Read source={item.comment_source} /> Written by an AI model. It can be wrong.</>
+          ? <><Read source={item.comment_source} /> <WrittenBy item={item} /></>
           : mood === null
             ? "Not rated yet. This follows by itself."
             : toneOf(mood)
-              ? "No comment yet."
+              ? isOld(item) ? "Older news is explained when you open it." : "No comment yet. This follows by itself."
               : "Rated: no clear effect on the price."}
       </p>
-    </div>
+      {item.rating_model && mood !== null && <p className="text-sm text-muted-foreground">Rated by {modelName(item.rating_model)}.</p>}
+    </>
+  );
+}
+
+/** Which model wrote the comment, and for which website when several tell the same story. */
+export function WrittenBy({ item }: { item: Headline }) {
+  return (
+    <>
+      Written by {item.comment_model ? modelName(item.comment_model) : "an AI model"}
+      {item.comment_from && ` for the same story at ${item.comment_from}`}. It can be wrong.
+    </>
   );
 }

@@ -67,9 +67,9 @@ async fn open_translation(app: AppHandle, text: String, to: String) -> Result<()
 /// Lets Windows show urgent news. A click tells the main window which item it was,
 /// or none for a test.
 #[tauri::command]
-async fn show_alert(app: AppHandle, title: String, lines: Vec<String>, sound: bool, id: Option<i64>) -> Result<(), String> {
+async fn show_alert(app: AppHandle, title: String, lines: Vec<String>, sound: bool, about: String) -> Result<(), String> {
     let clicked = move || {
-        let _ = app.emit_to("main", "alert-clicked", id);
+        let _ = app.emit_to("main", "alert-clicked", about.as_str());
     };
     alert::show(&title, &lines, sound, clicked).map_err(|e| e.message())
 }

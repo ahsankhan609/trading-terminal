@@ -52,6 +52,7 @@ class FakeNews:
 class FakeWorker:
     id, task_name, about, column = "sentiment", "Rating news", "", "rated_at"
     waits_for_limit = False
+    can_hurry = True
     goes_on_at = None
 
     def __init__(self, done=20, waiting=80):
@@ -127,10 +128,9 @@ async def test_one_source_that_fails_is_only_mentioned(make):
 
 async def test_a_limit_is_not_a_problem(make):
     worker = FakeWorker()
-    worker.state.state, worker.state.message = "error", "The free limit is reached."
-    worker.waits_for_limit = True
+    worker.state.state, worker.waits_for_limit = "waiting", True
     assert (await looked(make(worker=worker)))["sentiment"].state == "waiting"
-    worker.waits_for_limit = False
+    worker.state.state = "error"
     assert (await looked(make(worker=worker)))["sentiment"].state == "error"
 
 

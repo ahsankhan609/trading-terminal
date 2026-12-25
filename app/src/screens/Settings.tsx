@@ -8,12 +8,14 @@ import { api, type Broker, type Health, type Provider, type Settings as Settings
 import { systemTimezone, timezones } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Log } from "@/screens/Log";
+import { Models } from "@/screens/Models";
 import { BackupPlace, StartWithWindows, Versions } from "@/screens/System";
 import { Tasks } from "@/screens/Tasks";
 
 export const TABS = [
   { id: "tasks", name: "Tasks" },
   { id: "connections", name: "Connections and keys" },
+  { id: "models", name: "AI models" },
   { id: "alerts", name: "Alerts" },
   { id: "appearance", name: "Appearance" },
   { id: "system", name: "System and backup" },
@@ -166,6 +168,12 @@ function BrokerRow({ id, name }: Pick<Broker, "id" | "name">) {
   );
 }
 
+const EVENT_ALERTS = [
+  { key: "alert_soon", text: "15 minutes before an important event" },
+  { key: "alert_results", text: "When its result is out, with the forecast and what prices usually did" },
+  { key: "alert_morning", text: "At 8:00: what comes until the next morning. If the laptop is off then, when the app starts, until noon" },
+] as const;
+
 export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
   settings: SettingsData;
   health: Health;
@@ -247,21 +255,44 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
 
         </>}
 
+        {tab === "models" && <Models timezone={settings.timezone ?? systemTimezone} />}
+
         {tab === "alerts" && <>
         <Section title="Urgent news">
           <label className="flex items-center gap-3">
             <input type="checkbox" checked={settings.alerts} onChange={(e) => save({ alerts: e.target.checked })} className="size-4 accent-primary" />
             Let Windows show urgent news, such as a central bank decision
           </label>
-          <label className="mt-2 flex items-center gap-3">
-            <input
-              type="checkbox"
-              checked={settings.alert_sound}
-              disabled={!settings.alerts}
-              onChange={(e) => save({ alert_sound: e.target.checked })}
-              className="size-4 accent-primary"
-            />
-            With sound
+          <p className="mt-3 max-w-[70ch] text-muted-foreground">A click on it opens the news. There is at most one a minute.</p>
+        </Section>
+
+        <Section title="Economic calendar">
+          {EVENT_ALERTS.map(({ key, text }) => (
+            <label key={key} className="mb-2 flex items-center gap-3">
+              <input type="checkbox" checked={settings[key]} onChange={(e) => save({ [key]: e.target.checked })} className="size-4 accent-primary" />
+              {text}
+            </label>
+          ))}
+          <p className="mt-3 max-w-[70ch] text-muted-foreground">
+            Only events of high importance that move something in your watchlist. A click opens the event.
+          </p>
+        </Section>
+
+        <Section title="Economy">
+          <label className="flex items-center gap-3">
+            <input type="checkbox" checked={settings.alert_macro} onChange={(e) => save({ alert_macro: e.target.checked })} className="size-4 accent-primary" />
+            Let Windows say when something unusual happens in the economy
+          </label>
+          <p className="mt-3 max-w-[70ch] text-muted-foreground">
+            The chances of the Fed’s next decision change by 10 points in a day, big traders come to an extreme, or fear, credit or
+            real interest rates move more than on 98 of 100 days. A click opens it in Macro.
+          </p>
+        </Section>
+
+        <Section title="Sound">
+          <label className="flex items-center gap-3">
+            <input type="checkbox" checked={settings.alert_sound} onChange={(e) => save({ alert_sound: e.target.checked })} className="size-4 accent-primary" />
+            All alerts with sound
           </label>
           <Button
             variant="outline"
@@ -271,7 +302,7 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
             Show a test alert
           </Button>
           <p className="mt-3 max-w-[70ch] text-muted-foreground">
-            A click on an alert opens the news. There is at most one a minute. “Do not disturb” in Windows hides them.
+            “Do not disturb” in Windows hides all alerts.
           </p>
         </Section>
 

@@ -155,7 +155,10 @@ class Snapshot(BaseModel):
     quotes: list[Quote]
     history: HistoryStatus
     news: int = 0  # goes up when there is news to show
+    calendar: int = 0  # and this for the calendar
     alerts: int = 0  # urgent news that waits to be shown by Windows
+    macro: int = 0  # and for the Macro screen
+    calendar_alerts: int = 0  # the same about the calendar
     notices: int = 0  # and problems of the background tasks
     work: str = ""  # what goes on in the background, in a few words
     problem: bool = False  # `work` is about something that has stopped

@@ -5,9 +5,15 @@ import { Input } from "@/components/ui/input";
 import type { Indicator } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-type MenuProps = { indicators: Indicator[]; studies: Study[]; onStudies: (studies: Study[]) => void };
+type MenuProps = {
+  indicators: Indicator[];
+  studies: Study[];
+  onStudies: (studies: Study[]) => void;
+  /** Adds the daily volume profile, while it is not there. */
+  onDaily?: () => void;
+};
 
-export function AddIndicator({ indicators, studies, onStudies }: MenuProps) {
+export function AddIndicator({ indicators, studies, onStudies, onDaily }: MenuProps) {
   const [open, setOpen] = useState(false);
   const box = useClosing(open, () => setOpen(false));
   return (
@@ -22,12 +28,15 @@ export function AddIndicator({ indicators, studies, onStudies }: MenuProps) {
       </button>
       {open && (
         <ul className={cn(panel, "right-0 max-h-[70vh] w-96 overflow-y-auto")}>
-          {indicators.map((i) => (
+          {[
+            ...(onDaily ? [{ id: "daily", name: "Daily volume profile", description: "The volume at each price for each of the last days, with POC, value area, VWAP and delta.", add: onDaily }] : []),
+            ...indicators.map((i) => ({ ...i, add: () => onStudies([...studies, newStudy(i, studies)]) })),
+          ].map((i) => (
             <li key={i.id}>
               <button
                 type="button"
                 onClick={() => {
-                  onStudies([...studies, newStudy(i, studies)]);
+                  i.add();
                   setOpen(false);
                 }}
                 className="w-full border-b px-3 py-2 text-left hover:bg-muted"

@@ -6,6 +6,7 @@ import {
   HistogramSeries,
   type IChartApi,
   type IPaneApi,
+  type Logical,
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
@@ -14,13 +15,17 @@ import { Countdown, SourceChange } from "@/chart/drawings";
 import { Feed, type FeedState } from "@/chart/feed";
 import type { Link } from "@/chart/link";
 import { Pen } from "@/chart/pen";
+import { isShown, settingOf } from "@/chart/settings";
 import { Studies, type Study } from "@/chart/studies";
 import type { Cell } from "@/chart/tabs";
-import { type Anchor, type Shape, type Tool, TOOLS, type XY } from "@/chart/tools";
-import { useDrawings } from "@/chart/useDrawings";
+import { type Anchor, DAILY, type Shape, type Tool, TOOLS, type XY } from "@/chart/tools";
+import { lookOf, useDrawings, useTemplates } from "@/chart/useDrawings";
 import { zoomPrices } from "@/chart/wheel";
+import { ChartEvents } from "@/components/ChartEvents";
 import { ChartNews } from "@/components/ChartNews";
-import { IconButton, ShapeBar, ViewButtons } from "@/components/ChartTools";
+import { IconButton, ViewButtons } from "@/components/ChartTools";
+import { DrawingBar } from "@/components/DrawingBar";
+import { DrawingWindow } from "@/components/DrawingWindow";
 import { StudyLegend } from "@/components/StudyList";
 import type { Bar, Indicator, Instrument, Quote, Timeframe } from "@/lib/api";
 import { secondsOf, TIMEFRAMES } from "@/lib/bars";
@@ -62,6 +67,9 @@ type Props = {
   news: boolean;
   /** Goes up when there is news to show. */
   newsVersion?: number;
+  /** The important events of the calendar are shown on the chart. */
+  events: boolean;
+  eventsVersion?: number;
   onTool: (tool: Tool | null) => void;
   onStudies: (cell: string, studies: Study[]) => void;
 };
@@ -69,12 +77,10 @@ type Props = {
 type Parts = { chart: IChartApi; feed: Feed; studies: Studies; countdown: Countdown; pen: Pen; volume: () => IPaneApi<Time> };
 
 /** Text that is being written on the chart. */
-type Writing = { at: Anchor; place: XY; shape?: Shape };
-
-const NEW_COLOUR = "#4da3ff";
+type Writing = { at: Anchor; place: XY };
 
 export const PriceChart = memo(function PriceChart(props: Props) {
-  const { cell, instrument, quote, timezone, indicators, link, active, visible, several, drawing, news, newsVersion, onTool } = props;
+  const { cell, instrument, quote, timezone, indicators, link, active, visible, several, drawing, news, newsVersion, events, eventsVersion, onTool } = props;
   const { key, timeframe, studies } = cell;
   const { tool, magnet, hidden } = drawing;
   const onStudies = (next: Study[]) => props.onStudies(key, next);
@@ -86,6 +92,8 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   const { symbol, price_decimals: decimals } = instrument;
   const drawings = useDrawings(symbol);
   const [selected, setSelected] = useState<string | null>(null);
+  useTemplates(); // new drawings need them
+  const [editing, setEditing] = useState<Shape | null>(null); // with the changes that are not confirmed yet
   const [writing, setWriting] = useState<Writing | null>(null);
   const written = useRef<Writing>(null);
   const [away, setAway] = useState(false); // the newest candle is not on screen
@@ -93,7 +101,14 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   const [low, setLow] = useState(false); // the mouse is near the bottom
   // The chart lives longer than one render, and always needs the newest of these.
   const change = useRef(drawings.change);
-  change.current = drawings.change;
+  change.current = (next: Shape[]) => {
+    const old = drawings.shapes.find((s) => s.key === editing?.key);
+    if (!editing || !old) return drawings.change(next);
+    // The one with open settings is only saved with Ok, also when it was moved.
+    const moved = next.find((s) => s.key === editing.key);
+    if (moved && moved !== editing) setEditing(moved);
+    else drawings.change(next.map((s) => (s.key === editing.key ? old : s)));
+  };
 
   useEffect(() => {
     const theme = getComputedStyle(document.documentElement);
@@ -154,10 +169,11 @@ export const PriceChart = memo(function PriceChart(props: Props) {
       box.current!,
       {
         ...colours,
-        font,
+        fontFamily,
+        fontSize,
         textHeight: height,
         background: colour("--background"),
-        colour: NEW_COLOUR,
+        muted: colour("--muted-foreground"),
         decimals,
         price: (value) => value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
       },
@@ -165,7 +181,9 @@ export const PriceChart = memo(function PriceChart(props: Props) {
         onShapes: (shapes) => change.current(shapes),
         onSelect: setSelected,
         onDone: () => onTool(null),
-        onWrite: (at, place, shape) => setWriting({ at, place, shape }),
+        onWrite: (at, place) => setWriting({ at, place }),
+        onOpen: setEditing,
+        onNew: (tool) => lookOf(tool, timeframe),
       },
     );
     candles.attachPrimitive(pen);
@@ -227,10 +245,15 @@ export const PriceChart = memo(function PriceChart(props: Props) {
 
   useEffect(() => parts.current?.studies.show(studies), [studies, symbol, decimals, timeframe, timezone, indicators]);
 
+  useEffect(() => setEditing(null), [symbol]);
+
   const { shapes, undo } = drawings;
   useEffect(
-    () => parts.current?.pen.set({ shapes, selected, tool, magnet, hidden }),
-    [shapes, selected, tool, magnet, hidden, symbol, decimals, timeframe, timezone, indicators],
+    () => {
+      const shown = editing ? shapes.map((s) => (s.key === editing.key ? editing : s)) : shapes;
+      parts.current?.pen.set({ shapes: shown, selected, tool, magnet, hidden });
+    },
+    [shapes, editing, selected, tool, magnet, hidden, symbol, decimals, timeframe, timezone, indicators],
   );
 
   // The names of the indicators stand in their panes, which can be made higher and lower.
@@ -281,24 +304,55 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   function remove(key: string) {
     drawings.change(shapes.filter((s) => s.key !== key));
     setSelected(null);
+    setEditing(null);
+  }
+
+  const replace = (next: Shape) => drawings.change(shapes.map((s) => (s.key === next.key ? next : s)));
+
+  /** The half of the window without the drawing. */
+  function sideOf({ points }: Shape) {
+    if (!points.length) return "left";
+    const { feed, chart } = parts.current!;
+    const place = feed.indexOf(points[0]!.time) + feed.indexOf(points.at(-1)!.time);
+    const x = chart.timeScale().logicalToCoordinate((place / 2) as Logical) ?? 0;
+    return (box.current?.getBoundingClientRect().left ?? 0) + x > window.innerWidth / 2 ? "left" : "right";
+  }
+
+  /** A little beside the first one, so that both can be seen. */
+  function copy(shape: Shape) {
+    const feed = parts.current?.feed;
+    const [top, bottom] = [0, 40].map((y) => parts.current?.chart.panes()[0]?.getSeries()[0]?.coordinateToPrice(y) ?? 0);
+    const points = shape.points.map(({ time, price }) => ({
+      time: feed ? feed.timeAt(feed.indexOf(time) + 3) : time,
+      price: Number((price - (top! - bottom!) / 2).toFixed(decimals)),
+    }));
+    const made = { ...structuredClone(shape), key: crypto.randomUUID(), points, locked: false };
+    drawings.change([...shapes, made]);
+    setSelected(made.key);
+  }
+
+  function order(shape: Shape, front: boolean) {
+    const others = shapes.filter((s) => s.key !== shape.key);
+    drawings.change(front ? [...others, shape] : [shape, ...others]);
   }
 
   function write(text: string) {
     // Enter closes the field, and a field that closes also loses the focus.
     if (!writing || written.current === writing) return;
     written.current = writing;
-    const { at, shape } = writing;
+    const { at } = writing;
     setWriting(null);
     onTool(null);
-    if (!text.trim()) return shape ? remove(shape.key) : undefined;
-    if (shape) return drawings.change(shapes.map((s) => (s.key === shape.key ? { ...s, text } : s)));
-    drawings.change([...shapes, { key: crypto.randomUUID(), tool: "text", points: [at], colour: NEW_COLOUR, width: 1, text }]);
+    if (!text.trim()) return;
+    const made: Shape = { key: crypto.randomUUID(), tool: "text", points: [at], ...lookOf("text", timeframe), text };
+    drawings.change([...shapes, made]);
+    setSelected(made.key);
   }
 
   useEffect(() => {
-    if (!active || !visible) return;
+    if (!active || !visible || editing) return;
     const press = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement) return;
+      if ((event.target as Element).closest?.("input, select, textarea")) return;
       const letter = event.code.replace("Key", "");
       const chosen = event.altKey && !event.ctrlKey && TOOLS.find((t) => t.key === letter);
       if (event.altKey && !event.ctrlKey && letter === "R") reset();
@@ -325,6 +379,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   }, [price, time, symbol, timeframe, timezone]);
 
   const shown = state && (parts.current?.feed.at(pointed) ?? parts.current?.feed.at());
+  const daily = shapes.find((s) => s.tool === "daily");
   const selectedShape = shapes.find((s) => s.key === selected);
   const topOf = (pane?: IPaneApi<Time>) => {
     const element = pane?.getHTMLElement();
@@ -386,30 +441,77 @@ export const PriceChart = memo(function PriceChart(props: Props) {
         onMouseLeave={() => setLow(false)}
       >
         <div ref={box} className="absolute inset-0" />
-        <div className="pointer-events-none absolute top-1 left-2 z-10">{legends(false)}</div>
+        <div className="pointer-events-none absolute top-1 left-2 z-10">
+          {daily && !hidden && (
+            <div className="flex w-fit items-center gap-x-2 bg-background/70 pr-1">
+              <button
+                type="button"
+                title="Change the settings"
+                onClick={() => {
+                  setSelected(daily.key);
+                  setEditing(daily);
+                }}
+                className="pointer-events-auto underline decoration-dotted underline-offset-4 hover:text-primary"
+              >
+                {DAILY.label} {settingOf(daily, "days").value}
+              </button>
+              {!isShown(daily, timeframe) && <span className="text-muted-foreground">not on this timeframe</span>}
+              <button
+                type="button"
+                aria-label={`Remove ${DAILY.label}`}
+                title="Remove"
+                onClick={() => remove(daily.key)}
+                className="pointer-events-auto px-1 text-muted-foreground hover:text-destructive"
+              >
+                ×
+              </button>
+            </div>
+          )}
+          {legends(false)}
+        </div>
         {state?.hasVolume && parts.current && shown && (
           <div className="pointer-events-none absolute left-2 z-10 bg-background/70" style={{ top: topOf(parts.current.volume()) }}>
             Volume <span className="text-muted-foreground">{shown.bar[5] == null ? "–" : compact.format(shown.bar[5])}</span>
           </div>
         )}
         {legends(true)}
-        {selectedShape && !hidden && (
-          <ShapeBar
+        {selectedShape && !hidden && !editing && isShown(selectedShape, timeframe) && (
+          <DrawingBar
+            box={box}
             shape={selectedShape}
-            onChange={(next) => drawings.change(shapes.map((s) => (s.key === next.key ? next : s)))}
+            onChange={replace}
             onRemove={() => remove(selectedShape.key)}
+            onSettings={() => setEditing(selectedShape)}
+            onCopy={() => copy(selectedShape)}
+            onOrder={(front) => order(selectedShape, front)}
+          />
+        )}
+        {editing && visible && parts.current && (
+          <DrawingWindow
+            key={editing.key}
+            shape={editing}
+            feed={parts.current.feed}
+            decimals={decimals}
+            daily={secondsOf(timeframe) >= 86400}
+            side={sideOf(editing)}
+            onChange={setEditing}
+            onOk={() => {
+              // A text without letters could not be found again.
+              if (editing.tool === "text" && !editing.text?.trim()) return remove(editing.key);
+              replace(editing);
+              setEditing(null);
+            }}
+            onCancel={() => setEditing(null)}
           />
         )}
         {writing && (
           <input
-            key={writing.shape?.key}
             autoFocus
             aria-label="Text on the chart"
             placeholder="Text, then Enter"
-            defaultValue={writing.shape?.text}
             onKeyDown={(e) => {
               if (e.key === "Enter") write(e.currentTarget.value);
-              if (e.key === "Escape") write(writing.shape?.text ?? "");
+              if (e.key === "Escape") write("");
             }}
             onBlur={(e) => write(e.currentTarget.value)}
             className="absolute z-10 h-8 w-64 -translate-y-1/2 border border-primary bg-background px-2 outline-none"
@@ -418,6 +520,10 @@ export const PriceChart = memo(function PriceChart(props: Props) {
         )}
         {news && visible && Boolean(state?.count) && parts.current && (
           <ChartNews chart={parts.current.chart} feed={parts.current.feed} box={box} symbol={symbol} version={newsVersion} timezone={timezone} />
+        )}
+        {/* In a weekly candle there is always something, so there the marks would say nothing. */}
+        {events && visible && Boolean(state?.count) && parts.current && secondsOf(timeframe) <= 86400 && (
+          <ChartEvents chart={parts.current.chart} feed={parts.current.feed} box={box} symbol={symbol} version={eventsVersion} timezone={timezone} />
         )}
         <ViewButtons shown={low} onZoom={zoom} onScroll={scroll} onReset={reset} />
         {fixed && (

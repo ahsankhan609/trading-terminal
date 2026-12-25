@@ -2,6 +2,30 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
+## [Unreleased]
+
+The economic calendar, macro data, reports by AI models, and more tools on the charts. This will be version 0.5.0.
+
+### Added
+
+- Calendar: releases, speeches, auctions and holidays of nine currencies, the newest day on top, with actual, forecast and previous. Each event has an explanation in Urdu (English with a click), its last results as a chart, and how the prices of the watchlist moved after them.
+- The events of the day as lines in the header of Markets, and marks for important events on the charts.
+- Windows notifications 15 minutes before an important event, with its result, and each morning at 8:00 with what the day brings. Others tell of a jump in the chances of the Fed, big traders at an extreme, and stress in the markets.
+- Macro: about 40 key figures with their history, the chances of the next Fed decisions from futures, the positions of big traders (COT report), nine countries side by side, and how markets move together, react to American figures and behaved in each month of the year.
+- Reports by strong AI models: a long one about the economy and the instruments you choose, which is kept, and "Explain this" for the COT report, the Fed, each figure and each result, with a box for your questions. Urdu, or English with a click. Numbers that are not in the data are marked.
+- Anchored VWAP, fixed range volume profile and daily volume profile on the charts, with delta, value area, point of control and many settings.
+- Drawings have a settings bar and a window with colours, lines, coordinates and timeframes. They are saved in the database, and looks can be saved as templates.
+- Settings, AI models: which model does which job (first, second and third), how much of each free limit is used today, and whether the ratings of the news were right against the prices.
+- The name of the model below each comment, explanation, report and answer.
+- Top news gets a second, better comment by a strong model.
+
+### Changed
+
+- All requests to AI models go through one queue that stays below their limits a minute and a day. Clicks go first, then new news, then old news.
+- A report for which no strong model is free waits by itself, also through a restart, and Windows says when it is ready. A small model can write it at once instead.
+- Several websites with the same story get one comment.
+- News older than two days is explained when it is opened, and not by itself any more.
+
 ## [0.4.2] - 2026-12-25
 
 The app starts, repairs and backs up everything by itself.

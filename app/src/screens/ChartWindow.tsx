@@ -1,10 +1,11 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentProps, memo, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@/chart/link";
 import type { Study } from "@/chart/studies";
 import { activeCell, type Cell, gridOf, nameOf, shownCells, type Tab, useTabs } from "@/chart/tabs";
 import type { Tool } from "@/chart/tools";
-import { useDrawings } from "@/chart/useDrawings";
+import { lookOf, useDrawings } from "@/chart/useDrawings";
 import { Toolbar } from "@/components/ChartTools";
+import { CalendarIcon } from "@/components/ChartEvents";
 import { Bolt } from "@/components/NewsFeed";
 import { LayoutMenu } from "@/components/LayoutMenu";
 import { type Drawing, PriceChart } from "@/components/PriceChart";
@@ -18,6 +19,7 @@ import { formatTime, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 const NEWS = "chart-news"; // whether the news is shown on the charts
+const EVENTS = "chart-events";
 const KEPT = 4; // tabs that stay as they were while another one is on screen
 
 /** The same object while nothing in it changes, so that the charts are not made again. */
@@ -37,6 +39,7 @@ export function ChartWindow() {
   const [indicators, setIndicators] = useSame<Indicator[]>();
   const [error, setError] = useState("");
   const [news, setNews] = useState(() => localStorage.getItem(NEWS) !== "false");
+  const [events, setEvents] = useState(() => localStorage.getItem(EVENTS) !== "false");
   const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
   const onTool = useCallback((tool: Tool | null) => {
     setDrawing((d) => ({ ...d, tool, hidden: tool ? false : d.hidden }));
@@ -117,7 +120,7 @@ export function ChartWindow() {
                 </button>
               ))}
             </div>
-            <AddIndicator indicators={indicators} studies={cell.studies} onStudies={(studies) => changeCell(shown.key, cell.key, { studies })} />
+            <Indicators symbol={cell.symbol} indicators={indicators} studies={cell.studies} onStudies={(studies) => changeCell(shown.key, cell.key, { studies })} />
             <button
               type="button"
               aria-pressed={news}
@@ -130,6 +133,19 @@ export function ChartWindow() {
             >
               <Bolt className={cn("h-3.5 w-2.5", news ? "fill-news" : "fill-muted-foreground")} />
               <span className={cn(!news && "text-muted-foreground")}>News</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={events}
+              title={`${events ? "Hide" : "Show"} important events of the calendar, on charts up to 1 day`}
+              onClick={() => {
+                localStorage.setItem(EVENTS, String(!events));
+                setEvents(!events);
+              }}
+              className="flex h-8 items-center gap-2 border-r px-3 hover:bg-muted"
+            >
+              <CalendarIcon className={events ? "text-primary" : "text-muted-foreground"} />
+              <span className={cn(!events && "text-muted-foreground")}>Events</span>
             </button>
             <LayoutMenu
               key={shown.key}
@@ -153,7 +169,8 @@ export function ChartWindow() {
                     visible={t === shown}
                     quotes={t === shown ? live?.quotes : undefined}
                     newsVersion={t === shown ? live?.news : undefined}
-                    {...{ instruments, indicators, timezone, drawing, news, onTool, changeCell, activate }}
+                    eventsVersion={t === shown ? live?.calendar : undefined}
+                    {...{ instruments, indicators, timezone, drawing, news, events, onTool, changeCell, activate }}
                   />
                 ))}
             </main>
@@ -252,6 +269,13 @@ function Header({ symbol, instrument, instruments, quote, timezone, onPick }: He
   );
 }
 
+/** The daily profile has settings like a drawing, so it is kept with them. */
+function Indicators({ symbol, ...menu }: { symbol: string } & ComponentProps<typeof AddIndicator>) {
+  const { shapes, change } = useDrawings(symbol);
+  const add = () => change([...shapes, { key: crypto.randomUUID(), tool: "daily", points: [], ...lookOf("daily") }]);
+  return <AddIndicator {...menu} onDaily={shapes.some((s) => s.tool === "daily") ? undefined : add} />;
+}
+
 type ToolsProps = {
   symbol: string;
   drawing: Drawing;
@@ -286,6 +310,8 @@ type ChartsProps = {
   drawing: Drawing;
   news: boolean;
   newsVersion?: number;
+  events: boolean;
+  eventsVersion?: number;
   onTool: (tool: Tool | null) => void;
   changeCell: (tab: string, cell: string, next: Partial<Omit<Cell, "key">>) => void;
   activate: (tab: string, cell: string) => void;

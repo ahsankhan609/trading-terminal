@@ -1,11 +1,15 @@
-import type { ISeriesPrimitiveAxisView, Logical } from "lightweight-charts";
+import type { IPrimitivePaneView, ISeriesPrimitiveAxisView, Logical } from "lightweight-charts";
 import { type Attached, Drawing, type Target } from "@/chart/drawings";
 import type { Feed } from "@/chart/feed";
-import { type Anchor, distanceToLine, type Figure, figure, type Shape, type Tool, TOOLS, type XY } from "@/chart/tools";
+import { isShown, settingOf } from "@/chart/settings";
+import { type Anchor, type Bar, distanceToLine, type Figure, figure, infoOf, isInside, type Look as Place, type Shape, type Tool, type XY } from "@/chart/tools";
+import { Volumes } from "@/chart/volume";
 
 const NEAR = 6; // pixels
 const HANDLE = 5;
 const MAGNET = 40;
+const HANDLES = "#4da3ff";
+const DASHES = { solid: [], dashed: [6, 5], dotted: [2, 3] };
 
 /** What the user has chosen beside the chart. */
 export type PenState = { shapes: Shape[]; selected: string | null; tool: Tool | null; magnet: boolean; hidden: boolean };
@@ -15,24 +19,28 @@ type Listener = {
   onSelect: (key: string | null) => void;
   /** The tool was used, or put away. */
   onDone: () => void;
-  /** Text must be written there: a new one, or that of a shape. */
-  onWrite: (at: Anchor, place: XY, shape?: Shape) => void;
+  /** A new text must be written there. */
+  onWrite: (at: Anchor, place: XY) => void;
+  /** The settings of a shape are wanted. */
+  onOpen: (shape: Shape) => void;
+  /** What a new one looks like. */
+  onNew: (tool: Tool) => Pick<Shape, "settings" | "frames">;
 };
 
 type Look = {
   up: string;
   down: string;
-  font: string;
+  muted: string;
+  fontFamily: string;
+  fontSize: number;
   textHeight: number;
   background: string;
-  colour: string; // of new drawings
   price: (value: number) => string;
   decimals: number;
 };
 
 /** The user's own lines and texts on the price: drawing them, and the mouse that moves them. */
 export class Pen extends Drawing {
-  protected override readonly layer = "top";
   private state: PenState = { shapes: [], selected: null, tool: null, magnet: false, hidden: false };
   private draft: Shape | null = null; // still missing its last point, which follows the mouse
   private pressed: XY | null = null; // where the mouse went down for the newest point of the draft
@@ -41,14 +49,23 @@ export class Pen extends Drawing {
   private drag: { shape: Shape; handle: number; from: Anchor } | null = null;
   private mouse: XY | null = null;
   private axis: ISeriesPrimitiveAxisView[] = [];
+  /** What is on screen now. The layer behind the candles is drawn first, and then only with changes. */
+  private frame: { shape: Shape; found: Figure }[] = [];
+  private readonly layers: IPrimitivePaneView[] = [
+    { zOrder: () => "bottom", renderer: () => ({ draw: (target) => this.draw(target) }) },
+    { zOrder: () => "top", renderer: () => ({ draw: (target) => this.drawTop(target) }) },
+  ];
+  private readonly volumes: Volumes;
+  private readonly measure = document.createElement("canvas").getContext("2d")!;
 
   constructor(
     private readonly feed: Feed,
     private readonly box: HTMLElement,
-    private readonly look: Look,
+    private readonly style: Look,
     private readonly listener: Listener,
   ) {
     super();
+    this.volumes = new Volumes(feed, () => this.redraw());
   }
 
   override attached(on: Attached) {
@@ -62,6 +79,7 @@ export class Pen extends Drawing {
 
   override detached() {
     super.detached();
+    this.volumes.stop();
     this.box.removeEventListener("mousedown", this.down, true);
     this.box.removeEventListener("dblclick", this.double, true);
     window.removeEventListener("mousemove", this.move);
@@ -105,7 +123,7 @@ export class Pen extends Drawing {
         .sort((a, b) => a.away - b.away)[0];
       if (near && near.away <= MAGNET) price = near.value;
     }
-    return { time: this.feed.timeAt(Math.round(index)), price: Number(price.toFixed(this.look.decimals)) };
+    return { time: this.feed.timeAt(Math.round(index)), price: Number(price.toFixed(this.style.decimals)) };
   }
 
   /** The mouse on the pane with the prices, or null when it is somewhere else. */
@@ -117,52 +135,76 @@ export class Pen extends Drawing {
     return x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null;
   }
 
-  private figure(shape: Shape): { at: XY[]; figure: Figure } | null {
-    const at = shape.points.map((p) => this.place(p));
-    if (!this.on || at.some((p) => !p)) return null;
-    const { width, height } = this.on.chart.paneSize(0);
-    const distance = (from: Anchor, to: Anchor) => {
-      const bars = this.feed.indexOf(to.time) - this.feed.indexOf(from.time);
-      const minutes = Math.round(Math.abs(to.time - from.time) / 60);
-      const [days, hours] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60)];
-      const time = days ? `${days}d${hours ? ` ${hours}h` : ""}` : `${hours ? `${hours}h ` : ""}${minutes % 60}m`;
-      return `${bars} candles, ${time}`;
+  private look(): Place {
+    const { chart, series } = this.on!;
+    const { width, height } = chart.paneSize(0);
+    const scale = chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
+    return {
+      ...this.style,
+      width,
+      height,
+      range: [Math.floor(range?.from ?? 0), Math.ceil(range?.to ?? 0)],
+      x: (index) => scale.logicalToCoordinate(index as Logical),
+      y: (price) => series.priceToCoordinate(price),
+      indexOf: (time) => this.feed.indexOf(time),
+      distance: (from, to) => {
+        const bars = this.feed.indexOf(to.time) - this.feed.indexOf(from.time);
+        const minutes = Math.round(Math.abs(to.time - from.time) / 60);
+        const [days, hours] = [Math.floor(minutes / 1440), Math.floor((minutes % 1440) / 60)];
+        const time = days ? `${days}d${hours ? ` ${hours}h` : ""}` : `${hours ? `${hours}h ` : ""}${minutes % 60}m`;
+        return `${bars} candles, ${time}`;
+      },
+      widthOf: ({ lines, ...font }) => {
+        const context = this.measure;
+        context.font = this.font(font);
+        return Math.max(...lines.map((line) => context.measureText(line).width));
+      },
+      average: (shape) => this.volumes.average(shape),
+      profile: (shape) => this.volumes.profile(shape, this.ticksOf(shape)),
+      days: (shape) => this.volumes.days(shape, this.ticksOf(shape)),
+      tick: 10 ** -this.style.decimals,
     };
-    return { at: at as XY[], figure: figure(shape, at as XY[], { width, height, ...this.look, distance }) };
+  }
+
+  /** How many ticks make a row of the height that is wanted on screen, as a round number. */
+  private ticksOf(shape: Shape) {
+    const { series } = this.on!;
+    const [top, bottom] = [series.coordinateToPrice(0), series.coordinateToPrice(100)];
+    if (top === null || bottom === null) return 1;
+    const wanted = (Math.abs(top - bottom) / 100) * Number(settingOf(shape, "rowHeight").value) * 10 ** this.style.decimals;
+    const size = 10 ** Math.floor(Math.log10(Math.max(1, wanted)));
+    return Math.min(100_000, [1, 2, 5, 10].map((n) => n * size).find((n) => n >= wanted) ?? 1);
+  }
+
+  private font({ size, bold, italic }: { size?: number; bold?: boolean; italic?: boolean }) {
+    return `${italic ? "italic " : ""}${bold ? "bold " : ""}${size ?? this.style.fontSize}px ${this.style.fontFamily}`;
+  }
+
+  private figure(shape: Shape): Figure | null {
+    const at = shape.points.map((p) => this.place(p));
+    return !this.on || at.some((p) => !p) ? null : figure(shape, at as XY[], this.look());
   }
 
   /** The drawing at this place, the newest first, and which of its points. */
   private find(mouse: XY): { shape: Shape; handle: number } | null {
     if (this.state.hidden) return null;
     const { shapes, selected } = this.state;
-    const first = shapes.filter((s) => s.key === selected);
-    for (const shape of [...first, ...shapes.toReversed()]) {
-      const found = this.figure(shape);
-      if (!found) continue;
-      const handle = found.at.findIndex((p) => Math.hypot(p.x - mouse.x, p.y - mouse.y) <= HANDLE + 3);
+    const drawn = this.frame.filter((f) => shapes.includes(f.shape));
+    for (const { shape, found } of [...drawn.filter((f) => f.shape.key === selected), ...drawn.toReversed()]) {
+      const handle = found.handles.findIndex((p) => Math.hypot(p.x - mouse.x, p.y - mouse.y) <= HANDLE + 3);
       if (handle >= 0 && (shape.key === selected || shape.tool !== "text")) return { shape, handle };
-      if (found.figure.lines.some((line) => distanceToLine(mouse, line) <= NEAR)) return { shape, handle: -1 };
-      if (shape.tool === "text") {
-        const { x, y } = found.at[0]!;
-        const width = this.widthOf(shape.text ?? "");
-        const inside = mouse.x >= x - 4 && mouse.x <= x + width + 4 && Math.abs(mouse.y - y) <= this.look.textHeight / 2 + 3;
-        if (inside) return { shape, handle: -1 };
-      }
+      const onLine = found.lines.some(({ points }) => points.some((p, i) => i > 0 && distanceToLine(mouse, points[i - 1]!, p) <= NEAR));
+      if (onLine || found.areas.some((area) => isInside(mouse, area))) return { shape, handle: -1 };
     }
     return null;
-  }
-
-  private widthOf(text: string) {
-    const context = document.createElement("canvas").getContext("2d")!;
-    context.font = this.look.font;
-    return context.measureText(text).width;
   }
 
   hitTest(x: number, y: number) {
     const item = (cursorStyle: string, externalId: string) => ({ cursorStyle, externalId, zOrder: "top" as const });
     if (this.state.tool) return item("crosshair", "tool");
     const found = this.find({ x, y });
-    return found && item(found.handle >= 0 ? "grab" : "pointer", found.shape.key);
+    return found && item(found.handle >= 0 && !found.shape.locked ? "grab" : "pointer", found.shape.key);
   }
 
   // ---------------------------------------------------------------- the mouse
@@ -183,7 +225,7 @@ export class Pen extends Drawing {
     }
     const found = this.find(mouse);
     if ((found?.shape.key ?? null) !== this.state.selected) this.listener.onSelect(found?.shape.key ?? null);
-    if (found) {
+    if (found && !found.shape.locked && found.shape.points.length) {
       event.stopPropagation();
       event.preventDefault();
       this.drag = { ...found, from: at };
@@ -193,8 +235,8 @@ export class Pen extends Drawing {
   private add(tool: Tool, at: Anchor, mouse: XY) {
     // The last point of a draft follows the mouse. A click puts it down.
     const points = [...(this.draft?.points.slice(0, -1) ?? []), at];
-    const shape = this.draft ?? { key: crypto.randomUUID(), tool, points, colour: this.look.colour, width: 2 };
-    if (points.length < TOOLS.find((t) => t.id === tool)!.points) {
+    const shape = this.draft ?? { key: crypto.randomUUID(), tool, points, ...this.listener.onNew(tool) };
+    if (points.length < infoOf(tool).points) {
       this.pressed = mouse;
       this.draft = { ...shape, points: [...points, at] };
       this.redraw();
@@ -222,7 +264,7 @@ export class Pen extends Drawing {
       const steps = this.feed.indexOf(at.time) - this.feed.indexOf(from.time);
       const points = shape.points.map((p, i) => {
         if (handle >= 0) return i === handle ? at : p;
-        const price = Number((p.price + at.price - from.price).toFixed(this.look.decimals));
+        const price = Number((p.price + at.price - from.price).toFixed(this.style.decimals));
         return { time: steps ? this.feed.timeAt(this.feed.indexOf(p.time) + steps) : p.time, price };
       });
       this.moved = { ...shape, points };
@@ -249,73 +291,141 @@ export class Pen extends Drawing {
 
   private double = (event: MouseEvent) => {
     const mouse = this.inside(event);
-    const shape = mouse && this.find(mouse)?.shape;
-    if (shape?.tool === "text") this.listener.onWrite(shape.points[0]!, this.place(shape.points[0]!)!, shape);
+    const shape = mouse && !this.state.tool && this.find(mouse)?.shape;
+    if (!shape) return;
+    event.stopPropagation();
+    this.listener.onOpen(shape);
   };
 
   // ---------------------------------------------------------------- the picture
   private shown() {
-    const shapes = this.state.hidden ? [] : this.state.shapes.map((s) => (s.key === this.moved?.key ? this.moved : s));
+    const shapes = this.state.hidden
+      ? []
+      : this.state.shapes.map((s) => (s.key === this.moved?.key ? this.moved : s)).filter((s) => isShown(s, this.feed.timeframe));
     return [...shapes, ...[this.draft, this.measured].filter((s) => s !== null)];
   }
 
   protected draw(target: Target) {
+    this.frame = this.shown().flatMap((shape) => {
+      const found = this.figure(shape);
+      return found ? [{ shape, found }] : [];
+    });
     target.useMediaCoordinateSpace(({ context }) => {
-      context.font = this.look.font;
+      for (const { found } of this.frame) paint(context, found.under);
+    });
+  }
+
+  private drawTop(target: Target) {
+    target.useMediaCoordinateSpace(({ context }) => {
       context.textBaseline = "middle";
-      for (const shape of this.shown()) {
-        const found = this.figure(shape);
-        if (!found) continue;
-        for (const { points, colour } of found.figure.fills) {
-          context.fillStyle = colour;
-          context.beginPath();
-          points.forEach(({ x, y }) => context.lineTo(x, y));
-          context.fill();
-        }
-        context.strokeStyle = shape.colour;
-        context.lineWidth = shape.width;
-        for (const [a, b] of found.figure.lines) {
-          context.beginPath();
-          context.moveTo(a.x, a.y);
-          context.lineTo(b.x, b.y);
-          context.stroke();
-        }
-        for (const { at, text, align, box } of found.figure.texts) {
+      for (const { shape, found } of this.frame) {
+        paint(context, found);
+        for (const { at, lines, align, box, colour, ...font } of found.texts) {
+          context.font = this.font(font);
           context.textAlign = align;
+          const height = (font.size ?? this.style.fontSize) * 1.3;
           if (box) {
-            const width = context.measureText(text).width + 16;
+            const width = context.measureText(lines[0]!).width + (align === "center" ? 16 : 8);
+            const x = at.x - (align === "center" ? width / 2 : align === "right" ? width - 4 : 4);
             context.fillStyle = box;
-            context.fillRect(at.x - width / 2, at.y - this.look.textHeight / 2 - 2, width, this.look.textHeight + 4);
+            context.fillRect(x, at.y - height / 2 - 1, width, height + 2);
           }
-          context.fillStyle = box ? this.look.background : shape.colour;
-          context.fillText(text, at.x, at.y);
+          context.fillStyle = colour;
+          lines.forEach((line, i) => context.fillText(line, at.x, at.y + (i - (lines.length - 1) / 2) * height));
         }
         if (shape.key !== this.state.selected && shape !== this.draft) continue;
-        for (const { x, y } of found.at) {
+        for (const { x, y } of found.handles) {
           context.beginPath();
           context.arc(x, y, HANDLE, 0, 2 * Math.PI);
-          context.fillStyle = this.look.background;
+          context.fillStyle = this.style.background;
           context.fill();
           context.lineWidth = 2;
+          context.strokeStyle = HANDLES;
           context.stroke();
         }
       }
     });
   }
 
-  /** The price of every horizontal line, on the axis. */
+  /** What the axis says for a shape: a price, which can still change, and its colour. */
+  private pricesOf(shape: Shape): { price: () => number | undefined; colour: string }[] {
+    const colourOf = (id: string) => settingOf(shape, id).colour!.slice(0, 7);
+    if (shape.tool === "horizontal") return [{ price: () => shape.points[0]!.price, colour: colourOf("line") }];
+    if (!settingOf(shape, "label").on) return [];
+    if (shape.tool === "avwap") return [{ price: () => this.volumes.average(shape).values.at(-1)?.average, colour: colourOf("line") }];
+    if (shape.tool !== "profile" && shape.tool !== "daily") return [];
+    return (["poc", "vah", "val", "vwap"] as const)
+      .filter((id) => settingOf(shape, id).on)
+      .map((id) => ({ price: () => this.frameOf(shape)?.[id], colour: colourOf(id) }));
+  }
+
+  /** The profile that is drawn, or that of the newest day. */
+  private frameOf(shape: Shape) {
+    if (!this.on) return null;
+    return shape.tool === "daily" ? this.volumes.days(shape, this.ticksOf(shape)).data.at(-1) : this.volumes.profile(shape, this.ticksOf(shape)).data;
+  }
+
   private labels() {
     this.axis = this.shown()
-      .filter((s) => s.tool === "horizontal")
-      .map(({ points, colour }) => ({
-        coordinate: () => this.on?.series.priceToCoordinate(points[0]!.price) ?? -1000,
-        text: () => points[0]!.price.toFixed(this.look.decimals), // like the other prices there
-        textColor: () => this.look.background,
+      .flatMap((s) => this.pricesOf(s))
+      .map(({ price, colour }) => ({
+        coordinate: () => this.on?.series.priceToCoordinate(price() ?? NaN) ?? -1000,
+        text: () => price()?.toFixed(this.style.decimals) ?? "", // like the other prices there
+        textColor: () => (isLight(colour) ? "#000000" : "#ffffff"),
         backColor: () => colour,
+        visible: () => price() !== undefined,
+        tickVisible: () => price() !== undefined,
       }));
+  }
+
+  override paneViews() {
+    return this.layers;
   }
 
   priceAxisViews() {
     return this.axis;
   }
+}
+
+function isLight(colour: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+  return r! * 0.3 + g! * 0.59 + b! * 0.11 > 140;
+}
+
+function paint(context: CanvasRenderingContext2D, { fills, bars, lines }: Figure["under"]) {
+  context.lineJoin = "round";
+  for (const { points, colour } of fills) {
+    context.fillStyle = colour;
+    context.beginPath();
+    points.forEach(({ x, y }) => context.lineTo(x, y));
+    context.fill();
+  }
+  for (const bar of bars) paintBar(context, bar);
+  for (const { points, stroke } of lines) {
+    context.strokeStyle = stroke.colour;
+    context.lineWidth = stroke.width;
+    context.setLineDash(DASHES[stroke.dash]);
+    context.beginPath();
+    points.forEach(({ x, y }) => context.lineTo(x, y));
+    context.stroke();
+  }
+  context.setLineDash([]);
+}
+
+function paintBar(context: CanvasRenderingContext2D, { x, y, width, height, colour, stroke, fade, toRight }: Bar) {
+  if (stroke) {
+    context.strokeStyle = stroke;
+    context.lineWidth = 1;
+    return context.strokeRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+  }
+  context.fillStyle = colour;
+  if (fade) {
+    const strength = colour.length > 7 ? parseInt(colour.slice(7), 16) : 255;
+    const tip = colour.slice(0, 7) + Math.round(strength * (1 - fade)).toString(16).padStart(2, "0");
+    const shade = toRight ? context.createLinearGradient(x, 0, x + width, 0) : context.createLinearGradient(x + width, 0, x, 0);
+    shade.addColorStop(0, colour);
+    shade.addColorStop(1, tip);
+    context.fillStyle = shade;
+  }
+  context.fillRect(x, y, width, height);
 }

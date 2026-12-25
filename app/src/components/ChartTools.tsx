@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { type Shape, type Tool, TOOLS } from "@/chart/tools";
+import { type Tool, TOOLS } from "@/chart/tools";
 import { cn } from "@/lib/utils";
 
 /** Simple line drawings on a grid of 20 by 20. */
@@ -12,7 +12,14 @@ const ICONS = {
   channel: "M2 12L13 3M7 17L18 8",
   rectangle: "M3 5h14v10H3z",
   fib: "M3 3h14M3 8h14M3 12h14M3 17h14",
+  avwap: "M2 16C6 16 5 6 9 6s4 6 9 3M4 3v14M2.5 3a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0",
+  profile: "M4 2v16M4 4h4M4 7h9M4 10h13M4 13h8M4 16h3",
   text: "M4 4h12M10 4v13",
+  settings: "M10 2l7 4v8l-7 4-7-4V6zM7.5 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0",
+  locked: "M4 9h12v8H4zM6.5 9V6a3.5 3.5 0 0 1 7 0v3",
+  unlocked: "M4 9h12v8H4zM6.5 9V6a3.5 3.5 0 0 1 6.7-1.4",
+  templates: "M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM14.5 12v5M12 14.5h5",
+  more: "M3 10a1 1 0 1 0 2 0 1 1 0 1 0-2 0M9 10a1 1 0 1 0 2 0 1 1 0 1 0-2 0M15 10a1 1 0 1 0 2 0 1 1 0 1 0-2 0",
   measure: "M2 13L13 2l5 5L7 18zM6 9l2 2M9 6l2 2",
   magnet: "M4 3v7a6 6 0 0 0 12 0V3h-4v7a2 2 0 0 1-4 0V3zM4 6h4M12 6h4",
   hide: "M2 10s3-5 8-5 8 5 8 5-3 5-8 5-8-5-8-5zM8 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
@@ -87,40 +94,6 @@ export function Toolbar(p: ToolbarProps) {
   );
 }
 
-type ShapeBarProps = { shape: Shape; onChange: (shape: Shape) => void; onRemove: () => void };
-
-/** The look of the selected drawing. */
-export function ShapeBar({ shape, onChange, onRemove }: ShapeBarProps) {
-  return (
-    <div role="group" aria-label="Selected drawing" className="absolute top-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 border bg-card px-2 shadow-lg shadow-black">
-      <span>{TOOLS.find((t) => t.id === shape.tool)?.label}</span>
-      <input
-        type="color"
-        aria-label="Colour"
-        title="Colour"
-        value={shape.colour}
-        onChange={(e) => onChange({ ...shape, colour: e.target.value })}
-        className="h-6 w-8 cursor-pointer bg-transparent"
-      />
-      {shape.tool !== "text" &&
-        [1, 2, 3, 4].map((width) => (
-          <button
-            key={width}
-            type="button"
-            aria-label={`Line width ${width}`}
-            title={`Line width ${width}`}
-            aria-pressed={shape.width === width}
-            onClick={() => onChange({ ...shape, width })}
-            className={cn("flex h-6 w-6 items-center justify-center hover:bg-muted", shape.width === width && "bg-primary text-primary-foreground")}
-          >
-            <span className="w-4 bg-current" style={{ height: width }} />
-          </button>
-        ))}
-      <IconButton icon="remove" label="Remove" keys="Delete" onClick={onRemove} />
-    </div>
-  );
-}
-
 type ViewProps = { shown: boolean; onZoom: (factor: number) => void; onScroll: (part: number) => void; onReset: () => void };
 
 /** Zoom, scroll and reset, at the bottom of the chart while the mouse is near them. */
@@ -132,7 +105,7 @@ export function ViewButtons({ shown, onZoom, onScroll, onReset }: ViewProps) {
       role="group"
       aria-label="View"
       className={cn(
-        "absolute bottom-10 left-1/2 z-10 flex -translate-x-1/2 gap-4 transition-opacity focus-within:opacity-100",
+        "absolute bottom-20 left-1/2 z-10 flex -translate-x-1/2 gap-4 transition-opacity focus-within:opacity-100",
         shown ? "opacity-100" : "pointer-events-none opacity-0",
       )}
     >

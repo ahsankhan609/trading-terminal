@@ -1,6 +1,7 @@
 import type { IChartApi } from "lightweight-charts";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useMemo, useState } from "react";
 import type { Feed } from "@/chart/feed";
+import { useMarks } from "@/chart/useMarks";
 import { Mood } from "@/components/Mood";
 import { Bolt, Flash } from "@/components/NewsFeed";
 import { type Headline, openNews } from "@/lib/api";
@@ -12,7 +13,6 @@ const COUNT = 200; // the newest items about the instrument
 const LISTED = 4; // in one card
 const NEAR = 14; // pixels: marks that are closer become one
 const CARD = 340;
-const LEAVING_MS = 250; // to move the mouse from a mark to its card
 const JUST_IN_MS = 90_000;
 
 type Mark = { x: number; items: Headline[] };
@@ -32,28 +32,7 @@ export function ChartNews({ chart, feed, box, symbol, version, timezone }: Props
   const filter = useMemo(() => ({ symbol }), [symbol]);
   const { items } = useNews(filter, version, COUNT);
   const now = useNow();
-  const [, setMoved] = useState(0);
-  const [open, setOpen] = useState<number | "newest" | null>(null); // the first item of the mark that is open
-  const leaving = useRef(0);
-
-  useEffect(() => {
-    const moved = () => setMoved((n) => n + 1);
-    const scale = chart.timeScale();
-    scale.subscribeVisibleLogicalRangeChange(moved);
-    scale.subscribeSizeChange(moved);
-    return () => {
-      scale.unsubscribeVisibleLogicalRangeChange(moved);
-      scale.unsubscribeSizeChange(moved);
-      clearTimeout(leaving.current);
-    };
-  }, [chart]);
-
-  useEffect(() => {
-    if (open === null) return;
-    const escape = (event: KeyboardEvent) => event.key === "Escape" && setOpen(null);
-    window.addEventListener("keydown", escape);
-    return () => window.removeEventListener("keydown", escape);
-  }, [open]);
+  const { open, enter, leave } = useMarks<number | "newest">(chart); // the first item of the mark that is open
 
   const newest = items?.[0];
   if (!items || !newest || !feed.bars.length || !box.current) return null;
@@ -75,20 +54,12 @@ export function ChartNews({ chart, feed, box, symbol, version, timezone }: Props
     else if (!seen || Math.abs(lastX - x) >= NEAR + 4) marks.push({ x, items: [item] });
   }
 
-  const enter = (key: number | "newest") => {
-    clearTimeout(leaving.current);
-    setOpen(key);
-  };
-  const leave = () => {
-    clearTimeout(leaving.current);
-    leaving.current = window.setTimeout(() => setOpen(null), LEAVING_MS);
-  };
   const shown = open === "newest" ? (seen ? { x: lastX, items } : undefined) : marks.find((m) => m.items[0]!.id === open);
   const bottom = scale.height() + 3;
   const justIn = now - Date.parse(newest.ingested_at ?? newest.published_at) < JUST_IN_MS;
 
   return (
-    <div role="group" aria-label={`News about ${symbol}`} className="pointer-events-none absolute inset-0 z-10">
+    <div role="group" aria-label={`News about ${symbol}`} className="pointer-events-none absolute inset-0 z-20">
       {marks.map(({ x, items: [first, ...rest] }) => (
         <button
           key={first!.id}

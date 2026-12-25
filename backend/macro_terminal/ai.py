@@ -1,15 +1,19 @@
 """What the free AI models have in common: a key, a limit, and work in the background."""
 
 import asyncio
+import json
 import logging
 import re
-from dataclasses import dataclass
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import asyncpg
 import httpx
 
 from macro_terminal import credentials
+from macro_terminal.ai_models import PLAN, Model
+from macro_terminal.ai_use import USE, Busy, LimitReached, Rank, Refused, State, Unreadable
 from macro_terminal.credentials import PROVIDERS
 from macro_terminal.database import Database, DatabaseUnavailable
 from macro_terminal.news import News, SourceStatus
@@ -18,35 +22,13 @@ from macro_terminal.news_sources import AGENT
 log = logging.getLogger(__name__)
 
 FIRST_WAIT, LONGEST_WAIT = 30.0, 3600.0  # seconds after an error
-LONG_LIMIT = 600.0  # seconds: a limit that lasts longer is not one per minute
+INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions"
+LETTERS = 3.2  # for one token, at least: Urdu needs more tokens than English
+ARTICLE = 6000  # tokens of a link that is opened, more or less
+BREAK = "The free models have a break. It goes on by itself."
 # When Google does not say how long to wait. At busy times several requests in a row can fail.
 MINUTE_LIMIT, DAY_LIMIT, BUSY = 90.0, 3600.0, 45.0
 DATABASE_ERRORS = (DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError)
-
-
-class Refused(Exception):
-    """The message is shown to the user, and never has the key in it."""
-
-    def __init__(self, message: str, wait: float | None = None) -> None:
-        super().__init__(message)
-        self.wait = wait
-
-
-class LimitReached(Refused):
-    pass
-
-
-class Unreadable(Refused):
-    """One of the items in the request is the reason, not the model, the key or the connection."""
-
-
-@dataclass(frozen=True)
-class Model:
-    id: str
-    provider: str  # whose key it needs
-    old_seconds: float = 0  # between two groups of stored items
-    old_at_once: int = 1
-    after_limit: float = 0  # seconds without stored items, so that new ones do not reach it again
 
 
 def _seconds(response: httpx.Response) -> float:
@@ -54,7 +36,104 @@ def _seconds(response: httpx.Response) -> float:
     return float(wait) if wait.isdigit() else 0
 
 
-def check_google(response: httpx.Response) -> None:
+def text_of(answer: dict[str, Any]) -> str:
+    """What a model of Google has written."""
+    return "".join(
+        part.get("text", "")
+        for step in answer.get("steps", [])
+        if step.get("type") == "model_output"
+        for part in step.get("content", [])
+        if part.get("type", "text") == "text"
+    )
+
+
+async def ask_google(
+    client: httpx.AsyncClient,
+    key: str,
+    model: Model,
+    job: str,
+    rank: Rank,
+    body: dict[str, Any],
+    *,
+    url: str = INTERACTIONS,
+    longest: float | None = None,
+) -> dict[str, Any]:
+    """The answer of a model of Google AI Studio, when it is its turn."""
+    headers = {"x-goog-api-key": key}
+    return await _ask(client, model, job, rank, url, headers, body, _check_google, longest)
+
+
+async def ask_zen(
+    client: httpx.AsyncClient,
+    key: str,
+    model: Model,
+    job: str,
+    rank: Rank,
+    body: dict[str, Any],
+    *,
+    url: str,
+) -> dict[str, Any]:
+    """The same for OpenCode Zen."""
+    headers = {"Authorization": f"Bearer {key}"}
+    return await _ask(client, model, job, rank, url, headers, body, _check_zen, None)
+
+
+async def _ask(
+    client: httpx.AsyncClient,
+    model: Model,
+    job: str,
+    rank: Rank,
+    url: str,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    check: Callable[[httpx.Response], None],
+    longest: float | None,
+) -> dict[str, Any]:
+    guess = len(json.dumps(body, ensure_ascii=False)) / LETTERS + ARTICLE * ("tools" in body)
+    place = await USE.turn(model, rank, int(guess))
+    state: State | None = "stopped"
+    a_day = wait = None
+    try:
+        response = await client.post(
+            url,
+            headers=headers,
+            json={"model": model.id, **body},
+            timeout=longest or model.longest,
+        )
+        state = "error"
+        check(response)
+        answer = response.json()
+        state = "ok"
+    except httpx.ConnectError, httpx.ConnectTimeout:
+        state = None
+        raise
+    except httpx.TimeoutException:
+        # With a link it is probably the website that is slow, and not the model.
+        state = "stopped" if "tools" in body else "busy"
+        raise
+    except LimitReached as exc:
+        state = "limit" if exc.day else "busy"
+        named = re.search(r"limit: ?(\d+)", response.text) if exc.day else None
+        a_day = int(named[1]) if named else None
+        wait = None if exc.day else exc.wait
+        raise
+    except Busy:
+        state = "busy"
+        raise
+    except Exception:
+        state = "error"
+        raise
+    finally:
+        if state is None:
+            USE.not_sent(model)
+        else:
+            USE.answer(model, job, state, a_day=a_day, wait=wait)
+    if used := answer.get("usage", {}).get("total_input_tokens"):
+        place[1] = float(used)
+    return answer
+
+
+def _check_google(response: httpx.Response) -> None:
     """Raises for every answer of Google AI Studio that is not a result."""
     text = response.text
     match response.status_code:
@@ -74,17 +153,17 @@ def check_google(response: httpx.Response) -> None:
             raise LimitReached(
                 "Google's free limit is reached. It goes on later by itself.",
                 max(DAY_LIMIT, asked) if day else asked + 2 if asked else MINUTE_LIMIT,
+                day=bool(day),
             )
         case 503:
-            raise Refused(
+            raise Busy(
                 "Google's free model is busy. It goes on by itself.",
                 max(BUSY, _seconds(response)),
             )
     raise Refused(f"Google answered with error {response.status_code}.")
 
 
-def check_zen(response: httpx.Response) -> None:
-    """The same for OpenCode Zen."""
+def _check_zen(response: httpx.Response) -> None:
     match response.status_code:
         case 200:
             return
@@ -118,10 +197,11 @@ class Worker:
     id: str
     name: str
     about: str
-    models: tuple[Model, ...]
+    job: str  # in ai_models.py, which says who does it
     pause: float  # seconds between two groups
     task_name: str
     column: str  # of the news table, with the time when this was done
+    can_hurry = True  # stored items wait for their turn, and the user can end that
 
     def __init__(self, database: Database, collector: News) -> None:
         self._database = database
@@ -149,6 +229,10 @@ class Worker:
         raise NotImplementedError
 
     @property
+    def models(self) -> tuple[Model, ...]:
+        return PLAN.models(self.job)
+
+    @property
     def waits_for_limit(self) -> bool:
         """One of the models goes on by itself, so nothing is wrong."""
         return bool(self._limits)
@@ -173,11 +257,12 @@ class Worker:
     async def step(self, client: httpx.AsyncClient) -> float:
         """Returns the seconds until the next one."""
         clock = asyncio.get_running_loop().time
-        keys = await self._keys()
-        choices = [(m, k) for m, k in zip(self.models, keys, strict=True) if k is not None]
+        models = self.models
+        keys = await self._keys(models)
+        choices = [(m, k) for m, k in zip(models, keys, strict=True) if k is not None]
         if not choices:
             self._status.state = "no_key"
-            name = PROVIDERS[self.models[0].provider].name
+            name = PROVIDERS[models[0].provider].name
             self._status.message = f"Add the {name} API key in Settings."
             return self.pause
         for model, key in choices:
@@ -192,20 +277,21 @@ class Worker:
                 raise
             except Exception as exc:
                 message, wait = self._reason(model, exc)
-                if isinstance(exc, LimitReached) or (isinstance(exc, Refused) and exc.wait == BUSY):
+                if isinstance(exc, LimitReached | Busy):
                     self._limits.add(model.id)
                 else:
                     self._limits.discard(model.id)
                 self._paused[model.id, key] = (clock() + wait, message)
-                if isinstance(exc, LimitReached) and wait > LONG_LIMIT:
-                    self._old_at[model.id] = clock() + model.after_limit
             else:
                 self._failures[model.id] = 0
                 self._limits.discard(model.id)
                 self._status.state, self._status.message = "ok", ""
                 return self.pause
         pauses = [self._paused[m.id, k] for m, k in choices]
-        self._status.state, self._status.message = "error", pauses[0][1]
+        if all(m.id in self._limits for m, _ in choices):  # which is nothing to worry about
+            self._status.state, self._status.message = "waiting", BREAK
+        else:
+            self._status.state, self._status.message = "error", pauses[0][1]
         wait = max(self.pause, min(until for until, _ in pauses) - clock())
         self.goes_on_at = datetime.now(UTC) + timedelta(seconds=wait)
         return wait
@@ -215,7 +301,8 @@ class Worker:
         self._failures[model.id] = self._failures.get(model.id, 0) + 1
         wait = min(LONGEST_WAIT, FIRST_WAIT * 2 ** (self._failures[model.id] - 1))
         if isinstance(exc, Refused):
-            return str(exc), exc.wait or wait
+            # Not until tomorrow at once, because the user can choose another model.
+            return str(exc), min(exc.wait or wait, LONGEST_WAIT)
         if isinstance(exc, httpx.HTTPError):
             return f"{PROVIDERS[model.provider].name} does not answer.", wait
         # Only the kind of error, because its text can have the key in it.
@@ -224,21 +311,24 @@ class Worker:
 
     async def _sleep(self, seconds: float) -> None:
         """A key that is saved again, or switching it off and on, ends a long wait."""
-        before = await self._keys() if seconds > FIRST_WAIT else None
+        models = self.models
+        before = await self._keys(models) if seconds > FIRST_WAIT else None
         end = asyncio.get_running_loop().time() + seconds
         while (left := end - asyncio.get_running_loop().time()) > 0:
             await asyncio.sleep(min(left, 5))
             if seconds > FIRST_WAIT and (
-                self.id in self._collector.off or await self._keys() != before
+                self.id in self._collector.off
+                or self.models != models
+                or await self._keys(models) != before
             ):
                 return
 
-    async def _keys(self) -> list[str | None]:
+    async def _keys(self, models: tuple[Model, ...]) -> list[str | None]:
         """One for each of the models."""
 
         def read() -> list[str | None]:
-            saved = {p: credentials.read(PROVIDERS[p]) for p in {m.provider for m in self.models}}
-            return [(saved[m.provider] or {}).get("api_key") for m in self.models]
+            saved = {p: credentials.read(PROVIDERS[p]) for p in {m.provider for m in models}}
+            return [(saved[m.provider] or {}).get("api_key") for m in models]
 
         return await asyncio.to_thread(read)
 

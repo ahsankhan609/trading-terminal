@@ -6,6 +6,8 @@ from zoneinfo import available_timezones
 import asyncpg
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .ai_models import clean
+
 
 class AppSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -18,10 +20,21 @@ class AppSettings(BaseModel):
     news_off: list[str] = []  # news sources that are switched off
     alerts: bool = True  # Windows shows urgent news
     alert_sound: bool = True
+    alert_soon: bool = True  # 15 minutes before an important event
+    alert_results: bool = True  # and when its result is there
+    alert_morning: bool = True  # and what the day brings, at 8:00
+    alert_macro: bool = True  # chances of the Fed, big traders at an extreme, and stress
     alert_problems: bool = True  # and when a background task has stopped for long
+
+    ai_models: dict[str, list[str]] = {}  # for each job, when the user chose other ones
 
     paused_tasks: list[str] = []  # only those without a setting of their own
     backup_cloud: Literal["google", "onedrive", "dropbox"] | None = None
+
+    @field_validator("ai_models")
+    @classmethod
+    def _models_that_fit(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        return clean(value)
 
     @field_validator("timezone")
     @classmethod

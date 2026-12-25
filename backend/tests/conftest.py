@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import os
 import uuid
 
@@ -8,6 +9,7 @@ import pytest
 from keyring.backend import KeyringBackend
 from keyring.errors import PasswordDeleteError
 
+from macro_terminal import ai_models, ai_use
 from macro_terminal.config import Config
 from macro_terminal.database import Database
 
@@ -42,6 +44,13 @@ def memory_keyring():
     keyring.set_keyring(original)
 
 
+@pytest.fixture(autouse=True)
+def rested_models():
+    """No test finds a model at its limit because of the tests before it."""
+    ai_use.USE.__init__()
+    ai_models.PLAN.chosen = {}
+
+
 @pytest.fixture
 def offline_config():
     """Points at a port where nothing listens."""
@@ -50,21 +59,58 @@ def offline_config():
     )
 
 
-@pytest.fixture
-async def db_config():
-    """A throwaway database, so tests never touch the real one."""
-    base = Config(api_token=TOKEN, prices=False, news=False)
-    password = base.db_password.get_secret_value()
-    name = f"mt_test_{os.getpid()}_{uuid.uuid4().hex[:8]}"
-    admin = await asyncpg.connect(
-        host=base.db_host,
-        port=base.db_port,
-        user=base.db_user,
-        password=password,
+async def _admin(config):
+    return await asyncpg.connect(
+        host=config.db_host,
+        port=config.db_port,
+        user=config.db_user,
+        password=config.db_password.get_secret_value(),
         database="postgres",
     )
+
+
+@pytest.fixture(scope="session")
+def ready_made():
+    """A database with all migrations. A copy of it is there much sooner than a new one."""
+    config = Config(api_token=TOKEN, prices=False, news=False)
+    name = f"mt_test_{os.getpid()}_ready"
+
+    async def make():
+        admin = await _admin(config)
+        try:
+            await admin.execute(f'CREATE DATABASE "{name}"')
+            async with _connected(config.model_copy(update={"db_name": name})):
+                pass
+            # Nothing may be connected while it is copied, not even the jobs of TimescaleDB.
+            await admin.execute(f'ALTER DATABASE "{name}" ALLOW_CONNECTIONS false')
+            await admin.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1", name
+            )
+        finally:
+            await admin.close()
+
+    async def drop():
+        admin = await _admin(config)
+        try:
+            await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        finally:
+            await admin.close()
+
     try:
-        await admin.execute(f'CREATE DATABASE "{name}"')
+        asyncio.run(make())
+        yield name
+    finally:
+        asyncio.run(drop())
+
+
+@pytest.fixture
+async def db_config(ready_made):
+    """A throwaway database, so tests never touch the real one."""
+    base = Config(api_token=TOKEN, prices=False, news=False)
+    name = f"mt_test_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    admin = await _admin(base)
+    try:
+        await admin.execute(f'CREATE DATABASE "{name}" TEMPLATE "{ready_made}"')
         try:
             yield base.model_copy(update={"db_name": name})
         finally:
@@ -73,14 +119,22 @@ async def db_config():
         await admin.close()
 
 
+@contextlib.asynccontextmanager
+async def _connected(config):
+    db = Database(config)
+    task = asyncio.create_task(db.supervise())
+    try:
+        async with asyncio.timeout(60):
+            while db.status.state != "connected":
+                assert db.status.state != "error", db.status.message
+                await asyncio.sleep(0.05)
+        yield db
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 @pytest.fixture
 async def database(db_config):
-    db = Database(db_config)
-    task = asyncio.create_task(db.supervise())
-    async with asyncio.timeout(30):
-        while db.status.state != "connected":
-            assert db.status.state != "error", db.status.message
-            await asyncio.sleep(0.05)
-    yield db
-    task.cancel()
-    await asyncio.gather(task, return_exceptions=True)
+    async with _connected(db_config) as db:
+        yield db

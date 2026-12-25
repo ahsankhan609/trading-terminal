@@ -4,10 +4,23 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from macro_terminal import ai, news
-from macro_terminal.ai import LimitReached, Refused, Unreadable
-from macro_terminal.comments import MODELS, Comment, Commenter, ask, is_urdu
+from macro_terminal import ai, news, stories
+from macro_terminal.ai_models import GEMMA, JOBS, LIGHT, MODELS
+from macro_terminal.ai_use import USE, Busy, LimitReached, Rank, Refused, Unreadable, day_of
+from macro_terminal.comments import (
+    Comment,
+    Commenter,
+    LaterCommenter,
+    TopCommenter,
+    ask,
+    is_urdu,
+)
 from macro_terminal.news_sources import Item
+
+
+def ai_day():
+    return day_of(datetime.now(UTC))
+
 
 WHY = "فیڈ نے شرح سود بڑھا دی ہے۔"
 
@@ -94,27 +107,109 @@ async def test_only_news_with_a_clear_effect_is_explained_and_only_once(database
     assert gold.comment == WHY
     assert gold.comments[gold.symbols.index("GOLD")] == f"GOLD {WHY}"
     assert found["Gold is yellow"].comment is None
-    assert await database.pool.fetchval("SELECT comment_model FROM news WHERE id=$1", gold.id) == (
-        MODELS[0].id
+    assert (
+        await database.pool.fetchval("SELECT comment_model FROM news WHERE id=$1", gold.id)
+        == (LIGHT[0])
     )
 
 
-async def test_new_news_first_and_stored_news_slowly(database, key):
-    old = {f"Gold falls {n}": -0.5 for n in range(7)}
-    await rated(database, old, timedelta(days=2))
-    await rated(database, {"Gold falls long ago": -0.5}, timedelta(days=8))
+async def test_new_news_first_and_older_news_by_another_model(database, key):
+    old = ["rubies", "opals", "pearls", "amber", "ivory", "quartz", "topaz"]
+    await rated(database, {f"Gold beats {n}": -0.5 for n in old}, timedelta(hours=30))
+    await rated(database, {"Gold falls long ago": -0.5}, timedelta(days=3))
     collector = await rated(database, {"Gold jumps": 0.5})
-    commenter, seen = Commenter(database, collector), []
+    seen, commenter, later = [], Commenter(database, collector), LaterCommenter(database, collector)
     async with answering(seen) as client:
         await commenter.step(client)
-        assert seen.pop() == ["Gold jumps"]
         await commenter.step(client)
-        assert len(seen.pop()) == 5
+        assert seen == [["Gold jumps"]]
+        for _ in range(9):
+            await later.step(client)
+    assert [len(s) for s in seen] == [1] * 8  # Gemma takes them one by one, and not the oldest
+    rows = await database.pool.fetch("SELECT comment_model, count(*) FROM news GROUP BY 1")
+    assert dict(map(tuple, rows)) == {GEMMA: 7, LIGHT[0]: 1, None: 1}
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "same"),
+    [
+        ("Gold slides as Fed lifts rates again", "Fed lifts rates again: gold slides - CNBC", True),
+        (
+            "Oil falls 3% after Trump rules out strikes",
+            "Oil falls after Trump rules out strikes",
+            True,
+        ),
+        ("Brent oil closes at $90.80 a barrel", "Brent oil closes at $90.65 a barrel", False),
+        ("Why Shopify stock is falling today", "Why SanDisk stock is falling today", False),
+        ("Gold rises", "Gold rises", False),  # too short to be sure
+    ],
+)
+def test_only_the_same_story_is_alike(a, b, same):
+    assert stories.alike(a, b) == stories.alike(b, a) == same
+
+
+async def test_an_opened_item_is_explained_at_once(database, key):
+    collector = await rated(database, {"Gold falls long ago": -0.5}, timedelta(days=3))
+    commenter, seen = Commenter(database, collector), []
+    news_id = await database.pool.fetchval("SELECT id FROM news")
+    async with answering(seen) as client:
+        await commenter.now(client, news_id)
+        await commenter.now(client, news_id)  # it is there already
+        assert seen == [["Gold falls long ago"]]
+        await database.pool.execute("UPDATE news SET commented_at = NULL")
+        for model in LIGHT:
+            USE._used[ai_day(), model] = 500
+            assert USE.closed(MODELS[model], Rank.CLICK).day
+        await commenter.now(client, news_id)  # by the third model
+    assert await database.pool.fetchval("SELECT comment_model FROM news") == GEMMA
+
+
+async def test_an_opened_item_follows_when_no_model_was_free(database, key):
+    collector = await rated(database, {"Gold falls long ago": -0.5}, timedelta(days=3))
+    commenter = Commenter(database, collector)
+    news_id = await database.pool.fetchval("SELECT id FROM news")
+    busy = httpx.MockTransport(lambda _: httpx.Response(503))
+    async with httpx.AsyncClient(transport=busy) as client:
+        with pytest.raises(Busy):
+            await commenter.now(client, news_id)
+    USE._rests.clear()
+    async with answering(seen := []) as client:
         await commenter.step(client)
-        assert seen == []  # later
-        commenter._old_at.clear()
         await commenter.step(client)
-        assert len(seen.pop()) == 2
+    assert seen == [["Gold falls long ago"]]
+
+
+async def test_a_slow_website_does_not_stop_the_model(database, key):
+    collector = await rated(database, {"Gold falls": -0.5}, url="https://slow.com/a")
+    commenter = Commenter(database, collector)
+
+    def handler(request):
+        if "tools" in json.loads(request.content):
+            raise httpx.ReadTimeout("slow")
+        return reply([])
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await commenter.step(client)
+    assert USE.closed(MODELS[LIGHT[0]], Rank.OLD) is None
+    assert USE.used(MODELS[LIGHT[0]]) == 1
+
+
+async def test_a_story_of_several_websites_is_explained_once(database, key):
+    moods = {
+        "ECB likely to pause rate hikes and gold falls, Stournaras says": -0.5,
+        "ECB likely to pause rate hikes and gold falls, Stournaras says By Reuters": -0.4,
+        "ECB likely to pause rate hikes and gold falls, Stournaras says today": 0.5,
+    }
+    commenter = Commenter(database, await rated(database, moods, url="https://a.com/"))
+    seen = []
+    async with answering(seen) as client:
+        for _ in range(4):
+            await commenter.step(client)
+    assert len(seen) == 2  # the third one means the opposite for gold
+    first, copy, other = await news.headlines(database.pool)
+    assert (copy.comment, copy.comments, copy.comment_from) == (first.comment, first.comments, "A")
+    assert first.comment_from is None
+    assert other.comment_from is None
 
 
 async def test_an_item_that_cannot_be_read_does_not_stop_the_others(database, key):
@@ -230,15 +325,43 @@ async def test_the_second_model_takes_over(database, key):
     def handler(request):
         body = json.loads(request.content)
         asked.append(body["model"])
-        if body["model"] == MODELS[0].id:
+        if body["model"] == LIGHT[0]:
             return httpx.Response(503)
         news_id = json.loads(body["input"])["news"][0]["id"]
         return reply([{"id": news_id, "comment": WHY, "markets": []}])
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         await commenter.step(client)
-    assert asked == [m.id for m in MODELS]
-    assert await database.pool.fetchval("SELECT comment_model FROM news") == MODELS[1].id
+    assert asked == list(LIGHT)
+    assert await database.pool.fetchval("SELECT comment_model FROM news") == LIGHT[1]
+
+
+async def test_top_news_gets_a_better_comment(database, key):
+    collector = await rated(database, {"Fed surprises": -0.9, "Gold moves": 0.3})
+    await database.pool.execute(
+        "UPDATE news SET comment = 'x', comment_model = $1, commented_at = now(),"
+        " urgent = title = 'Fed surprises'",
+        LIGHT[0],
+    )
+    commenter, seen = TopCommenter(database, collector), []
+    async with answering(seen) as client:
+        await commenter.step(client)
+        await commenter.step(client)  # it is done now
+    assert seen == [["Fed surprises"]]
+    rows = await database.pool.fetch("SELECT comment_model FROM news ORDER BY urgent")
+    assert [r[0] for r in rows] == [LIGHT[0], JOBS["top"].models[0]]
+
+
+async def test_half_of_a_strong_model_is_kept_for_the_reports(database, key):
+    first, second = JOBS["top"].models
+    collector = await rated(database, {"Fed surprises": -0.9})
+    await database.pool.execute("UPDATE news SET urgent = true")
+    USE._used[ai_day(), first] = 10  # of 20
+    async with answering([]) as client:
+        await TopCommenter(database, collector).step(client)
+    assert await database.pool.fetchval("SELECT comment_model FROM news") == second
+    assert USE.closed(MODELS[first], Rank.NEW).day
+    assert USE.closed(MODELS[first], Rank.CLICK) is None
 
 
 async def test_without_a_key(database, monkeypatch):
@@ -260,7 +383,7 @@ async def test_without_a_key(database, monkeypatch):
         (429, "rate_limit_exceeded", LimitReached, 90),
         (429, "quota_exceeded", LimitReached, 3600),
         (429, "limit: 500 requests per day on Free Tier", LimitReached, 3600),
-        (503, "service_unavailable", Refused, 45),
+        (503, "service_unavailable", Busy, 45),
         (500, "api_error", Refused, None),
         (200, '{"steps": []}', Unreadable, None),
     ],
@@ -269,7 +392,7 @@ async def test_refusals(code, body, kind, wait):
     transport = httpx.MockTransport(lambda _: httpx.Response(code, text=body + " " * 3))
     async with httpx.AsyncClient(transport=transport) as client:
         with pytest.raises(Refused) as error:
-            await ask(client, MODELS[0], "secret-key", [])
+            await ask(client, MODELS[LIGHT[0]], "secret-key", [])
     assert type(error.value) is kind
     assert error.value.wait == wait
     assert "secret-key" not in str(error.value)
@@ -279,5 +402,5 @@ async def test_a_limit_that_says_how_long():
     answer = httpx.Response(429, headers={"retry-after": "7"}, text="15 requests per minute")
     async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: answer)) as client:
         with pytest.raises(LimitReached) as error:
-            await ask(client, MODELS[0], "secret-key", [])
+            await ask(client, MODELS[LIGHT[0]], "secret-key", [])
     assert error.value.wait == 9

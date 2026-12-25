@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.4.2 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news with sentiment, comments and alerts, and starts and backs up everything by itself. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.4.2 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news with sentiment, comments and alerts, and starts and backs up everything by itself. The economic calendar, the Macro screen and the AI reports are in this code already, and will be released as 0.5.0. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -20,7 +20,8 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - "open chart" next to the instrument opens its price chart with volume in the chart window, in 15 timeframes from 1 minute to 1 month. The newest candle moves with the live price and counts down to its close, and older ones load while scrolling back
 - Tabs in the chart window, each with one to four charts. The charts of a tab can share their instrument, timeframe, crosshair and time range. Tabs are remembered, and a layout can be saved under a name and opened again with one click
 - Indicators on the charts: SMA, EMA, Bollinger Bands, VWAP, Ichimoku Cloud, RSI, MACD and ATR, each with its own inputs and colours
-- Drawing tools: trend line, ray, horizontal and vertical line, parallel channel, rectangle, Fibonacci retracement, text and measure. Drawings are saved in the app for each instrument, and show in all its charts
+- Drawing tools: trend line, ray, horizontal and vertical line, parallel channel, rectangle, Fibonacci retracement, anchored VWAP, text and measure, each with its own settings and templates. Drawings are saved for each instrument, and show in all its charts
+- Volume profiles on the charts, of a range or of each day, with delta, value area and point of control
 - The mouse wheel zooms the prices on the price axis, the time on the time axis, and both on the candles (only the time with Ctrl). "Auto" fits the prices to the candles again
 - News from 32 sources, such as central banks, investingLive, Nasdaq, Reuters headlines, Seeking Alpha, Benzinga and eight sites about crypto. Each item is stored once and tagged with the instruments it is about, and new ones appear by themselves
 - A News screen with filters, the ten newest items below each instrument, and marks with the news on the charts
@@ -28,6 +29,10 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - Sentiment of each item for each instrument: a stronger dollar is good for `USDJPY` and bad for gold
 - Comments in Urdu that explain why news may move a price: hover over a sentiment
 - Windows notifications with sound for urgent news, such as a central bank decision
+- Economic calendar of nine currencies with results, forecasts, explanations and how prices moved after earlier results, also in the header, on the charts and as notifications
+- A Macro screen: key figures of the American economy, the chances of the next Fed decisions, positions of big traders, a comparison of nine countries, and measured relations between markets
+- Reports by AI models about the economy and the instruments you choose, and about a single figure, result or COT report, with your own questions
+- A choice of which free AI model does which job, with the use of its daily limit
 - Translation of news into over 80 languages, in a window with Google Translate
 - One click starts everything: the app checks its own packages, starts Docker, the database and MetaTrader 5, and shows each step until prices are there. It closes again only what it started
 - It goes on beside the clock when its window is closed, and can start with Windows
@@ -51,9 +56,9 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | 1 | Price history and live quotes | 0.2.1 | Done |
 | 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Done |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Done |
-| 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Next |
+| 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | In progress: live speeches in Urdu are left |
 | 5 | A page for each instrument with its figures, news sentiment and related instruments, opened from the news too | 0.6.0 | Planned |
-| 6 | Backtesting, signals with probabilities for the next 1 to 10 days, portfolio risk | 0.7.0 | Planned |
+| 6 | Backtesting, signals with probabilities for the next 1 to 3 days, portfolio risk | 0.7.0 | Planned |
 | 7 | Article capture, semantic search, knowledge graph | 0.8.0 | Planned |
 
 Indicators of your own, written in Python, come later.
@@ -157,9 +162,18 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - Finnhub and Marketaux need their free API key. The others need none. Any source can be switched off in the News screen.
 - Crypto news is stored even while no coin is in the watchlist. The last 30 days are loaded once: from the sites that offer older pages, and from Google News up to 100 headlines a day.
 - Sentiment and "urgent" come from Gemini Decision 2, a free AI model of Google AI Studio that needs your free API key. While it is not available, Jev takes over, a model that OpenCode Zen offers free for a limited time, with a key of its own. The headline, the start of the text and the instruments are sent there. Both can be wrong. New items about the watchlist go first, and then the stored ones. Without a key there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
-- The comments come from two other free Gemini models, with the same key. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 7 days. They read the whole article, from the database or from its link. Google News and paid sites cannot be opened, so those comments are marked "Only the headline was read". Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
+- The comments come from other free models of Google, with the same key, and each one names its model. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 2 days. Older ones are explained when they are opened. Websites with the same story share a comment. They read the whole article, from the database or from its link. Google News and paid sites cannot be opened, so those comments are marked "Only the headline was read". Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
 - "Translate to" sends the headline and text of that item to Google, only when it is clicked.
 - News is collected while the app is running, also when its window is hidden. What was published while it was closed is only found if a source still lists it.
+
+## Calendar, macro data and their limits
+
+- The calendar comes from MetaTrader 5. Python cannot read it there, so a small service in `backend/macro_terminal/mql5` writes it into text files. It has to be compiled and added once in MetaTrader, needs no "Algo Trading", and has no trading function. Forex Factory, FRED and the American Treasury fill what is missing there.
+- Reactions of prices are measured with the app's own candles, for most instruments since March 2023. That is 30 to 45 results of a monthly figure, so some of what they show can be luck. The app says so where it is likely.
+- The key figures come from FRED, which needs its free API key, the Fed futures from Yahoo Finance, and the positions of big traders from the CFTC.
+- A volume profile spreads the volume of short candles evenly over their prices, and its delta is an estimate, because no source here tells at which price or by whom was traded.
+- Reports are written by free models of Google AI Studio from numbers of this app. Strong models allow about 20 requests a day, and can be busy, so a report may wait. Models can be wrong. Numbers that are not in the data are marked, but a wrong meaning is not found.
+- Reports about the economy are kept in the database. Explanations of a single figure or result are gone when the app closes.
 
 ## Where your data is
 

@@ -2,7 +2,8 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { CLEAR, signed } from "@/components/Mood";
-import { api, type Headline, openNews } from "@/lib/api";
+import { api, type Headline, type Live, openNews } from "@/lib/api";
+import type { AskedEvent } from "@/lib/calendar";
 
 /** What the most important item says, and how many more there are. */
 function textOf([first, ...rest]: Headline[]) {
@@ -15,42 +16,54 @@ function textOf([first, ...rest]: Headline[]) {
   return { title: first!.title, lines: [moods.join("   "), [first!.publisher, more].filter(Boolean).join(" · ")].filter(Boolean) };
 }
 
-const show = (title: string, lines: string[], sound: boolean, id: number | null) =>
-  invoke("show_alert", { title, lines, sound, id });
+/** `about` says what a click opens: "news:12", "event:v34", "macro:fed", "calendar" or "tasks". */
+const show = (title: string, lines: string[], sound: boolean, about: string) =>
+  invoke("show_alert", { title, lines, sound, about });
 
 export const testAlert = (sound: boolean) =>
-  show("This is a test alert", ["GOLD ▲ +0.60   DXY ▼ −0.45", "Urgent news looks like this. A click opens the news."], sound, null);
+  show("This is a test alert", ["GOLD ▲ +0.60   DXY ▼ −0.45", "Urgent news looks like this. A click opens the news."], sound, "news");
 
-/** Instead of the number of a news item. */
-const ABOUT_TASKS = -1;
+const failed = (e: unknown) => console.error("The alert could not be shown.", e);
 
-/** Lets Windows show urgent news and problems. Only for the main window, which is always there. */
-export function useAlerts(waiting: number, notices: number, sound: boolean, onTasks: () => void) {
+/** Lets Windows show urgent news, events and problems. Only for the main window, which is always there. */
+export function useAlerts(live: Live | null, sound: boolean, onTasks: () => void, onEvent: (asked: AskedEvent) => void, onMacro: (part: string) => void) {
+  const { alerts = 0, calendar_alerts: events = 0, notices = 0 } = live ?? {};
+  // The sound setting alone must not take the next items.
   useEffect(() => {
-    if (!waiting || !isTauri()) return;
+    if (!alerts || !isTauri()) return;
     api.takeAlerts().then((items) => {
       if (!items.length) return;
       const byImpact = [...items].sort((a, b) => (b.impact ?? 0) - (a.impact ?? 0));
       const { title, lines } = textOf(byImpact);
-      return show(title, lines, sound, byImpact[0]!.id);
-    }).catch((e) => console.error("The alert could not be shown.", e));
-    // The sound setting alone must not take the next items.
-  }, [waiting]);
+      return show(title, lines, sound, `news:${byImpact[0]!.id}`);
+    }).catch(failed);
+  }, [alerts]);
+
+  useEffect(() => {
+    if (!events || !isTauri()) return;
+    api.takeCalendarAlerts()
+      .then((all) => Promise.all(all.map((a) => show(a.title, a.lines, sound, a.event_id ? `event:${a.event_id}` : a.macro ? `macro:${a.macro}` : "calendar"))))
+      .catch(failed);
+  }, [events]);
 
   useEffect(() => {
     if (!notices || !isTauri()) return;
     api.takeNotices()
-      .then((all) => Promise.all(all.map(({ title, message }) => show(title, [message, "A click shows the tasks."], sound, ABOUT_TASKS))))
-      .catch((e) => console.error("The alert could not be shown.", e));
+      .then((all) => Promise.all(all.map(({ title, message }) => show(title, [message, "A click shows the tasks."], sound, "tasks"))))
+      .catch(failed);
   }, [notices]);
 
   useEffect(() => {
     if (!isTauri()) return;
-    const stop = listen<number | null>("alert-clicked", ({ payload }) => {
-      if (payload !== ABOUT_TASKS) return void openNews(payload, "");
-      onTasks();
+    const stop = listen<string>("alert-clicked", ({ payload }) => {
+      const [kind, id] = payload.split(":");
+      if (kind === "news") return void openNews(id ? Number(id) : null, "");
+      if (kind === "tasks") onTasks();
+      else if (kind === "macro") onMacro(id ?? "");
+      else if (!id) onEvent({ event: null });
+      else api.calendarEvent(id).then(({ event }) => onEvent({ event }), () => onEvent({ event: null }));
       void invoke("show_main");
     });
     return () => void stop.then((end) => end());
-  }, [onTasks]);
+  }, [onTasks, onEvent, onMacro]);
 }

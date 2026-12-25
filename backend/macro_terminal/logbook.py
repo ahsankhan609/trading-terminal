@@ -357,6 +357,7 @@ async def entries(
 
 TASKS = (
     "tasks news sentiment comments ai alerts jobs figures backup updates history yahoo github"
+    " calendar"
 ).split()
 
 

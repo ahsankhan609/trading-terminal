@@ -16,16 +16,18 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 import httpx
 
-from macro_terminal.ai import ABOUT, Model, Unreadable, Worker, check_google, check_zen
+from macro_terminal.ai import ABOUT, Unreadable, Worker, ask_google, ask_zen
+from macro_terminal.ai_models import MODELS, Model
+from macro_terminal.ai_use import Rank
 from macro_terminal.news import OLDEST
 
+JOB = "Ratings of news"
 ID = "sentiment"  # among the news sources that can be switched off
 JEV_URL = "https://opencode.ai/inference/systemone/v1/systemone"
 GOOGLE_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
-GOOGLE = Model("gemini-decision-2", "google_ai", old_at_once=3, after_limit=6 * 3600)
-JEV = Model("jev-1.13-free", "opencode_zen", old_seconds=30, after_limit=6 * 3600)
+GOOGLE, JEV = MODELS["gemini-decision-2"], MODELS["jev-1.13-free"]
 AT_ONCE = 3
-PAUSE = 2.5  # seconds between two groups, which keeps far below the tokens per minute
+PAUSE = 2.5  # seconds between two groups
 MOST_INSTRUMENTS = 8  # in one request
 MOST_TEXT = 1500  # characters: the start says what it is about
 NEW = timedelta(hours=6)
@@ -81,21 +83,21 @@ def _mood(answer: dict) -> float:
 
 
 async def ask(
-    client: httpx.AsyncClient, model: Model, key: str, text: str, subjects: dict[int, str]
+    client: httpx.AsyncClient,
+    model: Model,
+    key: str,
+    text: str,
+    subjects: dict[int, str],
+    rank: Rank = Rank.NEW,
 ) -> dict:
     """Returns the answers by question."""
-    about = {"model": model.id, "questions": questions(subjects)}
-    if model is GOOGLE:
-        response = await client.post(
-            GOOGLE_URL, headers={"x-goog-api-key": key}, json=about | {"input": text}
-        )
-        check_google(response)
+    asked = {"questions": questions(subjects)}
+    if model.provider == "google_ai":
+        body = asked | {"input": text}
+        answer = await ask_google(client, key, model, JOB, rank, body, url=GOOGLE_URL)
     else:
-        response = await client.post(
-            JEV_URL, headers={"Authorization": f"Bearer {key}"}, json=about | {"state": text}
-        )
-        check_zen(response)
-    return response.json()["answers"]
+        answer = await ask_zen(client, key, model, JOB, rank, asked | {"state": text}, url=JEV_URL)
+    return answer["answers"]
 
 
 UNRATED = (
@@ -112,7 +114,7 @@ class Rater(Worker):
     id = ID
     name = "Sentiment"
     about = "Rates each item for each instrument. Sends its text to Google, or else to OpenCode Zen"
-    models = (GOOGLE, JEV)
+    job = "sentiment"
     pause = PAUSE
     task_name = "Rating news"
     column = "rated_at"
@@ -130,9 +132,9 @@ class Rater(Worker):
         return done, waiting
 
     async def work(self, client: httpx.AsyncClient, model: Model, key: str) -> None:
-        rows = await self._next(model)
+        rows, rank = await self._next(model)
         results = await asyncio.gather(
-            *(self._rate(client, model, key, row) for row in rows), return_exceptions=True
+            *(self._rate(client, model, key, row, rank) for row in rows), return_exceptions=True
         )
         if None in results:
             self._show()
@@ -149,15 +151,16 @@ class Rater(Worker):
         if errors and len(errors) == len(rows):
             raise errors[0]
 
-    async def _next(self, model: Model) -> list[asyncpg.Record]:
+    async def _next(self, model: Model) -> tuple[list[asyncpg.Record], Rank]:
         """New ones about the watchlist, or else stored ones, the newest first.
 
         Also rated items that got another instrument.
         """
         rows = await self._find(datetime.now(UTC) - NEW, AT_ONCE, important=True)
-        if not rows and self._old_now(model):
-            rows = await self._find(datetime.now(UTC) - OLDEST, model.old_at_once, important=False)
-        return rows
+        if rows or not self._old_now(model):
+            return rows, Rank.NEW
+        rows = await self._find(datetime.now(UTC) - OLDEST, model.old_at_once, important=False)
+        return rows, Rank.OLD
 
     async def _find(self, since: datetime, count: int, *, important: bool) -> list[asyncpg.Record]:
         return await self._database.pool.fetch(
@@ -173,7 +176,12 @@ class Rater(Worker):
         )
 
     async def _rate(
-        self, client: httpx.AsyncClient, model: Model, key: str, row: asyncpg.Record
+        self,
+        client: httpx.AsyncClient,
+        model: Model,
+        key: str,
+        row: asyncpg.Record,
+        rank: Rank,
     ) -> None:
         db = self._database.pool
         instruments = await db.fetch(
@@ -186,7 +194,7 @@ class Rater(Worker):
         )
         text = f"{row['title']}\n\n{(row['body'] or '')[:MOST_TEXT]}".strip()
         subjects = {i["id"]: subject(i["symbol"], i["name"], i["asset_class"]) for i in instruments}
-        answers = await ask(client, model, key, text, subjects)
+        answers = await ask(client, model, key, text, subjects, rank)
         async with db.acquire() as connection, connection.transaction():
             await connection.execute(
                 "UPDATE news SET sentiment = $2, impact = $3::real, rated_at = now(),"
