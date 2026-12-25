@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 import asyncpg
 import httpx
 
-from macro_terminal.ai import Model, Unreadable, Worker, check_google, check_zen
+from macro_terminal.ai import ABOUT, Model, Unreadable, Worker, check_google, check_zen
 from macro_terminal.news import OLDEST
 
 ID = "sentiment"  # among the news sources that can be switched off
@@ -98,12 +98,36 @@ async def ask(
     return response.json()["answers"]
 
 
+UNRATED = (
+    " FROM news n LEFT JOIN LATERAL ("
+    "   SELECT count(*) AS tags, count(*) FILTER (WHERE t.sentiment IS NULL) AS unrated"
+    "   FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
+    "   WHERE t.news_id = n.id AND i.in_watchlist) w ON true"
+    " WHERE n.published_at > $1 AND (n.rated_at IS NULL OR w.unrated > 0)"
+    " AND NOT n.id = ANY($2::bigint[])"
+)
+
+
 class Rater(Worker):
     id = ID
     name = "Sentiment"
     about = "Rates each item for each instrument. Sends its text to Google, or else to OpenCode Zen"
     models = (GOOGLE, JEV)
     pause = PAUSE
+    task_name = "Rating news"
+    column = "rated_at"
+
+    async def progress(self) -> tuple[int, int]:
+        waiting = await self._database.pool.fetchval(
+            "SELECT count(*)" + UNRATED,
+            datetime.now(UTC) - OLDEST,
+            list(self._failed),
+        )
+        done = await self._database.pool.fetchval(
+            "SELECT count(*) FROM news WHERE published_at > $1 AND rated_at IS NOT NULL",
+            datetime.now(UTC) - OLDEST,
+        )
+        return done, waiting
 
     async def work(self, client: httpx.AsyncClient, model: Model, key: str) -> None:
         rows = await self._next(model)
@@ -138,18 +162,14 @@ class Rater(Worker):
     async def _find(self, since: datetime, count: int, *, important: bool) -> list[asyncpg.Record]:
         return await self._database.pool.fetch(
             "SELECT n.id, n.published_at, n.title, n.body, n.rated_at IS NOT NULL AS rated"
-            " FROM news n LEFT JOIN LATERAL ("
-            "   SELECT count(*) AS tags, count(*) FILTER (WHERE t.sentiment IS NULL) AS unrated"
-            "   FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
-            "   WHERE t.news_id = n.id AND i.in_watchlist) w ON true"
-            " WHERE n.published_at > $1 AND (n.rated_at IS NULL OR w.unrated > 0)"
-            " AND NOT n.id = ANY($2::bigint[])"
-            " AND (NOT $4 OR w.tags > 0 OR n.urgent)"
-            " ORDER BY w.tags > 0 DESC, n.published_at DESC LIMIT $3",
+            + UNRATED
+            + " AND (NOT $4 OR w.tags > 0 OR n.urgent)"
+            " ORDER BY" + ABOUT.format(5) + " w.tags > 0 DESC, n.published_at DESC LIMIT $3",
             since,
             list(self._failed),
             count,
             important,
+            self.first,
         )
 
     async def _rate(

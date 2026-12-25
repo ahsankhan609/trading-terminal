@@ -4,7 +4,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import httpx
@@ -102,6 +102,13 @@ def check_zen(response: httpx.Response) -> None:
     raise Refused(f"OpenCode Zen answered with error {response.status_code}.")
 
 
+# Orders news about one instrument first. The number is that of the parameter with its symbol.
+ABOUT = (
+    " EXISTS (SELECT FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
+    " WHERE t.news_id = n.id AND i.symbol = ${}) DESC,"
+)
+
+
 class Worker:
     """Asks free models about the news: the first one, or the next one while that is not there.
 
@@ -113,20 +120,38 @@ class Worker:
     about: str
     models: tuple[Model, ...]
     pause: float  # seconds between two groups
+    task_name: str
+    column: str  # of the news table, with the time when this was done
 
     def __init__(self, database: Database, collector: News) -> None:
         self._database = database
         self._collector = collector
         self._status = SourceStatus(id=self.id, name=self.name, about=self.about)
+        self.first: str | None = None  # the instrument whose stored news goes before the others
         self._failed: set[int] = set()  # items that the models could not read
         self._old_at: dict[str, float] = {}  # by model, when stored items may be asked about
         # By model and key, so that a new key is tried at once.
         self._paused: dict[tuple[str, str], tuple[float, str]] = {}  # until when, and why
         self._failures: dict[str, int] = {}
+        self._limits: set[str] = set()  # models that wait only because of their limit
+        self.goes_on_at: datetime | None = None  # after an error
+
+    async def progress(self) -> tuple[int, int]:
+        """How many items are done, and how many are waiting."""
+        raise NotImplementedError
+
+    def run_now(self) -> None:
+        """Stored items do not wait for their turn. The limits of the models stay as they are."""
+        self._old_at.clear()
 
     async def work(self, client: httpx.AsyncClient, model: Model, key: str) -> None:
         """Ask one model about the next items and store the answers."""
         raise NotImplementedError
+
+    @property
+    def waits_for_limit(self) -> bool:
+        """One of the models goes on by itself, so nothing is wrong."""
+        return bool(self._limits)
 
     def status(self) -> SourceStatus:
         if self.id in self._collector.off:
@@ -167,16 +192,23 @@ class Worker:
                 raise
             except Exception as exc:
                 message, wait = self._reason(model, exc)
+                if isinstance(exc, LimitReached) or (isinstance(exc, Refused) and exc.wait == BUSY):
+                    self._limits.add(model.id)
+                else:
+                    self._limits.discard(model.id)
                 self._paused[model.id, key] = (clock() + wait, message)
                 if isinstance(exc, LimitReached) and wait > LONG_LIMIT:
                     self._old_at[model.id] = clock() + model.after_limit
             else:
                 self._failures[model.id] = 0
+                self._limits.discard(model.id)
                 self._status.state, self._status.message = "ok", ""
                 return self.pause
         pauses = [self._paused[m.id, k] for m, k in choices]
         self._status.state, self._status.message = "error", pauses[0][1]
-        return max(self.pause, min(until for until, _ in pauses) - clock())
+        wait = max(self.pause, min(until for until, _ in pauses) - clock())
+        self.goes_on_at = datetime.now(UTC) + timedelta(seconds=wait)
+        return wait
 
     def _reason(self, model: Model, exc: Exception) -> tuple[str, float]:
         """What to tell the user, and how many seconds to leave the model alone."""

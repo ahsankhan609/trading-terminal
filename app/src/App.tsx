@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CommandBar } from "@/components/CommandBar";
 import { StatusBar } from "@/components/StatusBar";
-import { api, BackendUnreachable, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
+import { api, BackendUnreachable, HIDDEN, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
+import { useShown } from "@/lib/shown";
 import { useAlerts } from "@/lib/alerts";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
@@ -9,7 +10,8 @@ import { cn } from "@/lib/utils";
 import { Markets } from "@/screens/Markets";
 import { NewsFeed } from "@/components/NewsFeed";
 import { Planned } from "@/screens/Planned";
-import { Settings } from "@/screens/Settings";
+import { Settings, type Tab } from "@/screens/Settings";
+import { Startup } from "@/screens/Startup";
 
 const STARTING: Health = {
   state: "connecting",
@@ -18,8 +20,8 @@ const STARTING: Health = {
   timescaledb: null,
   pgvector: null,
 };
-/** Python takes a few seconds to start, or longer on a busy laptop. */
-const STARTUP_GRACE_MS = 45_000;
+/** Python takes a few seconds to start, or longer on a busy laptop or when packages are repaired. */
+const STARTUP_GRACE_MS = 180_000;
 const LAST_INSTRUMENT = "last-instrument";
 
 function useHealth() {
@@ -55,12 +57,22 @@ export default function App() {
   const health = useHealth();
   const [screen, setScreen] = useState<ScreenId>("markets");
   const [selected, setSelected] = useState(() => localStorage.getItem(LAST_INSTRUMENT) ?? "GOLD");
-  const live = useLive(selected);
+  const shown = useShown();
+  const live = useLive(shown ? selected : HIDDEN);
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [loadError, setLoadError] = useState("");
   const connected = health.state === "connected";
-  useAlerts(live?.alerts ?? 0, settings?.alert_sound ?? true);
+  /** The checklist is only for the start. Later problems are shown in the bar at the bottom. */
+  const [started, setStarted] = useState(false);
+  const start = useCallback(() => setStarted(true), []);
+  const backendFailed = health.state === "error" && !health.docker;
+  const [tab, setTab] = useState<Tab>("tasks");
+  const showTasks = useCallback(() => {
+    setTab("tasks");
+    setScreen("settings");
+  }, []);
+  useAlerts(live?.alerts ?? 0, live?.notices ?? 0, settings?.alert_sound ?? true, showTasks);
 
   useEffect(() => {
     if (!connected) return;
@@ -75,11 +87,20 @@ export default function App() {
       setSettings(current);
       setLoadError("");
     }
-    const reload = () => void load().catch((error: Error) => !stale && setLoadError(error.message));
+    let timer: number;
+    const reload = () => {
+      clearTimeout(timer);
+      load().catch((error: Error) => {
+        if (stale) return;
+        setLoadError(error.message);
+        timer = window.setTimeout(reload, 2000);
+      });
+    };
     reload();
     const ignore = onOtherWindow(reload);
     return () => {
       stale = true;
+      clearTimeout(timer);
       ignore();
     };
   }, [connected]);
@@ -128,7 +149,9 @@ export default function App() {
         ))}
       </nav>
       <main className="min-h-0 flex-1">
-        {!settings ? (
+        {!started ? (
+          <Startup failure={backendFailed ? health.message : ""} canOpen={settings !== null} onReady={start} />
+        ) : !settings ? (
           <div className="p-4">
             <p>{loadError || health.message}</p>
             {health.state === "error" && (
@@ -149,6 +172,9 @@ export default function App() {
           <Settings
             settings={settings}
             health={health}
+            tab={tab}
+            onTab={setTab}
+            onSettings={setSettings}
             onSave={async (changes) => setSettings(await api.saveSettings(changes))}
           />
         ) : (
@@ -169,7 +195,7 @@ export default function App() {
           />
         )}
       </main>
-      <StatusBar health={health} live={live} timezone={settings?.timezone ?? systemTimezone} />
+      <StatusBar health={health} live={live} instruments={instruments} timezone={settings?.timezone ?? systemTimezone} onTasks={showTasks} />
     </div>
   );
 }

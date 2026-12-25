@@ -85,3 +85,25 @@ async def test_the_broker_login_is_checked_and_never_sent_back(client):
     assert "investor-secret" not in everything
     r = await client.put(url, headers=AUTH, json={"login": "x1"})
     assert r.status_code == 422
+
+
+async def test_the_checklist_answers_while_the_database_is_down(client):
+    r = await client.get("/startup", headers=AUTH)
+    assert r.status_code == 200
+    steps = {s["id"]: s for s in r.json()}
+    assert steps["database"]["state"] != "ok"
+    assert (await client.post("/startup/retry", headers=AUTH)).status_code == 200
+
+
+async def test_the_task_routes(client):
+    assert (await client.get("/tasks", headers=AUTH)).json() == []  # nothing was looked at yet
+    assert (await client.post("/tasks/notices", headers=AUTH)).json() == []
+    assert (await client.post("/tasks/unknown/run", headers=AUTH)).status_code == 404
+    # Whether a task is paused is kept in the database, which is down here.
+    r = await client.put("/tasks/news/paused", headers=AUTH, json=True)
+    assert r.status_code == 503
+
+
+async def test_the_clouds_are_found_without_signing_in(client):
+    clouds = (await client.get("/clouds", headers=AUTH)).json()
+    assert [c["id"] for c in clouds] == ["google", "onedrive", "dropbox"]

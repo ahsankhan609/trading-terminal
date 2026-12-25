@@ -21,7 +21,7 @@ import asyncpg
 import httpx
 from pydantic import BaseModel, ValidationError
 
-from macro_terminal.ai import Model, Unreadable, Worker, check_google
+from macro_terminal.ai import ABOUT, Model, Unreadable, Worker, check_google
 from macro_terminal.news_sources import SOURCES
 from macro_terminal.sentiment import MOST_TEXT, subject
 
@@ -178,12 +178,37 @@ def _what_was_read(row: asyncpg.Record, *, opened: bool) -> str:
     return "summary" if len(row["body"] or "") >= SUMMARY else "headline"
 
 
+WAITING = (
+    " FROM news n CROSS JOIN LATERAL ("
+    "   SELECT json_agg(json_build_object('symbol', i.symbol, 'name', i.name,"
+    "       'asset_class', i.asset_class, 'rating', round(t.sentiment::numeric, 2))"
+    "     ORDER BY t.relevance DESC, i.sort_order) AS markets,"
+    "     bool_or(abs(t.sentiment) >= $3::real) AS clear"
+    "   FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
+    "   WHERE t.news_id = n.id AND i.in_watchlist AND t.sentiment IS NOT NULL) w"
+    " WHERE n.published_at > $1 AND n.rated_at IS NOT NULL AND n.commented_at IS NULL"
+    " AND (w.clear OR n.urgent) AND NOT n.id = ANY($2::bigint[])"
+)
+
+
 class Commenter(Worker):
     id = "comments"
     name = "Comments"
     about = "Explains news with a clear effect in Urdu. Sends its text and link to Google"
     models = MODELS
     pause = PAUSE
+    task_name = "Explaining news"
+    column = "commented_at"
+
+    async def progress(self) -> tuple[int, int]:
+        since = datetime.now(UTC) - OLDEST
+        waiting = await self._database.pool.fetchval(
+            "SELECT count(*)" + WAITING, since, list(self._failed), CLEAR
+        )
+        done = await self._database.pool.fetchval(
+            "SELECT count(*) FROM news WHERE published_at > $1 AND commented_at IS NOT NULL", since
+        )
+        return done, waiting
 
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
@@ -251,20 +276,15 @@ class Commenter(Worker):
     async def _find(self, since: datetime) -> list[asyncpg.Record]:
         return await self._database.pool.fetch(
             "SELECT n.id, n.title, n.body, n.url, n.source_api, w.markets"
-            " FROM news n CROSS JOIN LATERAL ("
-            "   SELECT json_agg(json_build_object('symbol', i.symbol, 'name', i.name,"
-            "       'asset_class', i.asset_class, 'rating', round(t.sentiment::numeric, 2))"
-            "     ORDER BY t.relevance DESC, i.sort_order) AS markets,"
-            "     bool_or(abs(t.sentiment) >= $4::real) AS clear"
-            "   FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
-            "   WHERE t.news_id = n.id AND i.in_watchlist AND t.sentiment IS NOT NULL) w"
-            " WHERE n.published_at > $1 AND n.rated_at IS NOT NULL AND n.commented_at IS NULL"
-            " AND (w.clear OR n.urgent) AND NOT n.id = ANY($2::bigint[])"
-            " ORDER BY n.published_at DESC, n.id DESC LIMIT $3",
+            + WAITING
+            + " ORDER BY"
+            + ABOUT.format(5)
+            + " n.published_at DESC, n.id DESC LIMIT $4",
             since,
             list(self._failed),
-            AT_ONCE,
             CLEAR,
+            AT_ONCE,
+            self.first,
         )
 
     def _item(self, row: asyncpg.Record) -> dict[str, Any]:

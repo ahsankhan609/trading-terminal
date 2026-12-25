@@ -14,7 +14,10 @@ const toneOf = (mood: number | null) =>
 
 export const signed = (mood: number) => `${mood > 0 ? "+" : mood < 0 ? "−" : ""}${Math.abs(mood).toFixed(2)}`;
 
-function Arrow({ mood }: { mood: number }) {
+/** An arrow for a clear effect, a dash for none, and dots while it is not rated. */
+function Mark({ mood }: { mood: number | null }) {
+  if (mood === null) return <span role="img" aria-label="Not rated yet" className="text-muted-foreground">…</span>;
+  if (!toneOf(mood)) return <span role="img" aria-label="No clear effect" className="text-muted-foreground">–</span>;
   return (
     <span role="img" aria-label={mood > 0 ? "Good for the price" : "Bad for the price"} className={toneOf(mood)}>
       {mood > 0 ? "▲" : "▼"}
@@ -30,24 +33,20 @@ type About = {
 
 const ratingOf = ({ item, symbol }: About) => (symbol ? moodOf(item, symbol) : item.sentiment);
 
-/** An arrow up or down with its explanation, or nothing when the effect is not clear. */
+/** The mark with its explanation. */
 export function Mood(about: About) {
-  const mood = ratingOf(about);
-  if (mood === null || !toneOf(mood)) return null;
-  return <Explained {...about}><Arrow mood={mood} /></Explained>;
+  return <Explained {...about}><Mark mood={ratingOf(about)} /></Explained>;
 }
 
 /** The instrument in the colour of its sentiment, with the number if there is room. */
 export function MoodSymbol({ item, symbol, number }: { item: Headline; symbol: string; number?: boolean }) {
   const mood = moodOf(item, symbol);
-  if (mood === null) return <span className="whitespace-nowrap">{symbol}</span>;
   return (
     <Explained item={item} symbol={symbol}>
       <span className={toneOf(mood)}>
-        {symbol}
-        {toneOf(mood) && <> <Arrow mood={mood} /></>}
+        {symbol} <Mark mood={mood} />
       </span>
-      {number && ` ${signed(mood)}`}
+      {number && mood !== null && ` ${signed(mood)}`}
     </Explained>
   );
 }
@@ -106,16 +105,18 @@ function Tip({ item, symbol, anchor }: About & { anchor: DOMRect }) {
       className="pointer-events-none fixed z-50 border bg-card p-3 text-left font-normal whitespace-normal text-foreground shadow-lg shadow-black"
     >
       <p className="text-muted-foreground">
-        {symbol ?? "Sentiment"} {mood !== null && <>{toneOf(mood) && <Arrow mood={mood} />} {signed(mood)}</>}
+        {symbol ?? "Sentiment"} <Mark mood={mood} /> {mood !== null && signed(mood)}
       </p>
       {own && <p lang="ur" dir="rtl" className="mt-2 font-urdu font-semibold">{own}</p>}
       {item.comment && <p lang="ur" dir="rtl" className={cn("mt-2 font-urdu", own && "border-t pt-2")}>{item.comment}</p>}
       <p className="mt-2 text-sm text-muted-foreground">
         {item.comment
           ? <><Read source={item.comment_source} /> Written by an AI model. It can be wrong.</>
-          : mood === null || !toneOf(mood)
-            ? "No clear effect on the price."
-            : "No comment yet."}
+          : mood === null
+            ? "Not rated yet. This follows by itself."
+            : toneOf(mood)
+              ? "No comment yet."
+              : "Rated: no clear effect on the price."}
       </p>
     </div>
   );

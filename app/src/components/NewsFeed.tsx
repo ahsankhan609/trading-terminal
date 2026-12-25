@@ -1,14 +1,15 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { Mood, MoodSymbol, moodOf, signed } from "@/components/Mood";
+import { Mood, MoodSymbol, signed } from "@/components/Mood";
 import { panel, useClosing } from "@/components/panel";
+import { TickPrice } from "@/components/TickPrice";
 import { Translate } from "@/components/Translate";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api, type Headline, type Instrument, type Live, type NewsFilter, type NewsSource, openChart, type Story } from "@/lib/api";
 import { ago, type Asked, readingTime, useNews, useNow } from "@/lib/news";
-import { changeToday, changeTone, formatPercent } from "@/lib/quotes";
+import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, stateText } from "@/lib/quotes";
 import { formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -270,7 +271,7 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
           </p>
           {story.symbols.length > 0 && (
             <div className="mt-4 flex flex-wrap gap-2">
-              {story.symbols.map((symbol) => <Chip key={symbol} {...{ symbol, instruments, live }} />)}
+              {story.symbols.map((symbol) => <Chip key={symbol} {...{ symbol, instruments, live, timezone }} />)}
             </div>
           )}
           <Sentiment story={story} />
@@ -298,13 +299,12 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
 
 /** What a model thinks it means for each price. */
 function Sentiment({ story }: { story: Story }) {
-  const rated = story.symbols.filter((symbol) => moodOf(story, symbol) !== null);
-  if (!rated.length && story.sentiment === null) return null;
+  if (!story.symbols.length && story.sentiment === null) return null;
   return (
     <p className="mt-3 flex flex-wrap items-baseline gap-x-4 text-muted-foreground">
       <span title="Rated by an AI model, from −1 to +1. It can be wrong.">Sentiment</span>
-      {rated.map((symbol) => <MoodSymbol key={symbol} item={story} symbol={symbol} number />)}
-      {!rated.length && <span><Mood item={story} /> {signed(story.sentiment!)}</span>}
+      {story.symbols.map((symbol) => <MoodSymbol key={symbol} item={story} symbol={symbol} number />)}
+      {!story.symbols.length && <span><Mood item={story} /> {signed(story.sentiment!)}</span>}
     </p>
   );
 }
@@ -314,20 +314,28 @@ async function openLink(url: string) {
   else window.open(url, "_blank", "noreferrer");
 }
 
-/** An instrument with its change today. A click opens its chart. */
-function Chip({ symbol, instruments, live }: { symbol: string } & Pick<Props, "instruments" | "live">) {
+/** An instrument with its live price and its change today. A click opens its chart. */
+function Chip({ symbol, instruments, live, timezone }: { symbol: string } & Pick<Props, "instruments" | "live" | "timezone">) {
   const instrument = instruments.find((i) => i.symbol === symbol);
   const quote = live?.quotes.find((q) => q.symbol === symbol);
   const today = instrument && quote && changeToday(quote, instrument);
   return (
     <button
       type="button"
-      title={`Open the chart of ${instrument?.name ?? symbol}`}
+      title={`${instrument?.name ?? symbol}${quote ? `. ${stateText(quote, timezone)}` : ""}. A click opens the chart`}
       onClick={() => void openChart(symbol)}
       className="rounded-full border border-input px-3 py-0.5 hover:border-primary"
     >
       <span className="font-semibold">{symbol}</span>
-      {today && <span className={cn("ml-2", changeTone(today.points))}>{formatPercent(today.percent)}</span>}
+      {instrument && quote && (
+        <span className="ml-3"><TickPrice value={quote.bid} text={formatPrice(quote.bid, instrument)} active={false} /></span>
+      )}
+      {instrument && today && (
+        <span className={cn("ml-3", changeTone(today.points))}>
+          {formatPoints(today.points, instrument)} ({formatPercent(today.percent)})
+        </span>
+      )}
+      {quote?.closed && <span className="ml-3 text-muted-foreground">closed</span>}
     </button>
   );
 }

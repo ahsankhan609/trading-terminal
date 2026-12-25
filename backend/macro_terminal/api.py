@@ -3,13 +3,17 @@
 import asyncio
 import contextlib
 import hmac
+import os
 import time
+import traceback
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated, Any
+from zoneinfo import available_timezones
 
 import asyncpg
 from fastapi import (
+    BackgroundTasks,
     Body,
     Depends,
     FastAPI,
@@ -22,8 +26,9 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.requests import HTTPConnection
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, StringConstraints, ValidationError
+from starlette.middleware.base import RequestResponseEndpoint
 
 from . import __doc__ as description
 from . import (
@@ -34,18 +39,28 @@ from . import (
     history,
     indicators,
     layouts,
+    logbook,
     mt5,
     news,
+    preparation,
     sentiment,
+    startup,
+    tasks,
 )
+from .backup import Backup, Cloud, clouds, google_program
 from .candles import ICMARKETS_CLOCK
-from .config import Config
+from .config import Config, app_version
 from .connection_tests import TestResult, run_test
 from .credentials import PROVIDERS, Provider
 from .database import Database, DatabaseStatus, DatabaseUnavailable
+from .docker_host import DockerHost
+from .figures import Figures
+from .github import GitHub, UpdateStatus
 from .indicators import INDICATORS, Indicator, Series
-from .prices import Broker, Offered, Prices, Source, UnknownSymbol
+from .logbook import SLOW, Entry, Logbook
+from .prices import HIDDEN, HIDDEN_SECONDS, Broker, Offered, Prices, Source, UnknownSymbol
 from .settings import AppSettings, load_settings, save_settings
+from .updates import Updates
 from .yahoo import Yahoo
 
 ALLOWED_ORIGINS = [
@@ -114,6 +129,20 @@ def _provider_status(provider: Provider) -> ProviderStatus:
     )
 
 
+def _what(request: Request) -> str:
+    """The kind of request, such as "PUT /settings": the address itself could hold typed text."""
+    route = request.scope.get("route")
+    return f"{request.method} {getattr(route, 'path', 'unknown')}"
+
+
+# These come from the windows by themselves.
+UNNOTED = {"POST /tasks/notices", "POST /news/alerts", "POST /log"}
+
+
+def _with(listed: list[str], name: str, wanted: bool) -> list[str]:
+    return sorted({*listed, name} if wanted else set(listed) - {name})
+
+
 def _enabled_provider(provider_id: str) -> Provider:
     provider = PROVIDERS.get(provider_id)
     if provider is None or not provider.enabled:
@@ -134,19 +163,41 @@ def brokers_for(config: Config) -> list[Broker]:
     ]
 
 
-def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
-    database = Database(config)
+def create_app(
+    config: Config,
+    brokers: list[Broker] | None = None,
+    host: DockerHost | None = None,
+    book: Logbook | None = None,
+) -> FastAPI:
+    database = Database(config, host)
     brokers = brokers or brokers_for(config)
+    book = book or Logbook()
     prices = Prices(database, brokers, Yahoo())
     collector = news.News(database)
     rater = sentiment.Rater(database, collector)
     commenter = comments.Commenter(database, collector)
     urgent = alerts.Alerts(database)
+    github = GitHub()
+    backup, updates = Backup(database, config), Updates(database, github)
+    company_figures = Figures(database, collector)
+    if config.docker:
+        database.before_changes = backup.before_update
+    work = tasks.Tasks(
+        database, prices, collector, [rater, commenter], [company_figures, backup, updates]
+    )
+
+    def use(saved: AppSettings) -> None:
+        prices.paused = saved.history_paused
+        collector.off, urgent.on = set(saved.news_off), saved.alerts
+        work.set_paused(set(saved.paused_tasks))
+        work.alerts, backup.cloud = saved.alert_problems, saved.backup_cloud
+
     expected_token = config.api_token.get_secret_value().encode()
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         tasks = [asyncio.create_task(database.supervise())]
+        tasks.append(asyncio.create_task(book.run(database, in_use)))
         if config.prices:
             tasks.append(asyncio.create_task(prices.run()))
         if config.news:
@@ -157,11 +208,20 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
+    def in_use() -> dict[str, Any]:
+        """For the line about each minute in the log."""
+        snapshot = prices.snapshot()
+        return {
+            "live_prices": sum(q.state in ("live", "delayed") for q in snapshot.quotes),
+            "metatrader": snapshot.brokers[0].state,
+            "window": "hidden" if prices.unseen else "shown",
+            "tasks": {t.id: t.state for t in work.list},
+        }
+
     async def collect_news() -> None:
         while True:  # the settings say which sources are off, so they are read first
             try:
-                saved = await load_settings(database.pool)
-                collector.off, urgent.on = set(saved.news_off), saved.alerts
+                use(await load_settings(database.pool))
                 break
             except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
                 await asyncio.sleep(0.5)
@@ -170,6 +230,11 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
             group.create_task(rater.run())
             group.create_task(commenter.run())
             group.create_task(urgent.run())
+            group.create_task(work.run())
+            group.create_task(company_figures.run())
+            if config.docker:  # only one copy of the backend may save the database
+                group.create_task(backup.run())
+                group.create_task(updates.run())
 
     def broker_status(broker_id: str, *, log_in: bool) -> TestResult:
         program = next((b.program for b in brokers if b.id == broker_id), None)
@@ -204,6 +269,30 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         allow_headers=["Content-Type", "X-MT-Token"],
     )
 
+    @app.middleware("http")
+    async def take_notes(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        """What the user does, without what was typed, and requests that are slow or fail."""
+        started = time.monotonic()
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            text = "".join(traceback.format_exception(exc))
+            book.note("error", "app", f"{_what(request)} failed", {"traceback": text})
+            raise
+        took = time.monotonic() - started
+        details = {**request.path_params, "status": response.status_code, "seconds": round(took, 2)}
+        if changed := getattr(request.state, "changed", None):
+            details["changed"] = changed
+        if (
+            request.method != "GET"
+            and request.method != "OPTIONS"
+            and _what(request) not in UNNOTED
+        ):
+            book.note("info", "action", _what(request), details)
+        elif took > SLOW:
+            book.note("info", "app", f"Slow: {_what(request)}", details)
+        return response
+
     @app.exception_handler(DatabaseUnavailable)
     async def database_unavailable(_: Request, exc: DatabaseUnavailable) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=503)
@@ -211,6 +300,16 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     @app.get("/health")
     async def health() -> DatabaseStatus:
         return database.status
+
+    @app.get("/startup")
+    async def startup_steps() -> list[startup.Step]:
+        return startup.steps(database.status, prices.snapshot().brokers, collector.status())
+
+    @app.post("/startup/retry")
+    async def retry_startup() -> None:
+        database.try_again()
+        for broker in brokers:
+            await asyncio.to_thread(broker.program.open)
 
     @app.get("/instruments")
     async def instruments() -> list[Instrument]:
@@ -226,7 +325,24 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
             raise HTTPException(
                 409, "IC Markets is not connected yet, so its instruments cannot be searched."
             )
-        return prices.search(search)
+        shares = await preparation.loaded(database.pool)
+        found = prices.search(search)
+        return [s.model_copy(update={"loaded": shares.get((s.source, s.symbol))}) for s in found]
+
+    def put_first(symbol: str) -> bool:
+        if not prices.load_first(symbol):
+            return False
+        rater.first = commenter.first = symbol
+        return True
+
+    @app.get("/preparation")
+    async def prepared() -> list[preparation.Prepared]:
+        return await preparation.overview(database.pool, prices.first)
+
+    @app.post("/preparation/first")
+    async def prepare_first(symbol: Annotated[str, Body(embed=True)]) -> None:
+        if not put_first(symbol):
+            raise HTTPException(404, "This instrument is not in the watchlist.")
 
     @app.post("/instruments")
     async def add_instrument(
@@ -234,9 +350,12 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
     ) -> dict[str, str]:
         """`symbol` is the source's name. The answer has ours, which can be different."""
         try:
-            return {"symbol": await prices.add(symbol, source)}
+            added = await prices.add(symbol, source)
         except UnknownSymbol:
             raise HTTPException(404, "This instrument was not found.") from None
+        put_first(added)
+        book.note("info", "action", f"Added {added} to the watchlist")
+        return {"symbol": added}
 
     @app.delete("/instruments/{symbol:path}")
     async def remove_instrument(symbol: str) -> None:
@@ -367,6 +486,8 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         """Send quotes and status whenever they change."""
         await socket.accept(subprotocol=socket.headers["sec-websocket-protocol"])
 
+        hidden = False
+
         async def push() -> None:
             sent, version, checked = "", -1, 0.0
             while True:
@@ -375,16 +496,20 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
                     version, checked = prices.version, now
                     snapshot = prices.snapshot()
                     snapshot.news, snapshot.alerts = collector.version, urgent.waiting
+                    snapshot.notices, snapshot.work = work.waiting, work.summary
+                    snapshot.problem = any(t.state == "error" for t in work.list)
                     message = snapshot.model_dump_json()
                     if message != sent:
                         await socket.send_text(message)
                         sent = message
-                await asyncio.sleep(PUSH_SECONDS)
+                await asyncio.sleep(HIDDEN_SECONDS if hidden else PUSH_SECONDS)
 
         sender = asyncio.create_task(push())
         try:
             while True:  # the app sends the instrument on screen, whose history loads first
-                prices.focus(socket, await socket.receive_text())
+                name = await socket.receive_text()
+                hidden = name == HIDDEN
+                prices.focus(socket, name)
         except WebSocketDisconnect:
             pass
         finally:
@@ -397,15 +522,114 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         return await load_settings(database.pool)
 
     @app.put("/settings")
-    async def put_settings(changes: Annotated[dict[str, Any], Body()]) -> AppSettings:
+    async def put_settings(
+        request: Request, changes: Annotated[dict[str, Any], Body()]
+    ) -> AppSettings:
+        request.state.changed = sorted(changes)  # their names are for the log
         try:
             saved = await save_settings(database.pool, changes)
         except ValidationError as exc:
             fields = ", ".join(str(e["loc"][0]) for e in exc.errors())
             raise HTTPException(422, f"Invalid value for: {fields}.") from None
-        prices.paused = saved.history_paused
-        collector.off, urgent.on = set(saved.news_off), saved.alerts
+        use(saved)
         return saved
+
+    @app.get("/log")
+    async def read_log(
+        problems: bool = False,
+        area: str | None = None,
+        search: Annotated[str, Query(max_length=100)] = "",
+        before: int | None = None,
+        after: datetime | None = None,
+    ) -> list[Entry]:
+        return await logbook.entries(
+            database.pool, problems=problems, area=area, search=search, before=before, after=after
+        )
+
+    @app.get("/log/report")
+    async def log_report() -> dict[str, str]:
+        snapshot = prices.snapshot()
+        state = {
+            "version": app_version(),
+            "code": await asyncio.to_thread(logbook.code_version),
+            "database": database.status.model_dump(),
+            "brokers": [b.model_dump() for b in snapshot.brokers],
+            "history": snapshot.history.model_dump(),
+            "tasks": [t.model_dump(include={"id", "state", "message", "last"}) for t in work.list],
+        }
+        text = await logbook.report(database.pool, book.cleaner.value(state))
+        return {"text": text}
+
+    @app.post("/log")
+    async def note_page_error(
+        message: Annotated[str, Body(max_length=2000)],
+        details: Annotated[str, Body(max_length=8000)] = "",
+    ) -> None:
+        """Errors of the windows, which nobody would see otherwise."""
+        book.note("error", "page", message, {"traceback": details} if details else None)
+
+    @app.get("/tasks")
+    async def list_tasks() -> list[tasks.Task]:
+        return work.seen()
+
+    @app.get("/tasks/history")
+    async def task_history(timezone: str = "UTC") -> tasks.TaskHistory:
+        if timezone not in available_timezones():
+            raise HTTPException(422, "Unknown time zone.")
+        return await work.history(timezone)
+
+    @app.post("/tasks/notices")
+    async def take_notices() -> list[tasks.Notice]:
+        """The main window lets Windows show them. Each one is given only once."""
+        return work.take_notices()
+
+    @app.post("/tasks/{task_id}/run")
+    async def run_task(task_id: str) -> None:
+        if not work.run_now(task_id):
+            raise HTTPException(404, "This task cannot be started by hand.")
+
+    @app.put("/tasks/{task_id}/paused")
+    async def pause_task(task_id: str, paused: Annotated[bool, Body()]) -> AppSettings:
+        """Some tasks have a setting of their own, which other screens show too."""
+        saved = await load_settings(database.pool)
+        changes: dict[str, Any]
+        if task_id == "history":
+            changes = {"history_paused": paused}
+        elif task_id in ("sentiment", "comments"):
+            changes = {"news_off": _with(saved.news_off, task_id, paused)}
+        elif task_id in ("news", "older_news", "figures", "backup", "updates"):
+            changes = {"paused_tasks": _with(saved.paused_tasks, task_id, paused)}
+        else:
+            raise HTTPException(404, "This task cannot be paused.")
+        saved = await save_settings(database.pool, changes)
+        use(saved)
+        with contextlib.suppress(DatabaseUnavailable):
+            await work.look()
+        return saved
+
+    @app.get("/updates")
+    async def newer_versions() -> list[dict[str, str]]:
+        return updates.result.get("updates", [])
+
+    @app.get("/updates/program")
+    def update_status() -> UpdateStatus:
+        return github.status
+
+    @app.post("/updates/program", status_code=202)
+    def update_program(background: BackgroundTasks) -> None:
+        """Takes minutes. A second click does nothing."""
+        background.add_task(github.update)
+
+    @app.get("/clouds")
+    def list_clouds() -> list[Cloud]:
+        return clouds()
+
+    @app.post("/clouds/google/open")
+    def open_google_drive() -> None:
+        """Google's own program, where the user signs in. The app never sees that."""
+        if (program := google_program()) is None:
+            raise HTTPException(404, "Google Drive is not installed on this laptop.")
+        os.startfile(program)  # noqa: S606
 
     # Plain `def` endpoints run in a thread, so Credential Manager never blocks the event loop.
     @app.get("/credentials")
@@ -427,6 +651,7 @@ def create_app(config: Config, brokers: list[Broker] | None = None) -> FastAPI:
         if provider.broker and not given.get("login", "0").isdecimal():
             raise HTTPException(422, "The account number has only digits.")
         credentials.write(provider, given)
+        book.cleaner.learn()  # so that the log never shows the new value
         return _provider_status(provider)
 
     @app.delete("/credentials/{provider_id}")

@@ -104,7 +104,12 @@ export function SymbolList({ id, found, active, onActive, onChoose, className }:
                 <span className="font-normal text-muted-foreground"> {f.label}</span>
               )}
             </span>
-            <span className={cn("shrink-0", f.added_as ? "text-positive" : "text-muted-foreground")}>
+            <span className="shrink-0 text-muted-foreground">
+              {f.loaded !== null && (
+                <span className={cn("mr-2", f.loaded === 100 ? "text-positive" : "text-primary")} title="How much of its price history is on this laptop">
+                  {f.loaded === 100 ? "ready" : `${f.loaded}% loaded`}
+                </span>
+              )}
               {f.added_as ? "In the list" : CLASS_NAME[f.asset_class]}
             </span>
           </span>

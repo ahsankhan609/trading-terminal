@@ -22,8 +22,10 @@ async def test_schema_matches_the_plan(database):
         )
     }
     assert tables == {
+        "app_log",
         "instruments",
         "candles",
+        "company_figures",
         "history",
         "gaps",
         "news",
@@ -38,6 +40,9 @@ async def test_schema_matches_the_plan(database):
         "macro_observations",
         "fedwatch_snapshots",
         "settings",
+        "task_counts",
+        "task_problems",
+        "task_runs",
         "chart_layouts",
         "schema_migrations",
     }
@@ -132,6 +137,9 @@ async def test_settings_round_trip(db_config):
             "news_off": [],
             "alerts": True,
             "alert_sound": True,
+            "alert_problems": True,
+            "paused_tasks": [],
+            "backup_cloud": None,
         }
         for bad in ({"timezone": "Mars/Base"}, {"font_size": 99}, {"nope": 1}):
             assert (await client.put("/settings", headers=AUTH, json=bad)).status_code == 422

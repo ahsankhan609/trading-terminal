@@ -3,8 +3,8 @@ export const SCREENS = [
   { id: "news", name: "News", code: "NEWS" },
   { id: "calendar", name: "Calendar", code: "CAL", phase: 4, summary: "The week's economic events, a countdown to the next one, and surprises." },
   { id: "macro", name: "Macro", code: "MACRO", phase: 4, summary: "Indicator charts, FedWatch, the impact matrix and a correlation heatmap." },
-  { id: "knowledge", name: "Knowledge", code: "KNOW", phase: 5, summary: "Your library, semantic search and the knowledge graph." },
-  { id: "capture", name: "Capture", code: "CAP", phase: 5, summary: "Save articles, PDFs, files and X posts." },
+  { id: "knowledge", name: "Knowledge", code: "KNOW", phase: 7, summary: "Your library, semantic search and the knowledge graph." },
+  { id: "capture", name: "Capture", code: "CAP", phase: 7, summary: "Save articles, PDFs, files and X posts." },
   { id: "settings", name: "Settings", code: "SET" },
 ] as const;
 

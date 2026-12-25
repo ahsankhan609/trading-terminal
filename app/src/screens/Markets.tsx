@@ -5,7 +5,7 @@ import { TickPrice } from "@/components/TickPrice";
 import { Button } from "@/components/ui/button";
 import { api, type Bar, openChart, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
 import { join, withPrice } from "@/lib/bars";
-import { changeSince, changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, STATE_TEXT } from "@/lib/quotes";
+import { changeSince, changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, stateText } from "@/lib/quotes";
 import { formatDay, formatTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +22,15 @@ const GROUPS = [
 ];
 
 const STATE_LABEL = { live: "", delayed: "late", idle: "idle", stale: "old" };
-function Row({ instrument: i, quote, active, onSelect }: { instrument: Instrument; quote?: Quote; active: boolean; onSelect: () => void }) {
+
+function Row({ instrument: i, quote, active, timezone, onSelect }: {
+  instrument: Instrument;
+  quote?: Quote;
+  active: boolean;
+  timezone: string;
+  onSelect: () => void;
+}) {
+  const label = quote && (quote.closed ? "closed" : STATE_LABEL[quote.state]);
   const old = quote?.state === "idle" || quote?.state === "stale";
   const today = quote && changeToday(quote, i);
   const tone = cn("text-right", today && !active && changeTone(today.points));
@@ -31,7 +39,7 @@ function Row({ instrument: i, quote, active, onSelect }: { instrument: Instrumen
       type="button"
       aria-pressed={active}
       onClick={onSelect}
-      title={i.name}
+      title={quote?.closed ? `${i.name}\n${stateText(quote, timezone)}` : i.name}
       className={cn(
         "grid w-full grid-cols-[minmax(0,1fr)_5.5rem_5rem_4.25rem] items-baseline gap-2 border-b px-3 py-1 text-left hover:bg-muted",
         active && "bg-primary text-primary-foreground hover:bg-primary",
@@ -39,9 +47,7 @@ function Row({ instrument: i, quote, active, onSelect }: { instrument: Instrumen
     >
       <span className="truncate font-semibold">
         {i.symbol}
-        {quote && STATE_LABEL[quote.state] && (
-          <span className={cn("ml-2 font-normal", !active && "text-muted-foreground")}>{STATE_LABEL[quote.state]}</span>
-        )}
+        {label && <span className={cn("ml-2 text-sm font-normal", !active && "text-muted-foreground")}>{label}</span>}
       </span>
       <span className={cn("text-right", old && !active && "text-muted-foreground")}>
         {quote ? <TickPrice value={quote.bid} text={formatPrice(quote.bid, i)} active={active} /> : "–"}
@@ -334,7 +340,7 @@ function Detail({ instrument: i, quote, timezone }: { instrument: Instrument; qu
             </p>
           )}
           <p className="mt-1 text-muted-foreground">
-            {STATE_TEXT[quote.state]} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
+            {stateText(quote, timezone)} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
           </p>
           <DayPrices instrument={i} quote={quote} />
           <Changes instrument={i} quote={quote} />
@@ -375,7 +381,7 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
   const quotes = new Map(live?.quotes.map((q) => [q.symbol, q]));
   return (
     <div className="flex h-full">
-      <section aria-label="Watchlist" className="w-100 shrink-0 overflow-y-auto border-r">
+      <section aria-label="Watchlist" className="w-112 shrink-0 overflow-y-auto border-r">
         {live?.brokers.filter((b) => b.state === "closed").map((b) => <OpenBroker key={b.id} broker={b} />)}
         {GROUPS.map(({ title, match }) => {
           const members = instruments.filter(match);
@@ -389,6 +395,7 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
                   instrument={i}
                   quote={quotes.get(i.symbol)}
                   active={i.symbol === selected}
+                  timezone={timezone}
                   onSelect={() => onSelect(i.symbol)}
                 />
               ))}

@@ -13,7 +13,7 @@ import { SymbolPicker } from "@/components/SymbolPicker";
 import { TickPrice } from "@/components/TickPrice";
 import { api, type Indicator, type Instrument, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
 import { TIMEFRAMES } from "@/lib/bars";
-import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, STATE_TEXT } from "@/lib/quotes";
+import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, stateText } from "@/lib/quotes";
 import { formatTime, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -244,7 +244,7 @@ function Header({ symbol, instrument, instruments, quote, timezone, onPick }: He
             </span>
           )}
           <span className="text-muted-foreground">
-            {STATE_TEXT[quote.state]} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
+            {stateText(quote, timezone)} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
           </span>
         </>
       )}

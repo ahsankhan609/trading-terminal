@@ -18,6 +18,10 @@ class AppSettings(BaseModel):
     news_off: list[str] = []  # news sources that are switched off
     alerts: bool = True  # Windows shows urgent news
     alert_sound: bool = True
+    alert_problems: bool = True  # and when a background task has stopped for long
+
+    paused_tasks: list[str] = []  # only those without a setting of their own
+    backup_cloud: Literal["google", "onedrive", "dropbox"] | None = None
 
     @field_validator("timezone")
     @classmethod

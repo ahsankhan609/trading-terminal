@@ -1,12 +1,18 @@
 """Startup configuration, read from the environment and the project's .env file."""
 
 import os
+import tomllib
 from pathlib import Path
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def app_version() -> str:
+    project = (PROJECT_ROOT / "backend" / "pyproject.toml").read_text(encoding="utf-8")
+    return tomllib.loads(project)["project"]["version"]
 
 
 class Config(BaseSettings):
@@ -28,6 +34,10 @@ class Config(BaseSettings):
     prices: bool = True  # tests turn this off, so they never open MT5 or call Yahoo
 
     news: bool = True  # and this, so they never call a news source
+
+    docker: bool = False  # the desktop app turns this on: start Docker when it is needed
+
+    log_folder: Path | None = None  # of the desktop app: for log lines without a database
 
     api_port: int = 8765
     # The desktop app creates a new token on every launch. Without it, any web page

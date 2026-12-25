@@ -9,6 +9,16 @@ export type Health = {
   postgres: string | null;
   timescaledb: string | null;
   pgvector: string | null;
+  /** Missing while the backend itself does not answer. */
+  docker?: "unknown" | "starting" | "ok" | "error";
+};
+
+/** Something the app needs before prices can be shown. */
+export type StartupStep = {
+  id: string;
+  name: string;
+  state: "waiting" | "working" | "ok" | "error";
+  message: string;
 };
 
 export type Settings = {
@@ -21,7 +31,65 @@ export type Settings = {
   /** Windows shows urgent news. */
   alerts: boolean;
   alert_sound: boolean;
+  /** Windows says when a background task has stopped for long. */
+  alert_problems: boolean;
+  paused_tasks: string[];
+  /** Where the backups go besides this laptop. */
+  backup_cloud: "google" | "onedrive" | "dropbox" | null;
 };
+
+/** Something the app does in the background. */
+export type Task = {
+  id: string;
+  name: string;
+  about: string;
+  state: "working" | "idle" | "waiting" | "paused" | "off" | "error";
+  message: string;
+  done: number | null;
+  total: number | null;
+  unit: string;
+  per_minute: number | null;
+  seconds_left: number | null;
+  last: string | null;
+  next: string | null;
+  can_pause: boolean;
+  can_run: boolean;
+};
+
+/** How far an instrument of the watchlist is. */
+export type Prepared = {
+  symbol: string;
+  name: string;
+  charts: number;
+  charts_total: number;
+  candles: number;
+  news: number;
+  rated: number;
+  important: number;
+  explained: number;
+  first: boolean;
+};
+
+export type LogEntry = {
+  id: number;
+  at: string;
+  run: string;
+  level: "info" | "warning" | "error";
+  area: string;
+  message: string;
+  details: Record<string, unknown> | null;
+};
+export type LogFilter = { problems?: boolean; area?: string; search?: string; after?: string };
+
+export type TaskHistory = {
+  days: { task: string; day: string; done: number }[];
+  problems: { task: string; message: string; started_at: string; ended_at: string | null }[];
+};
+
+export type Cloud = { id: "google" | "onedrive" | "dropbox"; name: string; installed: boolean; folder: string | null };
+/** Taking a newer version of this program from GitHub. */
+export type ProgramUpdate = { state: "none" | "working" | "done" | "failed"; message: string };
+export type Update = { name: string; installed: string; newest: string };
 
 export type Instrument = {
   symbol: string;
@@ -37,6 +105,8 @@ export type Offered = Pick<Instrument, "symbol" | "name" | "asset_class" | "pric
   label: string;
   source: "icmarkets" | "yahoo";
   added_as: string | null;
+  /** How much of its history is here already, in percent. Null: nothing yet. */
+  loaded: number | null;
 };
 
 export type Quote = {
@@ -52,6 +122,9 @@ export type Quote = {
   time: string;
   /** idle: the market is not trading. stale: the source is not connected. */
   state: "live" | "delayed" | "idle" | "stale";
+  /** Why it is idle, such as "Closed for Christmas", and until when. */
+  closed: string | null;
+  opens_at: string | null;
 };
 
 export type SourceStatus = {
@@ -70,6 +143,12 @@ export type Live = {
   news: number;
   /** Urgent news that waits to be shown by Windows. */
   alerts: number;
+  /** Problems of the background tasks, which wait for the same. */
+  notices: number;
+  /** What goes on in the background, in a few words. */
+  work: string;
+  /** `work` is about something that has stopped. */
+  problem: boolean;
 };
 
 export type Headline = {
@@ -243,6 +322,8 @@ export function onOtherWindow(run: () => void) {
 
 export const api = {
   health: () => request<Health>("GET", "/health"),
+  startup: () => request<StartupStep[]>("GET", "/startup"),
+  retryStartup: () => request<null>("POST", "/startup/retry"),
   instruments: () => request<Instrument[]>("GET", "/instruments"),
   searchSymbols: (search: string) => request<Offered[]>("GET", `/symbols?search=${encodeURIComponent(search)}`),
   addInstrument: ({ symbol, source }: Offered) => 
@@ -250,6 +331,25 @@ export const api = {
   removeInstrument: (symbol: string) => 
     request<null>("DELETE", `/instruments/${encodeURIComponent(symbol)}`).then(announce),
   settings: () => request<Settings>("GET", "/settings"),
+  tasks: () => request<Task[]>("GET", "/tasks"),
+  taskHistory: (timezone: string) => request<TaskHistory>("GET", `/tasks/history?timezone=${encodeURIComponent(timezone)}`),
+  runTask: (id: string) => request<null>("POST", `/tasks/${id}/run`),
+  pauseTask: (id: string, paused: boolean) => request<Settings>("PUT", `/tasks/${id}/paused`, paused).then(announce),
+  preparation: () => request<Prepared[]>("GET", "/preparation"),
+  prepareFirst: (symbol: string) => request<null>("POST", "/preparation/first", { symbol }),
+  log: (filter: LogFilter, before?: number) => {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries({ ...filter, before })) if (value) query.set(key, String(value));
+    return request<LogEntry[]>("GET", `/log?${query}`);
+  },
+  logReport: () => request<{ text: string }>("GET", "/log/report"),
+  noteError: (message: string, details: string) => request<null>("POST", "/log", { message, details }),
+  takeNotices: () => request<{ title: string; message: string }[]>("POST", "/tasks/notices"),
+  clouds: () => request<Cloud[]>("GET", "/clouds"),
+  openGoogleDrive: () => request<null>("POST", "/clouds/google/open"),
+  programUpdate: () => request<ProgramUpdate>("GET", "/updates/program"),
+  updateProgram: () => request<null>("POST", "/updates/program"),
+  updates: () => request<Update[]>("GET", "/updates"),
   history: (symbol: string) => request<SeriesHistory[]>("GET", `/history?symbol=${encodeURIComponent(symbol)}`),
   /** The newest candles that start before `before`, oldest first. */
   candles: (symbol: string, timeframe: Timeframe, limit: number, before?: number) => {
@@ -317,6 +417,9 @@ function unchanged(quote: Quote, live: Live | null) {
  * Quotes and price-source status, pushed by the backend. Null while there is no connection.
  * The backend is told which instrument is on screen, because it loads that one's history first.
  */
+/** Sent instead of an instrument while the window is hidden: prices then come once a second. */
+export const HIDDEN = "(hidden)";
+
 export function useLive(selected: string): Live | null {
   const [live, setLive] = useState<Live | null>(null);
   const latest = useRef(selected);

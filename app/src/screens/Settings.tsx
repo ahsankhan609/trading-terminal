@@ -7,6 +7,19 @@ import { testAlert } from "@/lib/alerts";
 import { api, type Broker, type Health, type Provider, type Settings as SettingsData, type TestResult } from "@/lib/api";
 import { systemTimezone, timezones } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { Log } from "@/screens/Log";
+import { BackupPlace, StartWithWindows, Versions } from "@/screens/System";
+import { Tasks } from "@/screens/Tasks";
+
+export const TABS = [
+  { id: "tasks", name: "Tasks" },
+  { id: "connections", name: "Connections and keys" },
+  { id: "alerts", name: "Alerts" },
+  { id: "appearance", name: "Appearance" },
+  { id: "system", name: "System and backup" },
+  { id: "log", name: "Log" },
+] as const;
+export type Tab = (typeof TABS)[number]["id"];
 
 type Save = (changes: Partial<SettingsData>) => Promise<void>;
 
@@ -153,7 +166,15 @@ function BrokerRow({ id, name }: Pick<Broker, "id" | "name">) {
   );
 }
 
-export function Settings({ settings, health, onSave }: { settings: SettingsData; health: Health; onSave: Save }) {
+export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
+  settings: SettingsData;
+  health: Health;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+  onSave: Save;
+  /** They were saved already. */
+  onSettings: (settings: SettingsData) => void;
+}) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [error, setError] = useState("");
 
@@ -170,10 +191,30 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
 
   return (
     <div className="h-full overflow-y-auto px-4 pb-8">
-      <div className="max-w-4xl">
-        <h1 className="pt-4 text-xl font-semibold text-primary">Settings</h1>
+      <div>
+        <h1 className="sr-only">Settings</h1>
+        <div role="tablist" aria-label="Settings" className="sticky top-0 z-10 mb-4 flex flex-wrap border-b bg-background pt-3">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={t.id === tab}
+              onClick={() => onTab(t.id)}
+              className={cn(
+                "-mb-px h-8 border-b-2 border-transparent px-4 text-muted-foreground hover:text-foreground",
+                t.id === tab && "border-primary font-semibold text-primary hover:text-primary",
+              )}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
         <p role="alert" className="text-destructive">{error}</p>
 
+        {tab === "tasks" && <Tasks timezone={settings.timezone ?? systemTimezone} onSettings={onSettings} />}
+
+        {tab === "connections" && <>
         <Section title="Prices">
           <p className="mb-3 max-w-[70ch] text-muted-foreground">
             Prices come from the MetaTrader 5 of IC Markets. Log in there: no password is needed here. This app only reads
@@ -204,7 +245,10 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
           </div>
         </Section>
 
-        <Section title="Alerts">
+        </>}
+
+        {tab === "alerts" && <>
+        <Section title="Urgent news">
           <label className="flex items-center gap-3">
             <input type="checkbox" checked={settings.alerts} onChange={(e) => save({ alerts: e.target.checked })} className="size-4 accent-primary" />
             Let Windows show urgent news, such as a central bank decision
@@ -231,6 +275,19 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
           </p>
         </Section>
 
+        <Section title="Background tasks">
+          <label className="flex items-center gap-3">
+            <input type="checkbox" checked={settings.alert_problems} onChange={(e) => save({ alert_problems: e.target.checked })} className="size-4 accent-primary" />
+            Let Windows say when a task has stopped for long
+          </label>
+          <p className="mt-3 max-w-[70ch] text-muted-foreground">
+            For live prices that is 10 minutes while the markets are open, and for the others 30 minutes. A free limit that is
+            reached is no problem: the task goes on later by itself.
+          </p>
+        </Section>
+        </>}
+
+        {tab === "appearance" && <>
         <Section title="Time">
           <div className="max-w-sm">
             <Field label="Display timezone">
@@ -265,13 +322,25 @@ export function Settings({ settings, health, onSave }: { settings: SettingsData;
           </div>
         </Section>
 
-        <Section title="Database">
-          <dl className="grid max-w-sm grid-cols-2 gap-y-1">
-            <dt className="text-muted-foreground">PostgreSQL</dt><dd>{health.postgres ?? "–"}</dd>
-            <dt className="text-muted-foreground">TimescaleDB</dt><dd>{health.timescaledb ?? "–"}</dd>
-            <dt className="text-muted-foreground">pgvector</dt><dd>{health.pgvector ?? "–"}</dd>
-          </dl>
+        </>}
+
+        {tab === "system" && <>
+        <Section title="Start">
+          <StartWithWindows onError={setError} />
+          <p className="mt-3 max-w-[70ch] text-muted-foreground">
+            The app starts Docker, the database and MetaTrader 5 by itself. The X hides the window, and the work goes on. Quit,
+            with a right click on the icon beside the clock, also closes what the app has started.
+          </p>
         </Section>
+        <Section title="Backup">
+          <BackupPlace chosen={settings.backup_cloud} onChoose={(backup_cloud) => save({ backup_cloud })} onError={setError} />
+        </Section>
+        <Section title="Versions">
+          <Versions health={health} />
+        </Section>
+        </>}
+
+        {tab === "log" && <Log timezone={settings.timezone ?? systemTimezone} />}
       </div>
     </div>
   );

@@ -14,6 +14,24 @@ export function formatClock(date: Date, timezone: string) {
   }).format(date);
 }
 
+/** "Mon 28 Dec, 03:00" */
+export function formatShort(iso: string, timezone: string) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  }).formatToParts(new Date(iso));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value;
+  return `${get("weekday")} ${get("day")} ${get("month")}, ${get("hour")}:${get("minute")}`;
+}
+
+/** "45 s", "12 min", "3 h 5 min" or "2 d 17 h" */
+export function formatSpan(seconds: number) {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} d ${hours % 24} h`;
+}
+
 export function formatTime(iso: string, timezone: string, seconds = false) {
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: timezone,

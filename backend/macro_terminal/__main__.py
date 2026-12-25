@@ -10,7 +10,9 @@ from concurrent.futures import ThreadPoolExecutor
 import uvicorn
 
 from .api import brokers_for, create_app
-from .config import Config
+from .config import PROJECT_ROOT, Config, app_version
+from .docker_host import DockerHost
+from .logbook import Logbook
 
 
 def _exit_when_parent_closes_stdin(clean_up: Callable[[], None]) -> None:
@@ -37,16 +39,30 @@ def main() -> None:
 
     config = Config()
     brokers = brokers_for(config)
+    host = DockerHost(PROJECT_ROOT) if config.docker else None
+    book = Logbook(config.log_folder)
+    logging.getLogger("macro_terminal").addHandler(book)
+    book.started(app_version())
 
-    def close_mt5() -> None:
-        with ThreadPoolExecutor() as pool:  # together, because each can take 20 seconds
-            list(pool.map(lambda broker: broker.program.close(), brokers))
+    def close_programs() -> None:
+        """MetaTrader 5, the database and Docker, if they were started here."""
+        programs = [broker.program.close for broker in brokers]
+        if host:
+            programs.append(host.stop)
+        try:
+            with ThreadPoolExecutor() as pool:  # together, because each can take 20 seconds
+                list(pool.map(lambda close: close(), programs))
+        finally:
+            book.ended()
 
     if os.environ.get("MT_PARENT_WATCH") == "1":
-        _exit_when_parent_closes_stdin(close_mt5)
+        _exit_when_parent_closes_stdin(close_programs)
 
     uvicorn.run(
-        create_app(config, brokers), host="127.0.0.1", port=config.api_port, access_log=False
+        create_app(config, brokers, host, book),
+        host="127.0.0.1",
+        port=config.api_port,
+        access_log=False,
     )
 
 

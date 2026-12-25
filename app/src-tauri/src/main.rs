@@ -1,9 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod alert;
+mod autostart;
 mod backend;
+mod tray;
 
 use tauri::{AppHandle, Emitter, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+/// Ends the app that is running, as Quit does: macro-terminal.exe --quit
+const QUIT: &str = "--quit";
 
 /// Shows a window of its own, and makes it if it is not there yet. Its page is index.html?name.
 fn open_window(app: &AppHandle, name: &str, title: &str) -> Result<(), String> {
@@ -69,6 +74,21 @@ async fn show_alert(app: AppHandle, title: String, lines: Vec<String>, sound: bo
     alert::show(&title, &lines, sound, clicked).map_err(|e| e.message())
 }
 
+#[tauri::command]
+fn show_main(app: AppHandle) {
+    tray::show_main(&app);
+}
+
+#[tauri::command]
+fn starts_with_windows() -> bool {
+    autostart::is_on()
+}
+
+#[tauri::command]
+fn set_starts_with_windows(on: bool) -> Result<(), String> {
+    autostart::set(on).map_err(|e| e.message())
+}
+
 /// Windows needs the icon of the alerts as a file.
 fn register_alerts(folder: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let icon = folder.join("alert.png");
@@ -78,20 +98,42 @@ fn register_alerts(folder: &std::path::Path) -> Result<(), Box<dyn std::error::E
 
 fn main() {
     tauri::Builder::default()
+        // Must be the first plugin. A second start shows the window of the one that runs.
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
+            if arguments.iter().any(|a| a == QUIT) {
+                tray::quit(app);
+            } else if !arguments.iter().any(|a| a == autostart::HIDDEN) {
+                tray::show_main(app);
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_translation, show_alert])
+        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_translation, show_alert, show_main, starts_with_windows, set_starts_with_windows])
         .setup(|app| {
             let log_dir = app.path().app_log_dir()?;
-            app.manage(backend::start(&log_dir));
+            if std::env::args().any(|a| a == QUIT) {
+                std::process::exit(0); // there was nothing to end
+            }
+            app.manage(backend::start(&log_dir)?);
+            autostart::set_once(&log_dir);
+            tray::add(app)?;
+            if !std::env::args().any(|a| a == autostart::HIDDEN) {
+                tray::show_main(app.handle());
+            } else {
+                tray::hide_main(app.handle());
+            }
             if let Err(error) = register_alerts(&log_dir) {
                 eprintln!("alerts have no name and icon: {error}");
             }
             Ok(())
         })
-        // Closing the main window closes the others too, and with them the backend and MetaTrader 5.
+        // The X only hides the main window. The app ends with Quit, beside the clock.
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
-                window.app_handle().exit(0);
+            if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
+                api.prevent_close();
+                tray::hide_main(window.app_handle());
+                if let Ok(folder) = window.app_handle().path().app_log_dir() {
+                    tray::explain_once(window.app_handle(), &folder);
+                }
             }
         })
         .run(tauri::generate_context!())

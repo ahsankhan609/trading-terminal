@@ -1,6 +1,7 @@
 """Collects news from all sources, stores each item once and tags the instruments it is about."""
 
 import asyncio
+import contextlib
 import hashlib
 import logging
 import re
@@ -93,6 +94,38 @@ class News:
         self._companies: dict[str, float] = {}  # when each one was asked about
         self.off: set[str] = set()  # sources that are switched off in the settings
         self.version = 0  # goes up when there is something new to show
+        self.paused = False
+        self.older_paused = False
+        self._next: dict[str, datetime] = {}  # when each source is asked again
+        self._limited: set[str] = set()  # sources that said how long to wait
+        self._hurry = asyncio.Event()
+
+    @property
+    def next_check(self) -> datetime | None:
+        return min((t for s, t in self._next.items() if s not in self.off), default=None)
+
+    def check_now(self) -> None:
+        """Ask all sources now, except those that said how long to wait."""
+        self._hurry.set()
+        self._hurry = asyncio.Event()
+
+    async def _rest(self, source: Source, seconds: float) -> None:
+        self._next[source.id] = datetime.now(UTC) + timedelta(seconds=seconds)
+        if source.id in self._limited:
+            await asyncio.sleep(seconds)
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._hurry.wait(), seconds)
+
+    async def older_progress(self) -> tuple[int, int]:
+        """How many of the sources with older news are complete."""
+        wanted = [s.id for s in self._sources if isinstance(s.read, Pages) and s.id not in self.off]
+        if any(s.read is None for s in self._sources) and "google" not in self.off:
+            wanted.append(CRYPTO_DAYS)
+        done = await self._database.pool.fetchval(
+            "SELECT count(*) FROM news_history WHERE done AND source = ANY($1::text[])", wanted
+        )
+        return done, len(wanted)
 
     def status(self) -> list[SourceStatus]:
         return [
@@ -120,7 +153,7 @@ class News:
     async def _loop(self, source: Source, client: httpx.AsyncClient) -> None:
         failures = 0
         while True:
-            if source.id in self.off:
+            if source.id in self.off or self.paused:
                 await asyncio.sleep(OFF_SECONDS)
                 continue
             status = self._status[source.id]
@@ -136,12 +169,15 @@ class News:
                     status.state, status.message = "ok", ""
                     status.checked_at = datetime.now(UTC)
                 failures = 0
+                self._limited.discard(source.id)
             except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
                 wait = 2  # the database supervisor reports and repairs this
             except SourceFailed as exc:
                 failures += 1
                 status.state, status.message = "error", str(exc)
                 wait = exc.wait or min(LONGEST_WAIT, source.every * 2**failures)
+                if exc.wait:
+                    self._limited.add(source.id)
             except httpx.HTTPError:  # its own message can have an API key in it
                 failures += 1
                 status.state, status.message = "error", "The source does not answer."
@@ -152,7 +188,7 @@ class News:
                 log.error("news source %s failed: %s", source.id, type(exc).__name__)
                 status.state, status.message = "error", "The answer could not be read."
                 wait = min(LONGEST_WAIT, source.every * 2**failures)
-            await asyncio.sleep(wait)
+            await self._rest(source, wait)
 
     async def _read(self, source: Source, client: httpx.AsyncClient) -> list[Item] | None:
         """None when the API key is missing."""
@@ -168,12 +204,12 @@ class News:
 
     async def _ask_google(self, client: httpx.AsyncClient) -> list[Item]:
         """A few instruments at a time, so that all have their turn every few minutes."""
-        if self._older_next and await self._ask_for_older_crypto(client):
+        if self._older_next and not self.older_paused and await self._ask_for_older_crypto(client):
             self._older_next = False
             return []
         self._older_next = True
         crypto = Known(CRYPTO_ID, "", "", "crypto")
-        instruments = [crypto, *await self._instruments()]
+        instruments = [crypto, *await self.watched()]
         if self._turn * AT_ONCE >= len(instruments):  # some were removed
             self._turn = 0
         new = [i for i in instruments if i.id not in self._asked][:AT_ONCE]
@@ -198,7 +234,7 @@ class News:
             wait = 2.0  # so that a company that was added has news at once
             try:
                 saved = await asyncio.to_thread(credentials.read, PROVIDERS["finnhub"])
-                if saved is not None and "finnhub" not in self.off:
+                if saved is not None and "finnhub" not in self.off and not self.paused:
                     await self._ask_about_company(client, saved["api_key"])
             except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
                 pass
@@ -209,7 +245,7 @@ class News:
 
     async def _ask_about_company(self, client: httpx.AsyncClient, key: str) -> None:
         now = asyncio.get_running_loop().time()
-        for i in await self._instruments():
+        for i in await self.watched():
             ticker = i.us_ticker
             if ticker is None or now - self._companies.get(ticker, -COMPANY_SECONDS) < (
                 COMPANY_SECONDS
@@ -248,7 +284,7 @@ class News:
         failures = 0
         while True:
             try:
-                if source.id in self.off:
+                if source.id in self.off or self.older_paused:
                     await asyncio.sleep(OFF_SECONDS)
                     continue
                 if await self._older_page(source, pages, client, number):
@@ -296,7 +332,7 @@ class News:
             done,
         )
 
-    async def _instruments(self) -> list[Known]:
+    async def watched(self) -> list[Known]:
         rows = await self._database.pool.fetch(
             f"SELECT {KNOWN} FROM instruments WHERE in_watchlist ORDER BY sort_order"  # noqa: S608
         )
@@ -313,7 +349,7 @@ class News:
         ]
         if not fresh:
             return 0
-        instruments = await self._instruments()
+        instruments = await self.watched()
         added = changed = 0
         async with self._storing, self._database.pool.acquire() as db:
             for _, item in fresh:

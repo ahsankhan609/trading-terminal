@@ -65,7 +65,8 @@ async def save(
 ) -> None:
     columns = list(zip(*candles, strict=True)) if candles else [()] * len(Candle._fields)
     async with db.acquire() as conn, conn.transaction():
-        await conn.execute(
+        new = await conn.fetchval(
+            "WITH stored AS ("
             "INSERT INTO candles (instrument_id, timeframe, source, ts, bid_open, bid_high,"
             " bid_low, bid_close, volume, spread)"
             " SELECT $1, $2, $3, * FROM unnest($4::timestamptz[], $5::float8[], $6::float8[],"
@@ -77,7 +78,11 @@ async def save(
             " WHERE (candles.bid_open, candles.bid_high, candles.bid_low, candles.bid_close,"
             " candles.volume, candles.spread) IS DISTINCT FROM (excluded.bid_open,"
             " excluded.bid_high, excluded.bid_low, excluded.bid_close, excluded.volume,"
-            " excluded.spread)",
+            " excluded.spread) RETURNING ts)"
+            " SELECT count(*) FROM stored WHERE ts > coalesce((SELECT last_candle FROM history"
+            "   WHERE instrument_id = $1 AND timeframe = $2), '-infinity')"
+            " OR ts < (SELECT first_candle FROM history"
+            "   WHERE instrument_id = $1 AND timeframe = $2)",
             series.instrument_id,
             series.timeframe,
             series.source,
@@ -98,6 +103,13 @@ async def save(
             next_before,
             complete,
         )
+        if new:
+            await conn.execute(
+                "INSERT INTO task_counts AS t (task, hour, done)"
+                " VALUES ('history', date_trunc('hour', now()), $1)"
+                " ON CONFLICT (task, hour) DO UPDATE SET done = t.done + excluded.done",
+                new,
+            )
 
 
 async def load_older(db: asyncpg.Pool, series: Series, source: Source) -> bool:

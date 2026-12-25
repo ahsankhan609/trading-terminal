@@ -8,6 +8,7 @@ history is loaded in small steps.
 import asyncio
 import logging
 import math
+import shutil
 import time
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable
@@ -17,8 +18,9 @@ from typing import Literal
 import asyncpg
 from pydantic import BaseModel
 
-from . import history
+from . import history, hours
 from .candles import STEPS, Candle, ServerClock, server_to_utc, utc_to_server
+from .config import PROJECT_ROOT
 from .database import Database, DatabaseUnavailable
 from .history import Older, Series
 from .mt5 import Mt5Link, Mt5Program, Mt5RequestFailed, Mt5Unavailable
@@ -29,8 +31,12 @@ from .yahoo import Yahoo, YahooRefused, YahooUnavailable, oldest
 log = logging.getLogger(__name__)
 
 MT5_QUOTE_SECONDS = 0.05  # MT5 answers in about a millisecond
+HIDDEN = "(hidden)"  # what a window sends instead of an instrument while nobody can see it
+HIDDEN_SECONDS = 1.0  # and how often prices are read and sent then
 YAHOO_QUOTE_SECONDS = 60
 CLOSES_SECONDS = 10
+KEEP_FREE = 20 * 2**30  # bytes on this laptop: older candles are not loaded below that
+HOURS_SECONDS = 6 * 3600  # the usual trading hours hardly ever change
 ON_SCREEN_SECONDS = 5  # how often the newest 1m candle is loaded for a chart that is open
 MT5_TIMEOUT = 90  # every request waits while MT5 downloads old years
 CHECK_EVERY = 3600
@@ -115,6 +121,8 @@ class Quote(BaseModel):
     # live: moving now. delayed: about 10 minutes late. idle: the market is not trading.
     # stale: the source is not connected, so this is the last price it gave.
     state: Literal["live", "delayed", "idle", "stale"] = "live"
+    closed: str | None = None  # why it is idle, such as "Closed for Christmas"
+    opens_at: datetime | None = None
 
 
 class Offered(BaseModel):
@@ -127,6 +135,7 @@ class Offered(BaseModel):
     asset_class: str
     price_decimals: int
     added_as: str | None = None  # our name for it, if it is in the watchlist
+    loaded: int | None = None  # how much of its history is here already, in percent
 
 
 class UnknownSymbol(Exception):
@@ -147,6 +156,9 @@ class Snapshot(BaseModel):
     history: HistoryStatus
     news: int = 0  # goes up when there is news to show
     alerts: int = 0  # urgent news that waits to be shown by Windows
+    notices: int = 0  # and problems of the background tasks
+    work: str = ""  # what goes on in the background, in a few words
+    problem: bool = False  # `work` is about something that has stopped
 
 
 class Mt5Source:
@@ -411,6 +423,10 @@ class Prices:
         self._quotes: dict[str, Quote] = {}
         self._order: list[str] = []
         self._closes: dict[str, list[tuple[date, float]]] = {}  # of the last weeks, oldest first
+        self._classes: dict[str, str] = {}
+        self._hours: dict[str, hours.Hours] = {}  # when each instrument usually trades
+        self._hours_at = 0.0
+        self._closed: dict[str, hours.Closure] = {}
         # A source's name to ours, for what is in the watchlist.
         self._names: dict[Source, dict[str, str]] = {id: {} for id in (*self._brokers, "yahoo")}
         # What the database knows: our name first, then others, such as US100 and NAS100 for USTEC.
@@ -422,6 +438,8 @@ class Prices:
         self._loaders: dict[Source, Loader] = {}
         self._adding = asyncio.Lock()
         self.paused = False
+        self.low_space = False
+        self.first: str | None = None  # the instrument that the user wants to be loaded first
         self.version = 0  # goes up with every new price from a broker
 
     # ------------------------------------------------------------ what the app sees
@@ -441,7 +459,11 @@ class Prices:
                 state = "idle"
             else:
                 state = "delayed" if quote.source == "yahoo" else "live"
-            quotes.append(quote.model_copy(update={"state": state} | self._changes(quote)))
+            closed, opens_at = (
+                self._closed.get(symbol, (None, None)) if state == "idle" else (None, None)
+            )
+            more = {"state": state, "closed": closed, "opens_at": opens_at}
+            quotes.append(quote.model_copy(update=more | self._changes(quote)))
         return Snapshot(
             brokers=brokers,
             yahoo=self._yahoo_status,
@@ -507,7 +529,26 @@ class Prices:
     async def _closes_loop(self) -> None:
         while True:
             await self._read_closes()
+            await self._look_at_hours()
+            self.low_space = shutil.disk_usage(PROJECT_ROOT).free < KEEP_FREE
             await asyncio.sleep(CLOSES_SECONDS)
+
+    async def _look_at_hours(self) -> None:
+        """Why each instrument without a new price is closed, and until when."""
+        now = datetime.now(UTC)
+        new = any(s not in self._hours for s in self._order)
+        # A new instrument has no candles at first, so it is looked at again soon.
+        if time.monotonic() >= self._hours_at - (HOURS_SECONDS - 300 if new else 0):
+            self._hours = await hours.learn(self._database.pool)
+            self._hours_at = time.monotonic() + HOURS_SECONDS
+        found = {}
+        for symbol, quote in self._quotes.items():
+            if now - quote.time > NO_NEW_PRICE:
+                usual = self._hours.get(symbol, frozenset())
+                kind = self._classes.get(symbol, "other")
+                if closure := hours.why_closed(now, quote.time, usual, kind):
+                    found[symbol] = closure
+        self._closed = found
 
     async def _read_closes(self) -> None:
         rows = await self._database.pool.fetch(
@@ -581,6 +622,7 @@ class Prices:
         """Show this instrument's prices from now on. Returns the history to load for it."""
         source, symbol = row["feed"], _source_symbol(row)
         self._names[source][symbol] = row["symbol"]
+        self._classes[row["symbol"]] = row["asset_class"]
         self._order.append(row["symbol"])
         if broker := self._brokers.get(source):
             broker.unselected.add(symbol)
@@ -627,9 +669,27 @@ class Prices:
             self._focus[window] = name
         self._look()
 
+    def load_first(self, name: str) -> bool:
+        """Its candles, news and ratings go before those of the others, until the app is closed."""
+        if name not in self._order:
+            return False
+        self.first = name
+        self._look()
+        return True
+
+    @property
+    def _only_newest(self) -> bool:
+        """Older candles are not loaded now."""
+        return self.paused or self.low_space
+
+    @property
+    def unseen(self) -> bool:
+        """No window is on screen."""
+        return all(name == HIDDEN for name in self._focus.values())
+
     def _look(self) -> None:
         for loader in self._loaders.values():
-            loader.look_at(set(self._focus.values()))
+            loader.look_at({*self._focus.values(), *([self.first] if self.first else [])})
 
     def search(self, text: str, limit: int = 50) -> list[Offered]:
         """The instruments that match, best first."""
@@ -708,6 +768,8 @@ class Prices:
             self._names[source] = {k: v for k, v in self._names[source].items() if v != name}
         self._order = [x for x in self._order if x != name]
         self._quotes.pop(name, None)
+        if self.first == name:
+            self.first = None
 
     # ------------------------------------------------------------ the brokers
     async def _select(self, broker: Broker) -> None:
@@ -747,7 +809,8 @@ class Prices:
                     await self._select(broker)
                 started = time.monotonic()
                 await self._read_quotes(broker)
-                await asyncio.sleep(max(0, started + MT5_QUOTE_SECONDS - time.monotonic()))
+                pause = HIDDEN_SECONDS if self.unseen else MT5_QUOTE_SECONDS
+                await asyncio.sleep(max(0, started + pause - time.monotonic()))
             except Mt5RequestFailed as exc:
                 log.warning("%s did not give quotes (%s)", broker.name, exc)
                 await asyncio.sleep(5)
@@ -808,7 +871,7 @@ class Prices:
                     await broker.history_link.connect()
                 broker.request_started = time.monotonic()
                 try:
-                    worked = await loader.step(self._database.pool, paused=self.paused)
+                    worked = await loader.step(self._database.pool, paused=self._only_newest)
                 finally:
                     broker.request_started = None
                 if not worked:
@@ -848,7 +911,7 @@ class Prices:
                         state="ok", message="Yahoo Finance, about 10 minutes late."
                     )
                     next_quotes = time.monotonic() + YAHOO_QUOTE_SECONDS
-                await loader.step(self._database.pool, paused=self.paused)
+                await loader.step(self._database.pool, paused=self._only_newest)
                 await asyncio.sleep(1)  # a polite pace: at most about one request per second
             except YahooRefused as exc:
                 log.warning("Yahoo gave no quote for %s", exc)

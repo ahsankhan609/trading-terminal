@@ -21,8 +21,11 @@ const show = (title: string, lines: string[], sound: boolean, id: number | null)
 export const testAlert = (sound: boolean) =>
   show("This is a test alert", ["GOLD ▲ +0.60   DXY ▼ −0.45", "Urgent news looks like this. A click opens the news."], sound, null);
 
-/** Lets Windows show urgent news. Only for the main window, which is always open. */
-export function useAlerts(waiting: number, sound: boolean) {
+/** Instead of the number of a news item. */
+const ABOUT_TASKS = -1;
+
+/** Lets Windows show urgent news and problems. Only for the main window, which is always there. */
+export function useAlerts(waiting: number, notices: number, sound: boolean, onTasks: () => void) {
   useEffect(() => {
     if (!waiting || !isTauri()) return;
     api.takeAlerts().then((items) => {
@@ -35,8 +38,19 @@ export function useAlerts(waiting: number, sound: boolean) {
   }, [waiting]);
 
   useEffect(() => {
+    if (!notices || !isTauri()) return;
+    api.takeNotices()
+      .then((all) => Promise.all(all.map(({ title, message }) => show(title, [message, "A click shows the tasks."], sound, ABOUT_TASKS))))
+      .catch((e) => console.error("The alert could not be shown.", e));
+  }, [notices]);
+
+  useEffect(() => {
     if (!isTauri()) return;
-    const stop = listen<number | null>("alert-clicked", ({ payload }) => void openNews(payload, ""));
+    const stop = listen<number | null>("alert-clicked", ({ payload }) => {
+      if (payload !== ABOUT_TASKS) return void openNews(payload, "");
+      onTasks();
+      void invoke("show_main");
+    });
     return () => void stop.then((end) => end());
-  }, []);
+  }, [onTasks]);
 }

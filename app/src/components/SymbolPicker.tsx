@@ -18,7 +18,7 @@ export function SymbolPicker({ label, children, instruments, onPick, className }
   const box = useClosing(open, () => setOpen(false));
   const atEnd = open && box.current!.getBoundingClientRect().left > window.innerWidth / 2;
   const first = useMemo(
-    () => instruments.map((i): Offered => ({ ...i, label: i.symbol, source: "icmarkets", added_as: i.symbol })),
+    () => instruments.map((i): Offered => ({ ...i, label: i.symbol, source: "icmarkets", loaded: null, added_as: i.symbol })),
     [instruments],
   );
   return (
