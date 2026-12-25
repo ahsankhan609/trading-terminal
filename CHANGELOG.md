@@ -2,7 +2,33 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
-## [Unreleased]
+## [0.4.2] - 2026-12-25
+
+The app starts, repairs and backs up everything by itself.
+
+### Added
+
+- The app starts everything it needs: Docker, the database and MetaTrader 5. A checklist shows each step, and what to do if one fails.
+- It checks its own Python packages at the start, installs what is missing, and starts its backend again if it stops.
+- It goes on beside the clock when its window is closed, and starts with Windows (this can be switched off).
+- Settings, Tasks: all background tasks with progress, speed, time left, pause and "Run now", with numbers per day and problems for the last 7 days. The bar at the bottom shows what is going on.
+- A full backup every Sunday, on this laptop and in Google Drive, OneDrive or Dropbox, and a command that brings it back into a new database. The last two are kept. One more copy is made before a new version changes the database.
+- A closed market says why, such as "Closed for Christmas", and when it opens, beside the instrument and in the bar at the bottom.
+- A log in the database, with its own tab in Settings: starts and ends, errors, background tasks, actions, and the use of processor and memory. "Copy a report" makes a text to send with a question. Keys, passwords and account numbers are never in it.
+- Tasks shows how far each instrument of the watchlist is, and can load one first. The search shows what is loaded already.
+- "Update now" takes a newer release from GitHub and builds it. If that fails, everything stays as it was. Missing program files are brought back by themselves.
+- Older candles are no longer loaded when less than 20 GB is free on the laptop.
+- A Windows notification when a task has stopped for long.
+- A daily copy of the company figures of each share in the watchlist, such as ratios, analysts and earnings estimates, from Finnhub. Nothing shows them yet: they are the history that later phases need.
+- A daily look for newer versions. They are only shown, never installed by themselves.
+
+### Changed
+
+- The instruments of a news item show their live price and the change of today in points and percent, and not only in percent.
+- Settings has tabs.
+- News without a clear effect has a grey dash, and news that is not rated yet has dots. Before, both had nothing.
+- News about an instrument that was just added is rated and explained first.
+- The X hides the window. "Quit", beside the clock, ends the app and closes what it started.
 
 ## [0.4.1] - 2026-12-25
 
@@ -121,6 +147,7 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.4.2]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.2
 [0.4.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.1
 [0.4.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.3.0

@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.4.1 has price history, live quotes, charts with indicators, drawing tools and saved layouts, and news with sentiment, comments and alerts. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.4.2 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news with sentiment, comments and alerts, and starts and backs up everything by itself. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -29,7 +29,13 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - Comments in Urdu that explain why news may move a price: hover over a sentiment
 - Windows notifications with sound for urgent news, such as a central bank decision
 - Translation of news into over 80 languages, in a window with Google Translate
-- MetaTrader 5 opened and closed together with the app
+- One click starts everything: the app checks its own packages, starts Docker, the database and MetaTrader 5, and shows each step until prices are there. It closes again only what it started
+- It goes on beside the clock when its window is closed, and can start with Windows
+- A list of all background tasks with progress, speed, time left, pause and "Run now", and what they did in the last 7 days. Windows says when one has stopped for long
+- A full backup of the database every Sunday, on this laptop and in Google Drive, OneDrive or Dropbox
+- A closed market says why and when it opens again
+- A log of what the app did, with filters and a report to copy, and without private details
+- Newer releases are taken from GitHub with one click
 - Price history from 1 minute to 1 month in the database, loaded in small steps that continue after a restart
 - Missing candles are found, requested again, and explained; weekends, daily breaks and holidays are not counted
 - Local PostgreSQL database with TimescaleDB for prices and pgvector for semantic search, updated by automatic migrations
@@ -46,8 +52,9 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Done |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Done |
 | 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Next |
-| 5 | Article capture, semantic search, knowledge graph | 0.6.0 | Planned |
-| 6 | Backtesting, portfolio risk, machine learning | 0.7.0 | Planned |
+| 5 | A page for each instrument with its figures, news sentiment and related instruments, opened from the news too | 0.6.0 | Planned |
+| 6 | Backtesting, signals with probabilities for the next 1 to 10 days, portfolio risk | 0.7.0 | Planned |
+| 7 | Article capture, semantic search, knowledge graph | 0.8.0 | Planned |
 
 Indicators of your own, written in Python, come later.
 
@@ -69,7 +76,7 @@ Every day:
 .\scripts\dev.ps1
 ```
 
-The first launch compiles the Rust shell and takes several minutes. Later launches take seconds. Docker Desktop must be running.
+The first launch compiles the Rust shell and takes several minutes. Later launches take seconds. The app that you build starts Docker Desktop by itself; `dev.ps1` needs it running.
 
 To build an app you can start from the Start menu:
 
@@ -108,10 +115,12 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 
 ## How it fits together
 
+- The shell checks the Python packages against `uv.lock`, installs what is missing, and starts the backend again if it stops.
 - The shell starts the backend on a free local port with a new random token each launch. The backend rejects any request without that token, and it exits by itself when the app closes or crashes.
 - The database listens on `127.0.0.1` only, on port 5434 or the next free one. `setup.ps1` writes the port and a random password into `.env`. It is separate from any other PostgreSQL on this laptop.
-- The charts have a window of their own, which can only talk to the backend. All its charts share one connection for live prices, and a tab that is not on screen loads and draws nothing. Closing the main window closes it too.
-- If Docker is stopped, the app says so and reconnects when it returns.
+- The charts have a window of their own, which can only talk to the backend. All its charts share one connection for live prices, and a tab that is not on screen loads and draws nothing.
+- The X of the main window only hides it. "Quit", with a right click on the icon beside the clock, or `macro-terminal.exe --quit`, ends the app. Only one copy runs at a time: starting it again shows its window.
+- If the database cannot be reached, the app starts Docker Desktop and the container, and says so if that is not possible. When it ends, it stops both if it had started them and no other container is running.
 - Most prices come from MetaTrader 5. The app opens it at the start and closes it at the end, unless you had opened it yourself. It connects only to the copy in `C:\Program Files\MetaTrader 5 IC Markets Global` (set `MT_ICMARKETS_TERMINAL` in `.env` to change that), and it never places orders.
 - An IC Markets login can be saved in Settings for when its MetaTrader 5 is not logged in by itself. It is kept in Windows Credential Manager. A password that can trade is removed again, and a refused login is not tried again by itself.
 - To change the schema, add a new numbered file in `migrations`. Never edit one that has already run: the backend checks and refuses to start with it.
@@ -150,7 +159,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - Sentiment and "urgent" come from Gemini Decision 2, a free AI model of Google AI Studio that needs your free API key. While it is not available, Jev takes over, a model that OpenCode Zen offers free for a limited time, with a key of its own. The headline, the start of the text and the instruments are sent there. Both can be wrong. New items about the watchlist go first, and then the stored ones. Without a key there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
 - The comments come from two other free Gemini models, with the same key. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 7 days. They read the whole article, from the database or from its link. Google News and paid sites cannot be opened, so those comments are marked "Only the headline was read". Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
 - "Translate to" sends the headline and text of that item to Google, only when it is clicked.
-- News is collected while the app is open. What was published while it was closed is only found if a source still lists it.
+- News is collected while the app is running, also when its window is hidden. What was published while it was closed is only found if a source still lists it.
 
 ## Where your data is
 
@@ -159,9 +168,27 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 | API keys and the optional broker login | Windows Credential Manager, entries starting with `MacroTerminal:` | Never |
 | Database password | `.env` | Never (ignored) |
 | Database | Docker volume `macro-terminal_db-data` | Never |
+| Backups | `Macro Terminal backups` in your user folder, and in the cloud folder you choose in Settings | Never |
+| Log of the app | Database, table `app_log`: 30 days, and problems 90 days. While the database is not there, it waits in the folder of the backend log | Never |
 | Backend log | `%LOCALAPPDATA%\local.macroterminal.app\logs\backend.log` | Never |
 
 `docker compose down` stops the database and keeps the data. **`docker compose down -v` permanently deletes it.** If you delete `.env`, the generated password no longer matches the existing database, so keep a copy of it with your backups.
+
+### Backups
+
+Everything in the database is saved every Sunday at noon, or at the next start (about 400 MB). The last 2 copies are kept, with a text file that says how to bring them back. Before a new version changes the tables, one more copy is made on this laptop. The program itself is not in them, because it is here on GitHub. The app never signs in to a cloud: it puts the files into the folder of Google Drive, OneDrive or Dropbox, and their own program uploads them. The files have no password. API keys and logins are not in them.
+
+To bring the newest backup back:
+
+```powershell
+uv run --project backend --directory backend python -m macro_terminal.restore
+```
+
+It makes a new database and never changes the one in use. At the end it says how to let the app use it. For a backup in the cloud, add its folder to the command.
+
+### Updates
+
+When a newer release is on GitHub, "Update now" in Settings, System and backup, moves this folder to it and builds the app. It refuses if the folder has changes or commits of its own. If a step fails, everything is put back.
 
 ## Tests
 
