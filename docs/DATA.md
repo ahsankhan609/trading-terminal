@@ -1,0 +1,60 @@
+# The data and its limits
+
+Where each number in Macro Terminal comes from, and what it cannot do.
+
+## Price data and its limits
+
+| | IC Markets | Yahoo Finance |
+| --- | --- | --- |
+| Instruments | Everything in the watchlist except the US 10-year yield | US 10-year yield, and the history of DXY |
+| Live price | Within about 0.1 second, bid and ask | About 10 minutes late, one price, asked every minute |
+| 1-minute history | The newest 100,000 candles (about 3 months) | The last 30 days |
+| 5 to 30 minutes | 100,000 candles each, but nothing before 20 March 2023 | The last 60 days |
+| 1 and 4 hours | From 20 March 2023 | The last 2 years |
+| Daily and weekly | From 20 March 2023 | All there is |
+
+- The first load takes an hour or more, because MT5 downloads old years slowly. Live prices can pause for up to a minute at a time while it does. Loading can be paused in the app, and continues where it stopped.
+- Older history that came from other sources stays in rows of its own, and charts continue with it where IC Markets begins. A line marks the place: MetaQuotes for the first 13 instruments (such as `GOLD.MQ`, from 2004), and before that daily and weekly candles from Yahoo (such as `US100.YAHOO`, from 1985). A new installation loads the ones from Yahoo, but not those from MetaQuotes. Two sources are never mixed in one series. Prices can jump at that line, most of all for oil and gas, where the older ones are futures.
+- Some of those MetaQuotes candles have wrong times: silver is an hour late in the weeks between the American and European clock changes, and US100 and US500 from October 2024 to January 2025.
+- Brent and WTI are the broker's spot prices (`XBRUSD`, `XTIUSD`). They can differ by a few dollars from the futures that other sites show.
+- The live DXY is calculated from six currency pairs with the official ICE formula. IC Markets does not have the US 10-year yield, only the bond price.
+- The instrument on screen loads first. A new one shows its newest candles within seconds to a minute, and older ones follow in the background.
+- Removing an instrument from the watchlist keeps its candles. Adding it again continues from there.
+- Holidays are the US ones, so shares and indices from other countries can show their own holidays as gaps.
+- Data already stored is kept, so short timeframes grow longer than these limits while the app is used. If the app stays closed for longer than a limit, the time in between cannot be loaded any more.
+- 2m and 3m candles are calculated from the 1-minute ones, 10m from 5m, 2h, 6h and 12h from 1h, and monthly candles from the daily ones.
+- MT5 days start at midnight on the broker's clock, which for IC Markets is always 17:00 in New York.
+- MT5 volume counts price changes, not traded contracts. Yahoo counts contracts, or shares for an index, so on a chart each source's volume has its own scale. DXY and the US 10-year yield have no volume.
+
+## News and its limits
+
+- Free sources are minutes behind paid terminals. Central banks are asked every 30 seconds to 5 minutes, most others every 1 to 5 minutes, and Google News about each instrument every few minutes.
+- The full text comes with the feeds of investingLive, Benzinga, BeInCrypto, Cryptonews and Bitcoin Magazine. For the others the app reads the page of the article, one at a time for each website and only where its robots.txt allows it. Websites that refuse are left alone for a day.
+- Yahoo Finance, Reuters, Bloomberg, Seeking Alpha, The Motley Fool and some others forbid programs or need a subscription, so they are never opened. Google News hides its links: articles are looked up by their headline in the lists that websites publish for programs, which finds about a quarter. The rest uses the text of the same story on another website, or stays "Headline only".
+- The instruments come from rules about words in the headline and the text, so some are wrong.
+- Finnhub and Marketaux need their free API key. The others need none. Any source can be switched off in the News screen.
+- Crypto news is stored even while no coin is in the watchlist. The last 30 days are loaded once: from the sites that offer older pages, and from Google News up to 100 headlines a day.
+- Sentiment and "urgent" come from Gemini Decision 2, a free AI model of Google AI Studio that needs your free API key. While it is not available, Jev takes over, a model that OpenCode Zen offers free for a limited time, with a key of its own. The headline, up to 12,000 letters of the text and the instruments are sent there. Both can be wrong. New items about the watchlist go first, and then the stored ones. Without a key there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
+- The comments come from other free models of Google, with the same key, and each one names its model. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 2 days. Older ones are explained when they are opened. Websites with the same story share a comment. They read the whole article, from the database or from its link. Where there is no text, the comment is marked "Only the headline was read". Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
+- "Translate to" sends the headline and text of that item to Google, only when it is clicked.
+- News is collected while the app is running, also when its window is hidden. What was published while it was off is looked for at the next start, for up to 30 days: about each instrument in Google News (up to 100 headlines for three instruments a day), in the older pages of the crypto sites, and in Finnhub for American companies. The other feeds list only their newest items, so some of it is not found.
+
+## Calendar, macro data and their limits
+
+- The calendar comes from MetaTrader 5. Python cannot read it there, so a small service in `backend/macro_terminal/mql5` writes it into text files. It has to be compiled and added once in MetaTrader, needs no "Algo Trading", and has no trading function. Forex Factory, FRED and the American Treasury fill what is missing there.
+- Reactions of prices are measured with the app's own candles, for most instruments since March 2023. That is 30 to 45 results of a monthly figure, so some of what they show can be luck. The app says so where it is likely.
+- The key figures come from FRED, which needs its free API key, the Fed futures from Yahoo Finance, and the positions of big traders from the CFTC.
+- A volume profile spreads the volume of short candles evenly over their prices, and its delta is an estimate, because no source here tells at which price or by whom was traded.
+- Reports are written by free models of Google AI Studio from numbers of this app. Strong models allow about 20 requests a day, and can be busy, so a report may wait. Models can be wrong. Numbers that are not in the data are marked, but a wrong meaning is not found.
+- Reports about the economy are kept in the database. Explanations of a single figure or result are gone when the app closes.
+
+## Predictions and their limits
+
+The full description is in [How the predictions work](MODELS.md).
+
+- They are an experiment, and not investment advice. In the tests since 2013, no model found the direction more often than the rule "always the usual direction". The likely range was right in about 8 of 10 cases, as it should be.
+- The models are a logistic regression, LightGBM, and LightGBM that also sees what the logistic regression says. They learn on this computer from daily prices of Yahoo Finance since 2007, and from the dates of big American reports. The first learning and the tests of past years run once in the background, with a low priority.
+- An index is predicted from the close of its home exchange. At a broker its price goes on moving after that, so its price there can already be somewhere else.
+- Prices of many companies that left the Nasdaq 100 are not available any more, so the tests look a little better than they should.
+- News, sentiment and company figures are saved with each prediction, but not used: the app has too little of their past to learn from.
+- A prediction needs the computer between the close and the next opening. The app makes it as soon as it runs, or marks the day as missed.

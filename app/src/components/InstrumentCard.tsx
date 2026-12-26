@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 /** The name of an instrument in a text. The mouse shows its price, and a click opens its page. */
 export function Named({ symbol, watched, children }: Which & { children: string }) {
   return (
-    <Hint className="cursor-pointer" width={380} tip={() => <Shown symbol={symbol} watched={watched} />}>
+    <Hint enter className="cursor-pointer" width={380} tip={() => <Shown symbol={symbol} watched={watched} />}>
       <button
         type="button"
         aria-label={`${children}: open ${symbol}`}
@@ -36,8 +36,15 @@ function Shown(which: Which) {
       <PriceLine card={card} />
       <DayChart card={card} />
       <Facts card={card} />
-      <p className="mt-2 text-sm text-muted-foreground">
-        {card.watched ? "Click for more." : "Not in your watchlist. Click for more."}
+      <p className="mt-2 flex items-baseline justify-between gap-3">
+        <span className="text-sm text-muted-foreground">{card.watched ? "In your watchlist" : "Not in your watchlist"}</span>
+        <button
+          type="button"
+          onClick={() => void openInstrument(which)}
+          className="-mx-2 -my-1 cursor-pointer rounded-md px-2 py-1 font-semibold text-primary hover:bg-muted"
+        >
+          Open its page <span aria-hidden>→</span>
+        </button>
       </p>
     </div>
   );
@@ -91,23 +98,7 @@ export function Facts({ card, wide }: { card: Card; wide?: boolean }) {
           </div>
         ))}
       </dl>
-      {card.year_low !== null && card.year_high !== null && (
-        <div className="mt-2">
-          <p className="flex justify-between gap-2 text-sm">
-            <span>{priceText(card.year_low, card)}</span>
-            <span className="text-muted-foreground">52 weeks</span>
-            <span>{priceText(card.year_high, card)}</span>
-          </p>
-          <div className="relative mt-1 h-1 rounded-full bg-input">
-            {card.price !== null && (
-              <span
-                style={{ left: `calc(${placeIn(card.price, card.year_low, card.year_high) * 100}% - 3px)` }}
-                className="absolute -top-1 h-3 w-1.5 bg-primary"
-              />
-            )}
-          </div>
-        </div>
-      )}
+      <Year card={card} />
       <p className="mt-2 text-muted-foreground">
         Sentiment of 7 days{" "}
         {card.mood === null ? "is not known yet" : (
@@ -126,6 +117,38 @@ export function Facts({ card, wide }: { card: Card; wide?: boolean }) {
       )}
     </>
   );
+}
+
+/** Where the price stands between the lowest and the highest of 52 weeks, as a picture and in words. */
+function Year({ card }: { card: Card }) {
+  const { price, year_low: low, year_high: high } = card;
+  if (low === null || high === null) return null;
+  const place = price === null ? null : placeIn(price, low, high) * 100;
+  return (
+    <div className="mt-3">
+      <p className="flex items-baseline justify-between gap-2">
+        <span><span className="text-muted-foreground">Low</span> {priceText(low, card)}</span>
+        <span className="text-sm text-muted-foreground">52 weeks</span>
+        <span><span className="text-muted-foreground">High</span> {priceText(high, card)}</span>
+      </p>
+      <div aria-hidden className="relative mt-1.5 h-1 rounded-full bg-input">
+        {place !== null && (
+          <>
+            <span style={{ width: `${place}%` }} className="absolute inset-y-0 left-0 rounded-full bg-primary/50" />
+            <span style={{ left: `calc(${place}% - 5px)` }} className="absolute -top-[3px] size-2.5 rounded-full bg-primary ring-2 ring-popover" />
+          </>
+        )}
+      </div>
+      {price !== null && low > 0 && <p className="mt-1.5 text-sm text-muted-foreground">{yearText(price, low, high)}</p>}
+    </div>
+  );
+}
+
+function yearText(price: number, low: number, high: number) {
+  const [up, down] = [(price / low - 1) * 100, (1 - price / high) * 100];
+  if (down < 0.05) return `At the high of the year, ${up.toFixed(1)}% above the low`;
+  if (up < 0.05) return `At the low of the year, ${down.toFixed(1)}% below the high`;
+  return `Now ${up.toFixed(1)}% above the low and ${down.toFixed(1)}% below the high`;
 }
 
 export const dayText = (day: string, year = true) =>

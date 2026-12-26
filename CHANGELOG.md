@@ -2,6 +2,26 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
+## [Unreleased]
+
+### Added
+
+- A Predictions screen, as a trial and without advice. After each market closes, three models say where the shares of the Nasdaq 100 and 21 stock indices may be after 1, 2 and 3 trading days: a likely range, the chance to rise, and for shares the chance to beat the Nasdaq 100. In the tests on past years, no model found the direction more often than the simple rule "the usual direction", and the page says so.
+- Every prediction is kept with all numbers that the models saw, and can never be changed. When the computer was off until the next session began, it is marked as missed and not written afterwards.
+- For each prediction: the strongest reasons in English or Urdu, the chart with the likely range and what came, how similar earlier ones ended, and a note of your own.
+- A contest between the models. Only live predictions count, and nobody wins before 60 trading days, or when the lead can be luck.
+- Tests of every year since 2013, each by models that learned only from the years before it. The predictions of 2025 and 2026 can be opened one by one.
+
+### Changed
+
+- The daily prices of each index are read soon after its own market closes, instead of all after New York.
+- The card of an instrument names the low and the high of 52 weeks, and says how far the price is from each.
+- A new README with a picture of each screen. The limits of the data moved to [docs/DATA.md](docs/DATA.md), and [docs/MODELS.md](docs/MODELS.md) describes the prediction models in full.
+
+### Fixed
+
+- The card of an instrument closed before the mouse could reach "Click for more". It stays now while the mouse is in it, and has a button that opens the page.
+
 ## [0.5.2] - 2026-12-26
 
 The app is now a web page that runs in Docker on your own computer, with a new soft look, and a backup that can be downloaded and brought back with a button.
