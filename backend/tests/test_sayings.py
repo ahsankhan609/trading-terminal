@@ -1,5 +1,6 @@
 import httpx
 
+from macro_terminal import news_sources
 from macro_terminal.sayings import AUTHORS, Sayings, parse
 
 # Made-up text in the shape of a Wikiquote page. It quotes nobody.
@@ -71,8 +72,8 @@ async def test_reads_each_page_once_with_a_plain_name_of_the_program():
     assert {s.author for s in found} == set(AUTHORS.values())
     assert await source.read() == found
     assert len(asked) == len(AUTHORS)
-    assert asked[0].headers["User-Agent"].startswith("MacroTerminal/")
-    assert "@" not in asked[0].headers["User-Agent"]
+    # The same name as for the news: it says nothing about this project or its user.
+    assert asked[0].headers["User-Agent"] == news_sources.AGENT
 
 
 async def test_stops_when_asked_to_wait_and_survives_bad_pages():

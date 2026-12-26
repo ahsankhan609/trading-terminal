@@ -34,7 +34,7 @@ THEMES = (
     "central bank building",
 )
 SHOWN = {"w": 1920, "q": 70, "fm": "jpg", "fit": "max"}  # how large the picture is asked for
-REFERRAL = "utm_source=macro_terminal&utm_medium=referral"
+REFERRAL = "utm_source=desktop_app&utm_medium=referral"
 # The only address that the key is sent to when a photo is used.
 DOWNLOAD = re.compile(r"https://api\.unsplash\.com/photos/[\w-]+/download(\?[\w=&.%-]*)?", re.A)
 APART_SECONDS = 600  # between two new photos, so that restarts do not use up the hour

@@ -53,7 +53,7 @@ async def test_gives_the_picture_its_photographer_and_keeps_the_ixid(saved_key):
     assert "w=1920" in found.url
     assert found.author == "Ann Example"
     assert found.author_url == (
-        "https://unsplash.com/@ann?utm_source=macro_terminal&utm_medium=referral"
+        "https://unsplash.com/@ann?utm_source=desktop_app&utm_medium=referral"
     )
     [asked] = server.asked
     assert asked.headers["Authorization"] == f"Client-ID {KEY}"

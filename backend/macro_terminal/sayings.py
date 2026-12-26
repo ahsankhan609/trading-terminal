@@ -15,6 +15,8 @@ import re
 import httpx
 from pydantic import BaseModel
 
+from . import news_sources
+
 log = logging.getLogger(__name__)
 
 AUTHORS = {  # the page, and the name as it is shown
@@ -30,7 +32,6 @@ AUTHORS = {  # the page, and the name as it is shown
     "Ray Dalio": "Ray Dalio",
 }
 API = "https://en.wikiquote.org/w/api.php"
-USER_AGENT = "MacroTerminal/0.5 (personal desktop app)"
 PAUSE_SECONDS = 2.0  # between two pages
 
 SHORTEST, LONGEST = 30, 240  # letters of a quote
@@ -182,7 +183,7 @@ class Sayings:
                 return self._found
             found: list[Saying] = []
             async with httpx.AsyncClient(
-                timeout=15, headers={"User-Agent": USER_AGENT}, transport=self._transport
+                timeout=15, headers={"User-Agent": news_sources.AGENT}, transport=self._transport
             ) as client:
                 for page, author in AUTHORS.items():
                     try:

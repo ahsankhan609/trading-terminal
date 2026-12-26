@@ -6,7 +6,7 @@ import type { Photo } from "@/lib/api";
 import { photoShown } from "@/lib/scenery";
 import { cn } from "@/lib/utils";
 
-const UNSPLASH = "https://unsplash.com/?utm_source=macro_terminal&utm_medium=referral";
+const UNSPLASH = "https://unsplash.com/?utm_source=desktop_app&utm_medium=referral";
 
 /** In the desktop app a link opens in the browser of Windows. */
 function outside(event: MouseEvent<HTMLAnchorElement>) {
