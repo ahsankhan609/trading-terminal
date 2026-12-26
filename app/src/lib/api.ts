@@ -1,3 +1,4 @@
+import type { Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, Similar } from "@/lib/predictions";
 import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -187,6 +188,8 @@ export type Live = {
   calendar: number;
   /** And for the Macro screen. */
   macro: number;
+  /** And for the Predictions screen. */
+  predictions: number;
   /** The id of the newest alert. */
   bell: number;
   /** How many alerts were not looked at yet. */
@@ -755,6 +758,18 @@ export const api = {
   macroImpacts: () => request<Impacts>("GET", "/macro/impacts"),
   macroSeason: (symbol: string) => request<Season>("GET", `/macro/season?symbol=${encodeURIComponent(symbol)}`),
   macroPrice: (symbol: string) => request<PricePart[]>("GET", `/macro/price?symbol=${encodeURIComponent(symbol)}`),
+  predictions: () => request<NewestPredictions>("GET", "/predictions"),
+  predictionHistory: (filters: HistoryFilters) => {
+    const wanted = Object.entries(filters).filter(([, value]) => value !== "").map(([name, value]) => [name, String(value)]);
+    return request<PredictionHistory>("GET", `/predictions/history?${new URLSearchParams(wanted)}`);
+  },
+  predictionContest: (kind: Kind, ahead: number, against: boolean) => request<Contest>("GET", `/predictions/contest?${new URLSearchParams({ kind, ahead: `${ahead}`, against: `${against}` })}`),
+  predictionPatterns: ({ kind, ahead, against, method }: Goal, tests: boolean) =>
+    request<Patterns>("GET", `/predictions/patterns?${new URLSearchParams({ kind, ahead: `${ahead}`, against: `${against}`, method: `${method}`, tests: `${tests}` })}`),
+  prediction: (id: number) => request<OpenedPrediction>("GET", `/predictions/${id}`),
+  similarPredictions: (id: number, { ahead, against, method }: Goal) =>
+    request<Similar[]>("GET", `/predictions/${id}/similar?${new URLSearchParams({ ahead: `${ahead}`, against: `${against}`, method: `${method}` })}`),
+  savePredictionNote: (id: number, note: string) => request<void>("PUT", `/predictions/${id}/note`, { note }),
   macroReports: () => request<ListedReport[]>("GET", "/macro/reports"),
   macroReport: (id: number) => request<Report>("GET", `/macro/reports/${id}`),
   macroReportProgress: () => request<ReportProgress>("GET", "/macro/reports/progress"),

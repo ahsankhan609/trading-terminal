@@ -22,7 +22,16 @@ from starlette.staticfiles import StaticFiles
 
 HOSTS = {"localhost", "127.0.0.1"}
 MARK = "<head>"
-SCREENS = ("markets", "news", "calendar", "macro", "knowledge", "capture", "settings")
+SCREENS = (
+    "markets",
+    "news",
+    "calendar",
+    "macro",
+    "predictions",
+    "knowledge",
+    "capture",
+    "settings",
+)
 RULES = {
     "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline';"
     " img-src 'self' data: https://images.unsplash.com; font-src 'self' data:;"

@@ -75,6 +75,7 @@ from . import (
     sentiment,
     start_screen,
     startup,
+    study_page,
     tasks,
     unfinished,
     volume,
@@ -110,6 +111,7 @@ from .logbook import SLOW, Entry, Logbook
 from .macro_alerts import MacroAlerts
 from .macro_sources import MacroSources
 from .pages import pages
+from .predictions import PastTests, Predictions, Workers
 from .prices import HIDDEN, HIDDEN_SECONDS, Broker, Offered, Prices, Source, UnknownSymbol
 from .restore import Restore, RestoreStatus, end_program
 from .settings import AppSettings, load_settings, save_settings
@@ -335,7 +337,9 @@ def create_app(
     macro_sources = MacroSources(database, yahoo)
     macro_alerts, reporter = MacroAlerts(database, macro_sources), macro_report.Reporter()
     explaining = analyst.Analyst()
-    study_prices = Study(database, yahoo, prices)
+    study_prices, workers = Study(database, yahoo, prices), Workers(config)
+    predicting, past_tests = Predictions(database, workers), PastTests(database, workers)
+    study_prices.then, predicting.then = predicting.prices_are_in, past_tests.first_time
     restore = Restore(config, end_program)
     tickets: dict[str, tuple[Path, float]] = {}  # file, and until when
     opened: set[asyncio.Task] = set()  # articles that are read because somebody opened them
@@ -351,6 +355,8 @@ def create_app(
             macro_sources,
             company_figures,
             study_prices,
+            predicting,
+            past_tests,
             rating_check,
             backup,
             updates,
@@ -444,6 +450,8 @@ def create_app(
             group.create_task(work.run())
             group.create_task(company_figures.run())
             group.create_task(study_prices.run())
+            group.create_task(predicting.run())
+            group.create_task(past_tests.run())
             group.create_task(calendar_sources.run())
             group.create_task(macro_sources.run())
             group.create_task(macro_alerts.run())
@@ -953,6 +961,59 @@ def create_app(
     async def macro_price(symbol: str, since: date | None = None) -> list[relations.Part]:
         return await relations.price(database.pool, symbol, since)
 
+    @app.get("/predictions")
+    async def newest_predictions() -> study_page.Today:
+        found = await study_page.today(database.pool)
+        found.state = study_page.State(
+            doing=predicting.doing or study_prices.doing,
+            problem=predicting.error or study_prices.error,
+            paused=predicting.paused or study_prices.paused,
+            next=predicting.next,
+            testing=past_tests.doing,
+        )
+        return found
+
+    @app.get("/predictions/history")
+    async def older_predictions(
+        filters: Annotated[study_page.Filters, Query()],
+    ) -> study_page.History:
+        return await study_page.history(database.pool, filters)
+
+    @app.get("/predictions/contest")
+    async def contest_of_models(
+        kind: study_page.Kind, ahead: study_page.Ahead, against: bool = False
+    ) -> study_page.Contest:
+        return await study_page.contest(database.pool, kind, ahead, against)
+
+    @app.get("/predictions/patterns")
+    async def patterns_of_model(
+        kind: study_page.Kind,
+        ahead: study_page.Ahead,
+        method: study_page.Method,
+        against: bool = False,
+        tests: bool = False,
+    ) -> study_page.Patterns:
+        return await study_page.patterns(database.pool, kind, ahead, against, method, tests=tests)
+
+    @app.get("/predictions/{id}")
+    async def one_prediction(id: int) -> study_page.Opened:
+        if (found := await study_page.opened(database.pool, id)) is None:
+            raise HTTPException(404, "There is no such prediction.")
+        return found
+
+    @app.get("/predictions/{id}/similar")
+    async def similar_predictions(
+        id: int, ahead: study_page.Ahead, method: study_page.Method, against: bool = False
+    ) -> list[study_page.Similar]:
+        return await study_page.similar(database.pool, id, ahead, against, method)
+
+    @app.put("/predictions/{id}/note")
+    async def note_on_prediction(
+        id: int, note: Annotated[str, Body(embed=True, max_length=5000)]
+    ) -> None:
+        if not await study_page.save_note(database.pool, id, note):
+            raise HTTPException(404, "There is no such prediction.")
+
     @app.get("/macro/reports")
     async def macro_reports() -> list[macro_report.Listed]:
         return await macro_report.listed(database.pool)
@@ -1043,6 +1104,7 @@ def create_app(
                     snapshot.calendar = calendar.version + calendar_sources.version
                     snapshot.bell, snapshot.unseen = bell.newest, bell.unseen
                     snapshot.macro = macro_sources.version
+                    snapshot.predictions = predicting.version + past_tests.version
                     snapshot.work = work.summary
                     snapshot.problem = any(t.state == "error" for t in work.list)
                     message = snapshot.model_dump_json()
@@ -1147,7 +1209,17 @@ def create_app(
             changes = {"history_paused": paused}
         elif task_id in ("sentiment", "comments"):
             changes = {"news_off": _with(saved.news_off, task_id, paused)}
-        elif task_id in ("news", "older_news", "calendar", "figures", "study", "backup", "updates"):
+        elif task_id in (
+            "news",
+            "older_news",
+            "calendar",
+            "figures",
+            "study",
+            "backup",
+            "updates",
+            "predictions",
+            "past_tests",
+        ):
             changes = {"paused_tasks": _with(saved.paused_tasks, task_id, paused)}
         else:
             raise HTTPException(404, "This task cannot be paused.")

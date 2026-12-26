@@ -44,7 +44,7 @@ class MigrationError(Exception):
     pass
 
 
-async def _init_connection(conn: asyncpg.Connection) -> None:
+async def prepare(conn: asyncpg.Connection) -> None:
     await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
 
 
@@ -203,7 +203,7 @@ class Database:
             max_size=8,
             timeout=5,
             command_timeout=30,
-            init=_init_connection,
+            init=prepare,
         )
         try:
             async with pool.acquire() as conn:

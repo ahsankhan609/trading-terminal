@@ -234,7 +234,7 @@ async def test_a_job_that_fails_is_tried_again_soon(database):
 
 
 async def test_paused_jobs_run_only_when_asked(database, monkeypatch):
-    monkeypatch.setattr("macro_terminal.jobs.AFTER_START", 0.0)
+    monkeypatch.setattr("macro_terminal.jobs.Job.after_start", 0.0)
     job = Daily(database)
     job.paused = True
     task = asyncio.create_task(job.run())

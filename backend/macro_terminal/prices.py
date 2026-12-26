@@ -176,6 +176,7 @@ class Snapshot(BaseModel):
     bell: int = 0  # the id of the newest alert
     unseen: int = 0  # how many alerts were not looked at yet
     macro: int = 0  # and for the Macro screen
+    predictions: int = 0  # and for the Predictions screen
     work: str = ""  # what goes on in the background, in a few words
     problem: bool = False  # `work` is about something that has stopped
 

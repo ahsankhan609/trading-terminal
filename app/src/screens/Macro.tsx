@@ -1,11 +1,10 @@
-import { useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { api, type Instrument } from "@/lib/api";
 import { dayText, isExtreme, type MacroPage, type Position, useLoaded } from "@/lib/macro";
 import { Countries } from "@/screens/macro/Countries";
 import { Chances, Fed, rangeText } from "@/screens/macro/Fed";
 import { FigureRow, Figures, GROUPS } from "@/screens/macro/Figures";
-import { type Language, LanguageContext, Say, Segments } from "@/screens/macro/parts";
+import { LanguageContext, Say, Segments, useLanguage } from "@/screens/macro/parts";
 import { Positions } from "@/screens/macro/Positions";
 import { Relations } from "@/screens/macro/Relations";
 import { Report } from "@/screens/macro/Report";
@@ -31,7 +30,7 @@ type Props = {
 
 /** The economy: what the Fed may do, key figures, big traders, and how markets hang together. */
 export function Macro({ part, onPart, version, instruments, timezone }: Props) {
-  const [language, setLanguage] = useState<Language>("urdu");
+  const [language, setLanguage] = useLanguage();
   const { data, error } = useLoaded(`${version}`, api.macro);
   const [tab, open = ""] = part.split("/") as [(typeof TABS)[number]["id"], string?];
   const loading = data && data.figures.every((f) => f.value === null);

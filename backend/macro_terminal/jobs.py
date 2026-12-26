@@ -26,6 +26,7 @@ class Job:
     id: str
     name: str
     about: str
+    after_start = AFTER_START
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -56,7 +57,7 @@ class Job:
     async def run(self) -> None:
         """Run until cancelled."""
         await self._restore()
-        self.next = self._due(datetime.now(UTC) + timedelta(seconds=AFTER_START))
+        self.next = self._due(datetime.now(UTC) + timedelta(seconds=self.after_start))
         while True:
             wait = (self.next - datetime.now(UTC)).total_seconds()
             with contextlib.suppress(TimeoutError):

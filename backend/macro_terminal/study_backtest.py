@@ -11,7 +11,7 @@ from math import erfc, sqrt
 import numpy as np
 
 from .study_facts import HORIZONS, Table
-from .study_models import BOTH, LOGISTIC, TREES, USUAL, Logistic, Trees, told_by_logistic
+from .study_models import BOTH, LOGISTIC, TREES, USUAL, Answer, Logistic, Trees, told_by_logistic
 
 FIRST_LOGISTIC = 2010  # learned from the years since 2007
 FIRST_TEST = 2013  # the trees with Logistic need years that Logistic predicted without seeing them
@@ -37,7 +37,7 @@ def targets(kind: str) -> list[Target]:
     return [Target(n, a) for a in against for n in HORIZONS]
 
 
-def _year(table: Table, year: int) -> tuple[np.ndarray, np.ndarray]:
+def of_year(table: Table, year: int) -> tuple[np.ndarray, np.ndarray]:
     """The rows to learn from, and those of the year."""
     start = np.datetime64(f"{year}-01-01")
     return table.day < start - GAP, (table.day >= start) & (
@@ -46,13 +46,13 @@ def _year(table: Table, year: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 def logistic_years(table: Table, target: Target, last: int) -> dict[str, np.ndarray]:
-    """What Logistic said each year. NaN before its first year."""
+    """What Logistic said each year, and why. NaN before its first year."""
     move, column = target.of(table), HORIZONS.index(target.ahead)
     n = len(table.day)
     found = {k: np.full(n, np.nan, np.float32) for k in ("chance", "low", "high", "usual")}
-    told = None
+    told = why = None
     for year in range(FIRST_LOGISTIC, last + 1):
-        before, now = _year(table, year)
+        before, now = of_year(table, year)
         before = before & ~np.isnan(move)
         if not now.any():
             continue
@@ -67,29 +67,31 @@ def logistic_years(table: Table, target: Target, last: int) -> dict[str, np.ndar
         rows = told_by_logistic(answer)
         if told is None:
             told = np.full((n, rows.shape[1]), np.nan, np.float32)
-        told[now] = rows
+            why = np.full(table.facts.shape, np.nan, np.float32)
+        told[now], why[now] = rows, answer.why
         found["chance"][now], found["usual"][now] = answer.chance, up.mean()
         found["low"][now], found["high"][now] = answer.low, answer.high
-    return found | {"told": told}
+    return found | {"told": told, "why": why}
 
 
 def trees_year(
-    table: Table, target: Target, year: int, told: np.ndarray, *, threads: int = 2
-) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    """The chance and the range of both kinds of trees, for the rows of the year. Both learn from
-    the same rows, so that only what Logistic said makes a difference."""
+    table: Table, target: Target, year: int, told: np.ndarray, *, threads: int = 2, why=False
+) -> dict[str, Answer]:
+    """What both kinds of trees say of the rows of the year. Both learn from the same rows, so
+    that only what Logistic said makes a difference."""
     move, column = target.of(table), HORIZONS.index(target.ahead)
-    before, now = _year(table, year)
+    before, now = of_year(table, year)
     before = before & ~np.isnan(move) & ~np.isnan(told[:, 0])
     trees, results = Trees(threads), {}
     for name in (TREES, BOTH):
         facts = table.facts if name == TREES else np.column_stack([table.facts, told])
-        chance = trees.chance(trees.learn(facts[before], move[before] > 0), facts[now]).chance
+        model = trees.learn(facts[before], move[before] > 0)
+        answer = trees.chance(model, facts[now], why=why)
         sizes = trees.learn_size(
             facts[before], table.sizes[before, column], move[before], table.day[before]
         )
-        _, low, high = trees.range(sizes, facts[now])
-        results[name] = (chance, low, high)
+        answer.size, answer.low, answer.high = trees.range(sizes, facts[now])
+        results[name] = answer
     return results
 
 

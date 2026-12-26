@@ -9,6 +9,18 @@ import { cn, mixed, paragraphs } from "@/lib/utils";
 export type Language = "urdu" | "english";
 export const LanguageContext = createContext<Language>("urdu");
 
+const LANGUAGE = "explain-language";
+
+/** The language of the explanations, the same on all pages, also after a restart. */
+export function useLanguage() {
+  const [language, setLanguage] = useState<Language>(() => (localStorage.getItem(LANGUAGE) === "english" ? "english" : "urdu"));
+  const change = (next: Language) => {
+    setLanguage(next);
+    localStorage.setItem(LANGUAGE, next);
+  };
+  return [language, change] as const;
+}
+
 /** A text in the language that is chosen above, in paragraphs when it is long. */
 export function Say({ words, className }: { words: Words; className?: string }) {
   const english = useContext(LanguageContext) === "english";

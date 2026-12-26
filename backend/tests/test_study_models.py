@@ -164,7 +164,8 @@ def test_no_year_learns_from_itself(world, monkeypatch):
     np.testing.assert_array_equal(first["chance"][now], second["chance"][now])
     again = backtest.trees_year(table, goal, 2014, second["told"])
     for name, answer in trees.items():
-        np.testing.assert_array_equal(answer[0], again[name][0])
+        for part in ("chance", "low", "high"):
+            np.testing.assert_array_equal(getattr(answer, part), getattr(again[name], part))
     end = table.day >= np.datetime64("2015-01-01")
     assert (first["chance"][end] != second["chance"][end]).any(), "2015 has learned from 2014"
 

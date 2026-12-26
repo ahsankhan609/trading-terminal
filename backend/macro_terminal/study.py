@@ -7,7 +7,8 @@ user trades. They only show here whether both mean the same company, and are nev
 import asyncio
 import logging
 import re
-from datetime import UTC, date, datetime, time, timedelta
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -20,12 +21,12 @@ from .index_members import ListUnreadable, Spell
 from .jobs import Job, JobFailed
 from .mt5 import Mt5RequestFailed, Mt5Unavailable
 from .prices import Prices
+from .study_markets import AMERICA, market_of, next_ready
 from .yahoo import DailyBar, Yahoo, YahooRefused, YahooUnavailable
 
 log = logging.getLogger(__name__)
 
 BEGINNING = date(2007, 1, 1)  # the list of changes goes back to here
-READY = time(22, 30)  # UTC: the American day is over and settled, in summer and winter
 LIST_EVERY = timedelta(days=7)
 OVERLAP = timedelta(days=10)  # asked for again each time, to see corrections and splits
 PAUSE = 1.0  # seconds between questions to Yahoo
@@ -100,32 +101,25 @@ def same_company(ours: str, theirs: str) -> bool:
     return a.startswith(b) or b.startswith(a) or SequenceMatcher(None, a, b).ratio() > 0.9
 
 
-def last_ready(now: datetime) -> datetime:
-    """When the prices of the last trading day were ready."""
-    ready = datetime.combine(now.date(), READY, UTC)
-    while ready > now or ready.weekday() > 4:
-        ready -= timedelta(days=1)
-    return ready
-
-
 class Study(Job):
     id = "study"
     name = "Prices to learn from"
-    about = "Daily prices of the Nasdaq 100 and of stock indices, for the predictions"
+    about = "Daily prices of the Nasdaq 100 and of stock indices, soon after each market closes"
+    after_start = 45.0  # the predictions of the last close wait for them
 
     def __init__(self, database: Database, yahoo: Yahoo, prices: Prices) -> None:
         super().__init__(database)
         self._yahoo = yahoo
         self._prices = prices
+        self.then: Callable[[], None] = lambda: None  # called when new prices are there
 
     def after(self, last: datetime) -> datetime:
-        due = last_ready(last) + timedelta(days=1)
-        while due.weekday() > 4:
-            due += timedelta(days=1)
-        return due
+        return next_ready(last)
 
     async def work(self) -> dict[str, Any]:
-        parts = [await self._list(), await self._from_yahoo(), await self._from_broker()]
+        parts = [await self._list(), await self._from_yahoo()]
+        self.then()
+        parts.append(await self._from_broker())
         return {"message": ". ".join(p for p in parts if p)}
 
     # ------------------------------------------------------------------ what there is
@@ -193,16 +187,22 @@ class Study(Job):
     # ---------------------------------------------------------------------- Yahoo
     async def _from_yahoo(self) -> str:
         """All years once, and then the new days of those that are predicted or needed for it."""
-        wanted = await self._database.pool.fetch(
+        now = datetime.now(UTC)
+        rows = await self._database.pool.fetch(
             "SELECT s.*, m.there, p.last FROM study_series s"
             " CROSS JOIN LATERAL (SELECT EXISTS (SELECT FROM index_members"
             "  WHERE series_id = s.id AND gone IS NULL) AS there) m"
             " CROSS JOIN LATERAL (SELECT max(day) AS last FROM study_prices"
             "  WHERE series_id = s.id AND source = 'yahoo') p"
-            " WHERE s.yahoo_at IS NULL OR ((s.kind <> 'share' OR m.there) AND s.yahoo_at < $1)"
-            " ORDER BY m.there DESC, s.kind, s.symbol",
-            last_ready(datetime.now(UTC)),
+            " WHERE s.yahoo_at IS NULL OR s.kind <> 'share' OR m.there"
+            " ORDER BY m.there DESC, s.kind, s.symbol"
         )
+        wanted = [
+            r
+            for r in rows
+            if r["yahoo_at"] is None
+            or r["yahoo_at"] < market_of(r["kind"], r["symbol"]).last_ready(now)
+        ]
         without, silent = 0, 0
         for n, row in enumerate(wanted, start=1):
             self.doing = f"{row['symbol']} from Yahoo ({n} of {len(wanted)})"
@@ -288,7 +288,7 @@ class Study(Job):
             " (SELECT FROM index_members m WHERE m.series_id = s.id AND m.gone IS NULL)"
             " ORDER BY s.kind, s.symbol"
         )
-        ready, missing, failed = last_ready(datetime.now(UTC)), [], []
+        ready, missing, failed = AMERICA.last_ready(datetime.now(UTC)), [], []
         for n, row in enumerate(rows, start=1):
             names = [row["symbol"]] if row["kind"] == "index" else []
             names = names or [row["symbol"] + market for market in MARKETS]

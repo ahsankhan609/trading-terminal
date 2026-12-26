@@ -357,8 +357,10 @@ def table(series: dict[tuple[str, str], Series], events: dict[str, np.ndarray], 
 
 
 # ---------------------------------------------------------------------- from the database
-async def load(db: asyncpg.Pool) -> tuple[dict[tuple[str, str], Series], dict[str, np.ndarray]]:
-    """All of Yahoo's prices, and the days of the big events."""
+async def load(
+    db: asyncpg.Pool | asyncpg.Connection, since: date | None = None
+) -> tuple[dict[tuple[str, str], Series], dict[str, np.ndarray]]:
+    """All of Yahoo's prices, or those of the last years, and the days of the big events."""
     rows = await db.fetch(
         "SELECT id, kind, symbol FROM study_series s WHERE problem IS NULL"
         " AND EXISTS (SELECT FROM study_prices WHERE series_id = s.id AND source = 'yahoo')"
@@ -368,9 +370,12 @@ async def load(db: asyncpg.Pool) -> tuple[dict[tuple[str, str], Series], dict[st
     for row in rows:
         found = await db.fetch(
             "SELECT day, open, high, low, close, volume, dividend FROM study_prices"
-            " WHERE series_id = $1 AND source = 'yahoo' ORDER BY day",
+            " WHERE series_id = $1 AND source = 'yahoo' AND day >= $2 ORDER BY day",
             row["id"],
+            since or date(1990, 1, 1),
         )
+        if not found:
+            continue
         day = np.array([r[0] for r in found], dtype="datetime64[D]")
         numbers = np.array([[r[i] or 0 for i in range(1, 7)] for r in found], dtype=float).T
         member = None
@@ -378,8 +383,8 @@ async def load(db: asyncpg.Pool) -> tuple[dict[tuple[str, str], Series], dict[st
             member = np.zeros(len(day), dtype=bool)
             for spell in spells:
                 if spell["series_id"] == row["id"]:
-                    since, gone = spell["joined"], spell["gone"]
-                    member |= (day >= np.datetime64(max(since, date(1990, 1, 1)))) & (
+                    joined, gone = spell["joined"], spell["gone"]
+                    member |= (day >= np.datetime64(max(joined, date(1990, 1, 1)))) & (
                         day < np.datetime64(gone or date(2100, 1, 1))
                     )
         series[row["kind"], row["symbol"]] = Series(

@@ -112,7 +112,11 @@ class Answer:
 class Logistic:
     def __init__(self, facts: np.ndarray):
         self.scale = Scale(facts)
-        self.columns = [NAMES.index(n) for n in SIZES]
+        self.columns = self.columns_of()
+
+    @staticmethod
+    def columns_of() -> list[int]:
+        return [NAMES.index(n) for n in SIZES]
 
     def learn(self, facts: np.ndarray, up: np.ndarray) -> np.ndarray:
         return _fit_logistic(self.scale(facts), up)

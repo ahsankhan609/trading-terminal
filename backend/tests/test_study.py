@@ -7,7 +7,8 @@ from macro_terminal import index_members, study
 from macro_terminal.candles import Candle
 from macro_terminal.index_members import ListUnreadable, Spell
 from macro_terminal.jobs import JobFailed
-from macro_terminal.study import Study, last_ready, same_company
+from macro_terminal.study import Study, same_company
+from macro_terminal.study_markets import AMERICA, next_ready
 from macro_terminal.yahoo import DailyBar, DailyBars, YahooRefused, YahooUnavailable, parse_daily
 
 MEMBERS = """Text {| class="wikitable"
@@ -107,12 +108,13 @@ def test_an_old_ticker_can_belong_to_another_company(ours, theirs, same):
     assert same_company(ours, theirs) is same
 
 
-def test_prices_are_ready_after_the_american_day():
+def test_prices_are_read_after_each_market_closes():
     friday = datetime(2026, 12, 25, 22, 30, tzinfo=UTC)
-    assert last_ready(datetime(2026, 12, 27, 9, tzinfo=UTC)) == friday
-    assert last_ready(friday) == friday
-    assert last_ready(friday - timedelta(minutes=1)) == friday - timedelta(days=1)
-    assert Study(None, None, None).after(friday) == friday + timedelta(days=3)
+    after = Study(None, None, None).after
+    tokyo = datetime(2026, 12, 28, 6, 30, tzinfo=UTC)
+    assert after(friday) == next_ready(friday)
+    assert after(friday) < tokyo + timedelta(minutes=1), "Sydney and Tokyo are first on Monday"
+    assert after(datetime(2026, 12, 28, 19, tzinfo=UTC)) == friday + timedelta(days=3)
 
 
 def chart(days, *, end, events=None, name="Apple Inc."):
@@ -146,7 +148,7 @@ def test_only_days_that_are_over_are_kept():
 
 
 NOW = datetime.now(UTC)
-LAST = last_ready(NOW).date()
+LAST = AMERICA.last_ready(NOW).date()
 
 
 def bars(*closes, dividend=None):
@@ -221,7 +223,10 @@ async def saved(db, symbol, source="yahoo"):
 
 async def test_all_years_once_and_then_only_the_new_days(world):
     before = await world.db.fetchval("SELECT count(*) FROM instruments")
+    called = []
+    world.job.then = lambda: called.append(len(world.prices.asked))
     message = (await world.job.work())["message"]
+    assert called == [0], "the predictions do not wait for the broker"
     assert "2 price series are up to date, 1 have no prices" in message
     assert "other prices than Yahoo for AAPL" in message, "50 there and 100 here"
     assert await saved(world.db, "AAPL") == [100, 101, 102]

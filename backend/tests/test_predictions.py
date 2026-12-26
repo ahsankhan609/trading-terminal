@@ -1,0 +1,464 @@
+"""The whole way from prices to the page, with invented prices and small models."""
+
+import asyncio
+import json
+from datetime import UTC, date, datetime, timedelta
+
+import asyncpg
+import httpx
+import numpy as np
+import pytest
+from conftest import TOKEN
+
+from macro_terminal import (
+    predictions,
+    study_backtest,
+    study_learn,
+    study_models,
+    study_page,
+    study_worker,
+)
+from macro_terminal import study_facts as facts
+from macro_terminal.api import create_app
+from macro_terminal.jobs import JobFailed
+from macro_terminal.predictions import PastTests, Predictions, Workers
+from macro_terminal.study_learn import COLUMNS, METHODS
+from macro_terminal.study_markets import AMERICA
+from macro_terminal.study_models import Trees
+from macro_terminal.study_words import FACTS, all_labels
+
+NOW = datetime.now(UTC)
+LAST = AMERICA.last_ready(NOW).date()  # the last day that New York has closed
+FACTORS = ("VIX", "DXY", "US10Y", "US3M", "GOLD", "WTI", "SEMIS", "CREDIT", "BONDS")
+SHARES = tuple(f"S{i:02}" for i in range(12))
+STARTED = NOW - timedelta(minutes=5)
+
+
+@pytest.fixture(autouse=True)
+def small_models(monkeypatch):
+    first = LAST.year - 3
+    monkeypatch.setattr(study_models, "ROUNDS", 8)
+    monkeypatch.setattr(study_backtest, "FIRST_LOGISTIC", first)
+    monkeypatch.setattr(study_worker, "FIRST_TEST", LAST.year - 1)
+    monkeypatch.setattr(study_worker, "SHOWN_SINCE", LAST.year)
+
+
+def weekdays(until, years=5):
+    days = np.arange(
+        until - timedelta(days=365 * years), until + timedelta(days=1), dtype="datetime64[D]"
+    )
+    return [d.item() for d in days[np.is_busday(days)]]
+
+
+async def add_series(db, symbol, kind, seed, *, days, read_at=NOW):
+    rng = np.random.default_rng(seed)
+    close = 100 * np.exp(np.cumsum(rng.normal(0.0002, 0.01, len(days))))
+    id = await db.fetchval(
+        "INSERT INTO study_series (symbol, kind, name, yahoo_symbol, broker_symbol, yahoo_at)"
+        " VALUES ($1, $2, $1, $1, $1 || '.NAS', $3) RETURNING id",
+        *(symbol, kind, read_at),
+    )
+    rows = [
+        (id, "yahoo", d, float(c), float(c) * 1.01, float(c) * 0.99, float(c), 1000)
+        for d, c in zip(days, close, strict=True)
+    ]
+    columns = ["series_id", "source", "day", "open", "high", "low", "close", "volume"]
+    await db.copy_records_to_table("study_prices", records=rows, columns=columns)
+    if kind == "share":
+        await db.execute(
+            "INSERT INTO index_members (series_id, joined) VALUES ($1, '2000-1-1')", id
+        )
+    return id
+
+
+@pytest.fixture
+async def db(database):
+    """Twelve shares, two indices and what they are compared with, until the last close."""
+    days = weekdays(LAST)
+    async with database.pool.acquire() as conn:
+        names = [("index", "USTEC"), ("index", "US500"), *(("factor", f) for f in FACTORS)]
+        names += [("share", s) for s in SHARES]
+        for n, (kind, symbol) in enumerate(names):
+            await add_series(conn, symbol, kind, n, days=days)
+        yield conn
+
+
+@pytest.fixture
+def said(capsys):
+    def read():
+        return [json.loads(line) for line in capsys.readouterr().out.splitlines() if line[0] == "{"]
+
+    return read
+
+
+LEARNED: list[tuple] = []  # by the first test that needs it, for all others
+
+
+@pytest.fixture
+async def learned(db, said):
+    """The first models are there."""
+    columns = ["kind", "live", "number", "learned_until", "rows", "facts", "usual", "models"]
+    if not LEARNED:
+        await study_worker.learn(db)
+        rows = await db.fetch("SELECT * FROM study_versions")
+        LEARNED.extend(tuple(r[c] for c in columns) for r in rows)
+    else:
+        await db.copy_records_to_table("study_versions", records=LEARNED, columns=columns)
+    said()
+
+
+async def another_day(db, *, without=()):
+    """The next weekday has closed, and its prices are read."""
+    last = await db.fetchval("SELECT max(day) FROM study_prices")
+    day = weekdays(last + timedelta(days=4))
+    day = next(d for d in day if d > last)
+    await db.execute(
+        "INSERT INTO study_prices (series_id, source, day, open, high, low, close, volume)"
+        " SELECT p.series_id, 'yahoo', $1, close, close * 1.02, close * 0.99, close * 1.01, 1000"
+        " FROM study_prices p JOIN study_series s ON s.id = p.series_id"
+        " WHERE p.day = $2 AND s.symbol <> ALL($3::text[])",
+        *(day, last, list(without)),
+    )
+    return day
+
+
+async def test_it_learns_predicts_and_checks(db, database, learned, said):
+    await study_worker.learn(db)
+    assert said()[-1]["message"] == "", "only once"
+
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == len(SHARES) + 2
+    assert await db.fetchval("SELECT count(*) FROM study_predictions") == 12 * 6 * 3 + 2 * 3 * 3
+    rows = await db.fetch("SELECT DISTINCT day, live, made_at > $1 AS now FROM study_moments", NOW)
+    assert [tuple(r) for r in rows] == [(LAST, True, True)]
+    assert await db.fetchval("SELECT bool_and(low < high AND chance > 0 AND chance < 1) FROM"
+                             " study_predictions")  # fmt: skip
+
+    # A second run on the same evening adds nothing.
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == 0
+    assert said() == []
+
+    # The next close decides the first of the three days.
+    day = await another_day(db)
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["judged"] == len(SHARES) + 2
+    results = await db.fetch("SELECT DISTINCT ahead, day, late, round(move::numeric, 4) AS move"
+                             " FROM study_results")  # fmt: skip
+    assert [tuple(r)[:3] for r in results] == [(1, day, False)]
+    assert float(results[0]["move"]) == pytest.approx(np.log(1.01), abs=1e-4)
+
+    page = await study_page.today(database.pool)
+    assert len(page.rows) == len(SHARES) + 2
+    assert page.versions[0].kind == "share"
+    share = next(r for r in page.rows if r.kind == "share")
+    assert len(share.said) == 18
+    assert share.results[0].other == pytest.approx(np.log(1.01), abs=1e-4)
+
+
+async def test_nothing_is_ever_changed(db, learned, said):
+    await study_worker.daily(db, STARTED)
+    await another_day(db)
+    await study_worker.daily(db, STARTED)
+    for change in (
+        "UPDATE study_moments SET close = 1",
+        "UPDATE study_predictions SET chance = 0.9",
+        "UPDATE study_results SET move = 1",
+        "DELETE FROM study_moments WHERE live",
+    ):
+        with pytest.raises(asyncpg.PostgresError):
+            await db.execute(change)
+    # Nobody can write one for a time in the past either.
+    await db.execute(
+        "INSERT INTO study_moments (series_id, version_id, live, day, made_at, close, seen)"
+        " SELECT series_id, version_id, true, day - 100, '2020-1-1', 1, seen FROM study_moments"
+        " LIMIT 1"
+    )
+    assert await db.fetchval("SELECT min(made_at) FROM study_moments") > NOW
+
+
+async def test_a_prediction_after_the_next_opening_is_missed(db, database, learned, said):
+    """The computer was off for three days."""
+    await db.execute("UPDATE study_versions SET learned_at = now() - interval '20 days'")
+    await db.execute("DELETE FROM study_prices WHERE day > $1", LAST - timedelta(days=16))
+    old = await db.fetchval("SELECT max(day) FROM study_prices")
+    days = [old] + [await another_day(db) for _ in range(3)]
+    await db.execute("DELETE FROM study_prices WHERE day = $1 AND series_id ="
+                     " (SELECT id FROM study_series WHERE symbol = 'S03')", days[1])  # fmt: skip
+    await study_worker.daily(db, NOW)
+    assert said()[-1]["made"] == 0, "nothing starts from a close of two weeks ago"
+    rows = await db.fetch(
+        "SELECT s.symbol, m.day, m.reason FROM study_missed m"
+        " JOIN study_series s ON s.id = m.series_id WHERE m.day >= $1",
+        old,
+    )
+    assert {r["day"] for r in rows} == set(days[:-1])
+    reasons = {(r["symbol"], r["day"]): r["reason"] for r in rows}
+    assert reasons["USTEC", days[1]] == study_worker.CLOSED
+    assert reasons["S03", days[1]] == study_worker.NO_PRICE
+    before = len(rows)
+    await study_worker.daily(db, NOW)
+    assert said()[-1]["missed"] == 0
+    assert await db.fetchval("SELECT count(*) FROM study_missed WHERE day >= $1", old) == before
+
+    page = await study_page.today(database.pool)
+    assert page.rows == [] and {m.day for m in page.missed} <= set(days)
+    listed = await study_page.history(database.pool, study_page.Filters())
+    assert listed.count == 0
+    assert sum(len(m.symbols) for m in listed.missed) >= before
+
+
+async def test_it_waits_until_everything_it_looks_at_is_final(db, learned, said):
+    old = AMERICA.ready(LAST) - timedelta(hours=1)
+    await db.execute("UPDATE study_series SET yahoo_at = $1 WHERE symbol = 'VIX'", old)
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == 0
+    await db.execute("UPDATE study_series SET yahoo_at = now()")
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == len(SHARES) + 2
+
+
+async def test_the_last_years_give_the_same_facts_as_all_years(db):
+    since = LAST - study_worker.ENOUGH
+    # One share joined lately. That must not shorten the prices of the others, or its own.
+    lately = LAST - timedelta(days=9)
+    await db.execute(
+        "UPDATE index_members SET joined = $1"
+        " WHERE series_id = (SELECT min(id) FROM study_series WHERE kind = 'share')",
+        lately,
+    )
+    (some, events), (every, _) = [await facts.load(db, d) for d in (since, None)]
+    first, *_ = weekdays(LAST)
+    assert {s.day[0].item() for s in every.values()} == {first}
+    assert {s.day[0].item() for s in some.values()} == {
+        min(d for d in weekdays(LAST) if d >= since)
+    }
+    short, long = [facts.table(series, events, "share") for series in (some, every)]
+    a, b = short.facts[short.day == short.day.max()], long.facts[long.day == long.day.max()]
+    np.testing.assert_allclose(a, b, rtol=1e-3, atol=1e-4)
+
+
+async def test_saved_models_say_the_same(db):
+    table = facts.table(*await facts.load(db), "index")
+    trees = Trees()
+    learned = study_learn.learn_all(table, "index", trees, lambda *_: None)
+    again = study_learn.unpack(study_learn.pack(learned))
+    for one, other in zip(learned, again, strict=True):
+        first = study_learn.answers(one, table.facts[-20:], trees)
+        second = study_learn.answers(other, table.facts[-20:], trees)
+        for name in METHODS.values():
+            for part in ("chance", "low", "high", "why"):
+                np.testing.assert_allclose(
+                    getattr(first[name], part), getattr(second[name], part), rtol=1e-6, atol=1e-9
+                )
+
+
+async def test_past_years(db, database, learned, said):
+    await study_worker.tests(db)
+    years = await db.fetch("SELECT kind, number, models FROM study_versions WHERE NOT live")
+    assert {(r["kind"], r["number"]) for r in years} == {
+        (k, y) for k in ("share", "index") for y in (LAST.year - 1, LAST.year)
+    }
+    assert all(r["models"] is None for r in years)
+    first = await db.fetchval("SELECT min(day) FROM study_moments WHERE NOT live")
+    assert first.year == LAST.year, "older years are only added up"
+    # The sums of the days are the same as those of the single rows.
+    whole = await db.fetchrow(
+        "SELECT sum(count) AS rows, sum(hits) AS hits FROM study_test_days WHERE kind = 'share'"
+        " AND NOT against AND ahead = 1 AND method = 2 AND day >= $1",
+        first,
+    )
+    single = await db.fetchrow(
+        "SELECT count(*) AS rows, count(*) FILTER (WHERE (p.chance > 0.5) = (r.move > 0)) AS hits"
+        " FROM study_moments m JOIN study_series s ON s.id = m.series_id AND s.kind = 'share'"
+        " JOIN study_predictions p ON p.moment_id = m.id AND NOT against AND p.ahead = 1"
+        " AND method = 2 JOIN study_results r ON r.moment_id = m.id AND r.ahead = 1"
+    )
+    assert tuple(whole) == tuple(single)
+    counted = await db.fetchval("SELECT sum(count) FROM study_test_chances WHERE kind = 'share'"
+                                " AND NOT against AND ahead = 1 AND method = 2")  # fmt: skip
+    assert counted == await db.fetchval("SELECT sum(count) FROM study_test_days WHERE"
+                                        " kind = 'share' AND NOT against AND ahead = 1"
+                                        " AND method = 2")  # fmt: skip
+    said()
+    await study_worker.tests(db)
+    assert len(said()) == 1, "nothing is tested twice"
+
+    pool = database.pool
+    contest = await study_page.contest(pool, "share", 1, True)
+    assert contest.scores == [] and contest.winner is None, "tests never count"
+    assert {y.year for y in contest.years} == {LAST.year - 1, LAST.year}
+    assert (await study_page.patterns(pool, "share", 1, True, 2, tests=False)).rows == 0
+    found = await study_page.patterns(pool, "share", 1, True, 2, tests=True)
+    assert {p.id for p in found.patterns} >= {"chance", "agree", "side", "symbol"}
+    for pattern in found.patterns:
+        if pattern.id != "earnings":
+            assert sum(p.rows for p in pattern.parts) == found.rows
+
+    filters = study_page.Filters(tests=True, method=3, against=True, symbol="s01")
+    everything = await study_page.history(pool, filters)
+    parts = {
+        came: (await study_page.history(pool, filters.model_copy(update={"came": came}))).count
+        for came in ("right", "wrong", "open")
+    }
+    assert sum(parts.values()) == everything.count > 0
+    assert {r.symbol for r in everything.rows} == {"S01"}
+    assert (await study_page.history(pool, study_page.Filters())).count == 0, "live only"
+
+    late = everything.rows[0]
+    opened = await study_page.opened(pool, late.id)
+    assert opened.row.live is False
+    assert len(opened.why) == 18 and all(len(w.reasons) == 5 for w in opened.why)
+    assert len(opened.facts) == len(facts.NAMES)
+    assert opened.bars[-1].day >= late.day
+    alike = await study_page.similar(pool, late.id, 1, True, 2)
+    assert [s.of for s in alike] == ["instrument", "all"]
+    assert alike[0].rows <= alike[1].rows
+
+
+async def test_the_users_note(db, database, learned, said):
+    await study_worker.daily(db, STARTED)
+    id = await db.fetchval("SELECT min(id) FROM study_moments")
+    pool = database.pool
+    assert await study_page.save_note(pool, id, " Watch it. ")
+    assert (await study_page.opened(pool, id)).note == "Watch it."
+    assert await study_page.save_note(pool, id, "")
+    assert (await study_page.opened(pool, id)).note == ""
+    assert not await study_page.save_note(pool, 10**9, "x")
+    assert await study_page.opened(pool, 10**9) is None
+
+
+async def test_the_addresses_of_the_page(db, db_config, learned, said):
+    await study_worker.daily(db, STARTED)
+    app = create_app(db_config)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app),
+            base_url="http://api",
+            headers={"X-MT-Token": TOKEN},
+        ) as client,
+    ):
+        for _ in range(200):
+            if (await client.get("/health")).json()["state"] == "connected":
+                break
+            await asyncio.sleep(0.05)
+
+        async def get(path, expected=200):
+            answer = await client.get(f"/predictions{path}")
+            assert answer.status_code == expected, answer.text
+            return answer.json()
+
+        rows = (await get(""))["rows"]
+        assert len(rows) == len(SHARES) + 2
+        found = await get("/history?ahead=2&against=true&method=3&symbol=s01&tests=true&came=open")
+        assert [r["symbol"] for r in found["rows"]] == ["S01"]
+        assert (await get("/contest?kind=share&ahead=1&against=true"))["winner"] is None
+        assert (await get("/patterns?kind=index&ahead=3&method=1&tests=true"))["rows"] == 0
+        id = found["rows"][0]["id"]
+        assert (await get(f"/{id}"))["row"]["symbol"] == "S01"
+        assert len(await get(f"/{id}/similar?ahead=1&method=2")) == 2
+        saved = await client.put(f"/predictions/{id}/note", json={"note": "Mine"})
+        assert saved.status_code == 200
+        assert (await get(f"/{id}"))["note"] == "Mine"
+
+        await get("/999999", 404)
+        for wrong in ("ahead=4", "method=0", "kind=coin", "since=soon", "symbol=" + "x" * 50):
+            await get(f"/history?{wrong}", 422)
+        await get("/history?symbol=%27%3B%20DROP%20TABLE%20news")
+        too_long = await client.put(f"/predictions/{id}/note", json={"note": "x" * 5001})
+        assert too_long.status_code == 422
+
+
+def test_nobody_wins_by_luck():
+    rng = np.random.default_rng(1)
+    day = np.repeat(np.arange("2026-01-01", "2026-04-11", dtype="datetime64[D]"), 20)
+    move = rng.normal(0, 1, len(day))
+    coin = {f"c{m}": rng.uniform(0.45, 0.55, len(day)) for m in METHODS}
+    found = {"day": day, "move": move, "usual": np.full(len(day), 0.5), **coin}
+    assert study_page._winner(found) is None
+    found["c2"] = np.where(move > 0, 0.6, 0.4)
+    assert study_page._winner(found) == 2
+
+
+def test_all_that_a_model_sees_has_words():
+    assert list(FACTS) == list(facts.NAMES)
+    labels = all_labels()
+    assert len(labels) == len(COLUMNS)
+    for words in labels:
+        assert words.english and any("\u0600" < c < "\u06ff" for c in words.urdu) or words.english
+    seen = [1.0] * len(facts.NAMES)
+    for name in facts.NAMES:
+        assert FACTS[name][2](1.0).english
+    assert study_page.words.facts(seen)[0].value.english == "+1.0 usual moves"
+    assert study_page.words.facts([float("nan")] * len(seen))[0].value is None
+
+
+# ---------------------------------------------------------------------- the tasks
+async def test_the_worker_is_a_process_of_its_own(database, db_config):
+    told = []
+    said = await Workers(db_config).run("tests", told.append)
+    assert said == {"message": "It waits for the first models"} == told[-1]
+
+
+async def test_a_worker_that_stops_is_reported(database, db_config, caplog):
+    with pytest.raises(JobFailed, match="Details are in the log"):
+        await Workers(db_config).run("nonsense", lambda _: None)
+    assert "ValueError" in caplog.text
+    assert db_config.db_password.get_secret_value() not in caplog.text
+
+
+class Told:
+    def __init__(self):
+        self.asked = []
+
+    async def run(self, what, tell):
+        self.asked.append(what)
+        tell({"doing": "Working", "done": 1, "total": 2})
+        return {"message": f"{what} is done"}
+
+
+async def test_prices_start_the_predictions_unless_they_are_paused(database):
+    workers = Told()
+    job, tests = Predictions(database, workers), PastTests(database, workers)
+    job.then = tests.first_time
+    task = asyncio.create_task(job.run())
+    await asyncio.sleep(0.2)
+    job.paused = True
+    job.prices_are_in()
+    await asyncio.sleep(0.2)
+    assert workers.asked == []
+    job.paused = False
+    job.prices_are_in()
+    async with asyncio.timeout(5):
+        while job.last is None:
+            await asyncio.sleep(0.05)
+    task.cancel()
+    assert workers.asked == ["learn", "daily"]
+    assert job.result["message"] == "learn is done. daily is done"
+    assert job.version == 1
+    assert tests._now.is_set(), "the past years come after the first predictions"
+    await tests.once()
+    tests._now.clear()
+    tests.first_time()
+    assert not tests._now.is_set(), "only once"
+
+
+async def test_the_past_waits_until_the_models_have_learned(database, monkeypatch):
+    monkeypatch.setattr(predictions, "LOOK_AGAIN", 0.05)
+    workers = Told()
+    tests = PastTests(database, workers)
+    task = asyncio.create_task(tests.once())
+    await asyncio.sleep(0.3)
+    assert workers.asked == [] and tests.running and "Waits" in tests.doing
+    await Predictions(database, workers).once()
+    async with asyncio.timeout(5):
+        await task
+    assert workers.asked == ["learn", "daily", "tests"]
+
+
+def test_a_day_is_missed_only_by_those_that_were_there():
+    world = study_worker.World({}, {}, {("share", "S"): {"id": 1}}, {1: [(date(2020, 1, 1), LAST)]})
+    assert world.present("share", "S", LAST - timedelta(days=1))
+    assert not world.present("share", "S", LAST), "it has left"
+    assert world.present("index", "DE40", LAST)

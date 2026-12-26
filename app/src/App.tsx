@@ -23,6 +23,7 @@ import { Calendar } from "@/screens/Calendar";
 import { Macro } from "@/screens/Macro";
 import { Markets } from "@/screens/Markets";
 import { NewsFeed } from "@/components/NewsFeed";
+import { Predictions } from "@/screens/Predictions";
 import { Planned } from "@/screens/Planned";
 import { Settings, type Tab, TABS } from "@/screens/Settings";
 import { Startup } from "@/screens/Startup";
@@ -108,15 +109,18 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
     setPart(next || "overview");
     setScreen("macro");
   }, []);
+  const [predicted, setPredicted] = useState((first.screen === "predictions" && first.part) || "today");
   useEffect(() => {
     const now = SCREENS.find((s) => s.id === screen)!;
     document.title = screen === "markets" ? "Macro Terminal" : `${now.name} · Macro Terminal`;
-    show(screenPath(screen, screen === "macro" && part !== "overview" ? part : screen === "settings" ? tab : ""));
-  }, [screen, part, tab]);
+    const inside = screen === "macro" && part !== "overview" ? part : screen === "predictions" && predicted !== "today" ? predicted : screen === "settings" ? tab : "";
+    show(screenPath(screen, inside));
+  }, [screen, part, predicted, tab]);
   useEffect(() => onBack((page) => {
     if (page.kind !== "main") return;
     setScreen(page.screen);
     if (page.screen === "macro") setPart(page.part || "overview");
+    if (page.screen === "predictions") setPredicted(page.part || "today");
     if (page.screen === "settings") setTab(settingsTab(page.part));
   }), []);
   const showNews = useCallback(() => setScreen("news"), []);
@@ -231,6 +235,8 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
               <Calendar version={live?.calendar} timezone={settings.timezone ?? systemTimezone} asked={asked} onShown={eventShown} />
             ) : screen === "macro" ? (
               <Macro part={part} onPart={setPart} version={live?.macro} instruments={instruments} timezone={settings.timezone ?? systemTimezone} />
+            ) : screen === "predictions" ? (
+              <Predictions part={predicted} onPart={setPredicted} version={live?.predictions} timezone={settings.timezone ?? systemTimezone} />
             ) : screen === "settings" ? (
               <Settings
                 settings={settings}

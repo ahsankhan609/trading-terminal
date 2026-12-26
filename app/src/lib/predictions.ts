@@ -1,0 +1,139 @@
+import type { Words } from "@/lib/macro";
+
+export type Kind = "share" | "index";
+/** What is asked: which days ahead, up or down or against the Nasdaq 100, and which model answers. */
+export type Goal = { kind: Kind; ahead: number; against: boolean; method: number };
+
+export type Said = { ahead: number; against: boolean; method: number; chance: number; low: number; high: number };
+export type Result = { ahead: number; day: string; move: number; other: number | null; late: boolean };
+export type Prediction = {
+  id: number;
+  kind: Kind;
+  symbol: string;
+  name: string;
+  /** The close that it starts from. */
+  day: string;
+  made_at: string;
+  /** False: a test of a past year. */
+  live: boolean;
+  close: number;
+  said: Said[];
+  results: Result[];
+  noted: boolean;
+};
+export type Version = { kind: Kind; number: number; learned_until: string; learned_at: string; rows: number };
+export type MissedDay = { kind: Kind; day: string; reason: string; symbols: string[] };
+export type Honest = { kind: Kind; against: boolean; ahead: number; method: number; step: number; count: number; came_true: number };
+export type NewestPredictions = {
+  state: { doing: string; problem: string; paused: boolean; next: string | null; testing: string };
+  versions: Version[];
+  rows: Prediction[];
+  missed: MissedDay[];
+  too_new: string[];
+  honest: Honest[];
+};
+
+export type Came = "" | "right" | "wrong" | "open";
+export type HistoryFilters = Omit<Goal, "kind"> & { kind: Kind | ""; symbol: string; came: Came; since: string; until: string; tests: boolean; skip: number };
+export type PredictionHistory = { count: number; rows: Prediction[]; missed: MissedDay[] };
+
+export type Score = {
+  method: number;
+  rows: number;
+  days: number;
+  right: number;
+  usual_right: number;
+  lead: number;
+  luck: number;
+  error: number;
+  usual_error: number;
+  inside: number;
+  spread: number | null;
+};
+export type YearScore = Pick<Score, "method" | "rows" | "days" | "right" | "usual_right" | "inside" | "spread"> & { year: number };
+export type Contest = { scores: Score[]; days: number; enough_days: number; winner: number | null; since: string | null; years: YearScore[] };
+
+export type PatternPart = { name: string; rows: number; days: number; right: number; usual_right: number; said: number; few: boolean };
+export type Patterns = { rows: number; days: number; patterns: { id: string; parts: PatternPart[] }[] };
+
+export type Reason = { label: Words; value: Words | null; points: number };
+export type SeenFact = { name: string; group: string; label: Words; value: Words | null };
+export type OpenedPrediction = {
+  row: Prediction;
+  version: Version;
+  /** How often it went up before, in 1, 2 and 3 days. Then the same against the index. */
+  usual: number[];
+  why: { ahead: number; against: boolean; method: number; reasons: Reason[] }[];
+  facts: SeenFact[];
+  groups: Record<string, Words>;
+  more: { news?: number; mood?: number; earnings?: string };
+  bars: { day: string; open: number; high: number; low: number; close: number }[];
+  note: string;
+};
+export type Similar = { of: "instrument" | "all"; rows: number; days: number; live: number; right: number | null; move: number | null };
+
+export const METHODS = [
+  { id: 1, name: "Logistic" },
+  { id: 2, name: "LightGBM + Logistic" },
+  { id: 3, name: "LightGBM" },
+];
+export const USUAL = "Usual direction";
+export const methodName = (id: number) => METHODS.find((m) => m.id === id)?.name ?? USUAL;
+export const KINDS: { id: Kind; name: string }[] = [
+  { id: "share", name: "Nasdaq 100 shares" },
+  { id: "index", name: "Indices" },
+];
+
+type Asked = Pick<Goal, "ahead" | "against" | "method">;
+export const saidOf = (row: Prediction, goal: Asked) =>
+  row.said.find((s) => s.ahead === goal.ahead && s.against === goal.against && s.method === goal.method);
+
+/** What came true for this goal, as a logarithm. */
+export function moveOf(row: Prediction, goal: Pick<Goal, "ahead" | "against">): number | null {
+  const result = row.results.find((r) => r.ahead === goal.ahead);
+  if (!result) return null;
+  if (!goal.against) return result.move;
+  return result.other === null ? null : result.move - result.other;
+}
+export const wasRight = (chance: number, move: number) => chance > 0.5 === move > 0;
+
+export const chanceText = (chance: number, digits = 1) => `${(chance * 100).toFixed(digits)}%`;
+/** A logarithm as a change: "+1.25%" */
+export function changeText(log: number, digits = 2) {
+  const percent = (Math.exp(log) - 1) * 100;
+  const clean = Number(percent.toFixed(digits)) === 0 ? 0 : percent;
+  return `${clean < 0 ? "−" : "+"}${Math.abs(clean).toFixed(digits)}%`;
+}
+export function priceText(price: number) {
+  const digits = price >= 10_000 ? 0 : price >= 2000 ? 1 : 2;
+  return price.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+/** The points of a chance, with their sign: "+2.1" */
+export const pointsText = (points: number) => `${points < 0 ? "−" : "+"}${Math.abs(points).toFixed(1)}`;
+
+const NEARLY_EVEN = 0.03; // a chance this near to 50 % says next to nothing
+export const toneOf = (chance: number) =>
+  Math.abs(chance - 0.5) < NEARLY_EVEN ? "text-muted-foreground" : chance > 0.5 ? "text-positive" : "text-destructive";
+
+const STEPS = 20;
+const ENOUGH_TESTS = 200;
+/** How often the direction came true in the tests, when a model gave such a chance. */
+export function honestChance(honest: Honest[], goal: Goal, chance: number): number | null {
+  const step = Math.min(STEPS - 1, Math.floor(chance * STEPS));
+  const found = honest.find((h) =>
+    h.kind === goal.kind && h.against === goal.against && h.ahead === goal.ahead && h.method === goal.method && h.step === step);
+  if (!found || found.count < ENOUGH_TESTS) return null;
+  return chance > 0.5 ? found.came_true : 1 - found.came_true;
+}
+
+/** The next days on which shares are traded. Of the holidays it knows only the two that all exchanges have. */
+export function nextDays(day: string, count: number): string[] {
+  const found: string[] = [];
+  const at = new Date(day);
+  while (found.length < count) {
+    at.setUTCDate(at.getUTCDate() + 1);
+    const next = at.toISOString().slice(0, 10);
+    if (at.getUTCDay() % 6 !== 0 && !/-(12-25|01-01)$/.test(next)) found.push(next);
+  }
+  return found;
+}

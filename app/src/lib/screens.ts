@@ -3,6 +3,7 @@ export const SCREENS = [
   { id: "news", name: "News", code: "NEWS" },
   { id: "calendar", name: "Calendar", code: "CAL" },
   { id: "macro", name: "Macro", code: "MACRO" },
+  { id: "predictions", name: "Predictions", code: "PRED" },
   { id: "knowledge", name: "Knowledge", code: "KNOW", phase: 7, summary: "Your library, semantic search and the knowledge graph." },
   { id: "capture", name: "Capture", code: "CAP", phase: 7, summary: "Save articles, PDFs, files and X posts." },
   { id: "settings", name: "Settings", code: "SET" },

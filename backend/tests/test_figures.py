@@ -129,7 +129,7 @@ async def test_a_paused_job_that_is_due_rests(database, monkeypatch):
             type(self).looks += 1
             return False
 
-    monkeypatch.setattr("macro_terminal.jobs.AFTER_START", -5)
+    monkeypatch.setattr("macro_terminal.jobs.Job.after_start", -5)
     job = Paused(database)
     job.last = datetime.now(UTC) - timedelta(days=9)
     task = asyncio.create_task(job.run())
