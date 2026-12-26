@@ -47,7 +47,7 @@ export function LayoutMenu(props: Props) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={cn("flex h-8 items-center gap-2 border-r px-3 hover:bg-muted", open && "bg-muted")}
+        className={cn("flex h-8 items-center gap-2 rounded-none border-r px-3 hover:bg-muted", open && "bg-muted")}
       >
         <GridIcon id={props.tab.grid} /> Layout
       </button>

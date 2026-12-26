@@ -112,7 +112,7 @@ export function ChartWindow() {
                   aria-pressed={t.id === cell.timeframe}
                   onClick={() => changeCell(shown.key, cell.key, { timeframe: t.id })}
                   className={cn(
-                    "h-8 shrink-0 border-r px-3 hover:bg-muted",
+                    "h-8 shrink-0 rounded-none border-r px-3 hover:bg-muted",
                     t.id === cell.timeframe && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
                   )}
                 >
@@ -129,7 +129,7 @@ export function ChartWindow() {
                 localStorage.setItem(NEWS, String(!news));
                 setNews(!news);
               }}
-              className="flex h-8 items-center gap-2 border-r px-3 hover:bg-muted"
+              className="flex h-8 items-center gap-2 rounded-none border-r px-3 hover:bg-muted"
             >
               <Bolt className={cn("h-3.5 w-2.5", news ? "fill-news" : "fill-muted-foreground")} />
               <span className={cn(!news && "text-muted-foreground")}>News</span>
@@ -142,7 +142,7 @@ export function ChartWindow() {
                 localStorage.setItem(EVENTS, String(!events));
                 setEvents(!events);
               }}
-              className="flex h-8 items-center gap-2 border-r px-3 hover:bg-muted"
+              className="flex h-8 items-center gap-2 rounded-none border-r px-3 hover:bg-muted"
             >
               <CalendarIcon className={events ? "text-primary" : "text-muted-foreground"} />
               <span className={cn(!events && "text-muted-foreground")}>Events</span>

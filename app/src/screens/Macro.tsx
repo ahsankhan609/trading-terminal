@@ -47,7 +47,7 @@ export function Macro({ part, onPart, version, instruments, timezone }: Props) {
                 role="tab"
                 aria-selected={t.id === tab}
                 onClick={() => onPart(t.id)}
-                className={cn("-mb-px h-8 border-b-2 border-transparent px-3 text-muted-foreground hover:text-foreground", t.id === tab && "border-primary font-semibold text-primary hover:text-primary")}
+                className={cn("-mb-px h-8 rounded-none border-b-2 border-transparent px-3 text-muted-foreground hover:text-foreground", t.id === tab && "border-primary font-semibold text-primary hover:text-primary")}
               >
                 {t.name}
               </button>

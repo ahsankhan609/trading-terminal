@@ -173,7 +173,7 @@ function DailyChart({ bars, card, timezone }: { bars: Bar[]; card: InstrumentCar
       handleScroll: { mouseWheel: false }, // the wheel moves the page
       handleScale: { mouseWheel: false },
     });
-    const [up, down] = [colour("--positive"), colour("--destructive")];
+    const [up, down] = [colour("--candle-up"), colour("--candle-down")];
     const candles = chart.addSeries(CandlestickSeries, {
       upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false,
       priceFormat: { type: "price", precision: decimals, minMove: 10 ** -decimals },
@@ -295,7 +295,7 @@ function Coming({ page, timezone }: { page: InstrumentPage; timezone: string }) 
     <ul>
       {page.coming.map((event) => (
         <li key={event.id}>
-          <button type="button" title="Opens the calendar" onClick={() => void openEvent(event)} className="flex w-full items-baseline gap-3 border-b py-1.5 text-left hover:bg-muted">
+          <button type="button" title="Opens the calendar" onClick={() => void openEvent(event)} className="flex w-full items-baseline gap-3 rounded-none border-b py-1.5 text-left hover:bg-muted">
             <Bars importance={event.importance} />
             <span className="min-w-0 flex-1">
               {event.currency} {event.title}
@@ -328,7 +328,7 @@ function ItsNews({ which: { symbol, watched } }: { which: Which }) {
           <button
             type="button"
             onClick={() => openNews(item.id, watched ? symbol : "").catch((e) => setFailed(String(e)))}
-            className="w-full border-b py-1.5 text-left hover:bg-muted"
+            className="w-full rounded-none border-b py-1.5 text-left hover:bg-muted"
           >
             <span className="flex gap-3 text-sm text-muted-foreground">
               <span>{ago(item.published_at, now)}</span>

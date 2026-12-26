@@ -114,7 +114,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   useEffect(() => {
     const theme = getComputedStyle(document.documentElement);
     const colour = (name: string) => theme.getPropertyValue(name).trim();
-    const colours = { up: colour("--positive"), down: colour("--destructive") };
+    const colours = { up: colour("--candle-up"), down: colour("--candle-down") };
     const fontFamily = CHART_FONT;
     const fontSize = Math.round(parseFloat(theme.fontSize) * 0.85);
     const chart = createChart(box.current!, {
@@ -173,7 +173,8 @@ export const PriceChart = memo(function PriceChart(props: Props) {
       feed,
       box.current!,
       {
-        ...colours,
+        up: colour("--positive"), // the measure writes in them
+        down: colour("--destructive"),
         fontFamily,
         fontSize,
         textHeight: height,

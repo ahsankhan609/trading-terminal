@@ -20,6 +20,8 @@
   --muted-foreground: #9aa3b8;
   --positive: #3fcf8e;
   --destructive: #ff7b80;
+  --candle-up: #22a06b; /* candles and volume: deeper, as a whole body in the text colour looks pale */
+  --candle-down: #e5484d;
   --urgent: #ff9a57;
   --news: #c99bf5;
   --second: #5cc8e0;
@@ -86,8 +88,9 @@
   }
   :focus-visible { outline: 2px solid var(--accent-hue); outline-offset: -1px; }
   button:not(:disabled), select, a { cursor: pointer; }
-  /* Controls are round also where a screen draws them itself. */
-  :where(button, select, input, textarea) { border-radius: var(--radius-md); }
+  /* Controls are round also where a screen draws them itself. Not in :where, which would lose
+     to Tailwind's own "border-radius: 0". Joined controls say rounded-none. */
+  button, select, input, textarea { border-radius: var(--radius-md); }
   :where(button, a, input, select, textarea, [role="option"]) {
     transition: color var(--fade) var(--ease), background-color var(--fade) var(--ease), border-color var(--fade) var(--ease), filter var(--fade) var(--ease);
   }

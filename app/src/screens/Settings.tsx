@@ -210,7 +210,7 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
               aria-selected={t.id === tab}
               onClick={() => onTab(t.id)}
               className={cn(
-                "-mb-px h-8 border-b-2 border-transparent px-4 text-muted-foreground hover:text-foreground",
+                "-mb-px h-8 rounded-none border-b-2 border-transparent px-4 text-muted-foreground hover:text-foreground",
                 t.id === tab && "border-primary font-semibold text-primary hover:text-primary",
               )}
             >

@@ -88,7 +88,7 @@ export function DrawingWindow({ shape, feed, decimals, daily, side, onChange, on
               role="tab"
               aria-selected={t === tab}
               onClick={() => setTab(t)}
-              className={cn("-mb-px h-9 border-b-2 border-transparent hover:text-primary", t === tab && "border-primary text-primary")}
+              className={cn("-mb-px h-9 rounded-none border-b-2 border-transparent hover:text-primary", t === tab && "border-primary text-primary")}
             >
               {t}
             </button>

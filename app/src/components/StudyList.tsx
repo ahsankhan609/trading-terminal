@@ -22,7 +22,7 @@ export function AddIndicator({ indicators, studies, onStudies, onDaily }: MenuPr
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={cn("h-8 border-r px-3 hover:bg-muted", open && "bg-muted")}
+        className={cn("h-8 rounded-none border-r px-3 hover:bg-muted", open && "bg-muted")}
       >
         <span aria-hidden className="text-positive">+</span> Indicator
       </button>
@@ -39,7 +39,7 @@ export function AddIndicator({ indicators, studies, onStudies, onDaily }: MenuPr
                   i.add();
                   setOpen(false);
                 }}
-                className="w-full border-b px-3 py-2 text-left hover:bg-muted"
+                className="w-full rounded-none border-b px-3 py-2 text-left hover:bg-muted"
               >
                 <span className="font-semibold">{i.name}</span>
                 <span className="block text-muted-foreground">{i.description}</span>

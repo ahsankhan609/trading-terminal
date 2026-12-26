@@ -90,7 +90,7 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2">
         <button type="button" aria-label={`The ${span.unit} before`} onClick={() => setSpan({ ...span, offset: span.offset - 1 })} className={step}>‹</button>
-        <div role="group" aria-label="Which days" className="flex border">
+        <div role="group" aria-label="Which days" className="flex overflow-hidden rounded-md border">
           {SPANS.map(({ label, span: s }) => {
             const active = s.unit === span.unit && s.offset === span.offset;
             return (
@@ -99,7 +99,7 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSpan(s)}
-                className={cn("h-8 px-3 hover:bg-muted", active && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
+                className={cn("h-8 rounded-none px-3 hover:bg-muted", active && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
               >
                 {label}
               </button>
@@ -238,7 +238,7 @@ function Row({ event, timezone, now, isNext, active, onOpen }: RowProps) {
       type="button"
       aria-current={active || undefined}
       onClick={onOpen}
-      className={cn(COLUMNS, "w-full border-b border-l-2 border-l-transparent py-1.5 text-left hover:bg-muted", isNext && "border-l-primary", active && "border-l-primary bg-muted")}
+      className={cn(COLUMNS, "w-full rounded-none border-b border-l-2 border-l-transparent py-1.5 text-left hover:bg-muted", isNext && "border-l-primary", active && "border-l-primary bg-muted")}
     >
       <span className="whitespace-nowrap text-muted-foreground">{event.tentative && "~"}{clock(event, timezone)}</span>
       <span className="font-semibold">{event.currency}</span>

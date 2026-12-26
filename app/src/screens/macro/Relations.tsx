@@ -89,7 +89,7 @@ function Matrix({ data, window, pair, onPair }: { data: RelationsData; window: n
                       aria-label={`${row.name} and ${column.name}: ${number}`}
                       title={`${row.name} and ${column.name}: ${data.windows.map((d, n) => `${d} days ${p.values[n] === null ? "–" : Math.round(p.values[n]! * 100)}`).join(", ")}`}
                       onClick={() => onPair([row.id, column.id])}
-                      className={cn("relative h-8 w-9 hover:outline hover:outline-primary", p.changed && "border border-foreground", open && "outline-2 outline-primary")}
+                      className={cn("relative h-8 w-9 rounded-none hover:outline hover:outline-primary", p.changed && "border border-foreground", open && "outline-2 outline-primary")}
                     >
                       <span aria-hidden className={cn("absolute inset-0", value > 0 ? "bg-second" : "bg-primary")} style={{ opacity: Math.abs(value) * 0.6 }} />
                       <span className="relative">{number < 0 ? `−${-number}` : number}</span>
@@ -164,7 +164,7 @@ function AfterResults({ version }: { version: number | undefined }) {
                         type="button"
                         aria-pressed={i === open}
                         onClick={() => setOpen(i)}
-                        className={cn("relative h-8 w-full px-2 hover:outline hover:outline-primary", i.chance ? "text-muted-foreground opacity-60" : "font-semibold", i === open && "outline-2 outline-primary")}
+                        className={cn("relative h-8 w-full rounded-none px-2 hover:outline hover:outline-primary", i.chance ? "text-muted-foreground opacity-60" : "font-semibold", i === open && "outline-2 outline-primary")}
                       >
                         {!i.chance && <span aria-hidden className={cn("absolute inset-0", i.average > 0 ? "bg-positive" : "bg-destructive")} style={{ opacity: 0.15 + largest(i) * 0.4 }} />}
                         <span className="relative">{formatPercent(i.average)}</span>

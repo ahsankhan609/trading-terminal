@@ -27,14 +27,14 @@ type Choice<T> = { id: T; name: string };
 
 export function Segments<T extends string | number>({ label, choices, value, onChange }: { label: string; choices: Choice<T>[]; value: T; onChange: (value: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="flex w-fit border">
+    <div role="group" aria-label={label} className="flex w-fit overflow-hidden rounded-md border">
       {choices.map(({ id, name }) => (
         <button
           key={id}
           type="button"
           aria-pressed={id === value}
           onClick={() => onChange(id)}
-          className={cn("h-8 px-3 whitespace-nowrap hover:bg-muted", id === value && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
+          className={cn("h-8 rounded-none px-3 whitespace-nowrap hover:bg-muted", id === value && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
         >
           {name}
         </button>
