@@ -1,4 +1,4 @@
-import type { Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, Similar } from "@/lib/predictions";
+import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, Similar } from "@/lib/predictions";
 import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -766,6 +766,7 @@ export const api = {
   predictionContest: (kind: Kind, ahead: number, against: boolean) => request<Contest>("GET", `/predictions/contest?${new URLSearchParams({ kind, ahead: `${ahead}`, against: `${against}` })}`),
   predictionPatterns: ({ kind, ahead, against, method }: Goal, tests: boolean) =>
     request<Patterns>("GET", `/predictions/patterns?${new URLSearchParams({ kind, ahead: `${ahead}`, against: `${against}`, method: `${method}`, tests: `${tests}` })}`),
+  chartPredictions: (symbol: string, ahead: number) => request<Calls>("GET", `/predictions/chart?${new URLSearchParams({ symbol, ahead: `${ahead}` })}`),
   prediction: (id: number) => request<OpenedPrediction>("GET", `/predictions/${id}`),
   similarPredictions: (id: number, { ahead, against, method }: Goal) =>
     request<Similar[]>("GET", `/predictions/${id}/similar?${new URLSearchParams({ ahead: `${ahead}`, against: `${against}`, method: `${method}` })}`),

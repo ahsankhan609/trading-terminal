@@ -6,7 +6,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 ![Markets: the watchlist, the US 500 with its change today, this week and this month, and its news](docs/markets.png)
 
-> **Version 0.5.2, in development.** A personal project for one user. It only reads prices and never places an order. Nothing in it is financial advice.
+> **Version 0.5.3, in development.** A personal project for one user. It only reads prices and never places an order. Nothing in it is financial advice.
 
 **[Set it up](docs/SET-UP.md)** · [The data and its limits](docs/DATA.md) · [How the predictions work](docs/MODELS.md) · [What changed](CHANGELOG.md) · [Roadmap](#roadmap)
 
@@ -56,6 +56,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 ![Predictions: the likely range of each share after 1, 2 and 3 days, by three models](docs/predictions.png)
 
 - After each close, three models say where the shares of the Nasdaq 100 and 21 stock indices may be after 1, 2 and 3 trading days, with their reasons in English or Urdu.
+- On the charts, triangles show where a model said Buy or Sell. Point at one to see what each model said, why, and what came.
 - Every prediction is kept and can never be changed. The models compete, and only live results count.
 - **Honest result so far:** in tests on 14 years, the likely range held as it should, but no model found the direction more often than the simple rule "the usual direction". [All details](docs/MODELS.md).
 
@@ -130,8 +131,9 @@ When a newer release is on GitHub, "Update now" in Settings > System and backup 
 | 3 | Live news with sentiment and alerts | 0.4.0 | Done |
 | 4 | Economic calendar, macro data, chances of rate decisions | 0.5.0 | Done, live speeches in Urdu come later |
 | | The app in the browser, in Docker | 0.5.2 | Done |
+| | First predictions, as a trial, also on the charts | 0.5.3 | Done |
 | 5 | The complete page for each instrument, with more figures and related instruments | 0.6.0 | Next. A first page is there |
-| 6 | Signals with probabilities, backtesting, portfolio risk | 0.7.0 | Planned. The first predictions run as a trial |
+| 6 | Signals with probabilities, backtesting, portfolio risk | 0.7.0 | Planned |
 | 7 | Article capture, semantic search, knowledge graph | 0.8.0 | Planned |
 
 ## For developers

@@ -21,6 +21,7 @@ import type { Cell } from "@/chart/tabs";
 import { type Anchor, DAILY, type Shape, type Tool, TOOLS, type XY } from "@/chart/tools";
 import { lookOf, useDrawings, useTemplates } from "@/chart/useDrawings";
 import { zoomPrices } from "@/chart/wheel";
+import { type CallChoice, CallsLegend, ChartCalls, useCalls } from "@/components/ChartCalls";
 import { ChartEvents } from "@/components/ChartEvents";
 import { ChartNews } from "@/components/ChartNews";
 import { IconButton, ViewButtons } from "@/components/ChartTools";
@@ -74,6 +75,9 @@ type Props = {
   /** The important events of the calendar are shown on the chart. */
   events: boolean;
   eventsVersion?: number;
+  /** What the models predicted, as triangles. */
+  calls: CallChoice;
+  callsVersion?: number;
   onTool: (tool: Tool | null) => void;
   onStudies: (cell: string, studies: Study[]) => void;
 };
@@ -84,7 +88,7 @@ type Parts = { chart: IChartApi; feed: Feed; studies: Studies; countdown: Countd
 type Writing = { at: Anchor; place: XY };
 
 export const PriceChart = memo(function PriceChart(props: Props) {
-  const { cell, instrument, quote, timezone, indicators, link, active, visible, several, drawing, news, newsVersion, events, eventsVersion, onTool } = props;
+  const { cell, instrument, quote, timezone, indicators, link, active, visible, several, drawing, news, newsVersion, events, eventsVersion, calls, callsVersion, onTool } = props;
   const { key, timeframe, studies } = cell;
   const { tool, magnet, hidden } = drawing;
   const onStudies = (next: Study[]) => props.onStudies(key, next);
@@ -95,6 +99,8 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   const [, setDrawn] = useState(0);
   const { symbol, price_decimals: decimals } = instrument;
   const drawings = useDrawings(symbol);
+  // In a weekly candle there would be five of them.
+  const found = useCalls(symbol, calls, calls.shown && visible && secondsOf(timeframe) <= 86400, callsVersion);
   const [selected, setSelected] = useState<string | null>(null);
   useTemplates(); // new drawings need them
   const [editing, setEditing] = useState<Shape | null>(null); // with the changes that are not confirmed yet
@@ -477,6 +483,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
             </div>
           )}
           {legends(false)}
+          {found && Boolean(found.calls.length) && <CallsLegend found={found} choice={calls} />}
         </div>
         {state?.hasVolume && parts.current && shown && (
           <div className="pointer-events-none absolute left-2 z-10 rounded-sm bg-card/80" style={{ top: topOf(parts.current.volume()) }}>
@@ -533,6 +540,9 @@ export const PriceChart = memo(function PriceChart(props: Props) {
         {/* In a weekly candle there is always something, so there the marks would say nothing. */}
         {events && visible && Boolean(state?.count) && parts.current && secondsOf(timeframe) <= 86400 && (
           <ChartEvents chart={parts.current.chart} feed={parts.current.feed} box={box} symbol={symbol} version={eventsVersion} timezone={timezone} />
+        )}
+        {found && Boolean(state?.count) && parts.current && (
+          <ChartCalls chart={parts.current.chart} feed={parts.current.feed} box={box} found={found} choice={calls} busy={Boolean(drawing.tool)} />
         )}
         <ViewButtons shown={low} onZoom={zoom} onScroll={scroll} onReset={reset} />
         {fixed && (

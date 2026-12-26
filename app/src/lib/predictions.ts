@@ -72,6 +72,17 @@ export type OpenedPrediction = {
 };
 export type Similar = { of: "instrument" | "all"; rows: number; days: number; live: number; right: number | null; move: number | null };
 
+/** What the models said at the end of one day, for the chart of the instrument. */
+export type Call = { id: number; day: string; at: string; live: boolean; /** To rise, in the order of METHODS. */ chances: number[]; move: number | null; late: boolean };
+export type TestScore = { method: number; right: number; usual_right: number; since: number; until: number };
+export type Calls = { kind: Kind | null; calls: Call[]; scores: TestScore[] };
+
+export type Side = "buy" | "sell" | "hold";
+export const BUY = 0.53;
+export const SELL = 0.47;
+/** The numbers in the database are rounded, so 53 % can be a little less. */
+export const sideOf = (chance: number): Side => (chance >= BUY - 1e-6 ? "buy" : chance <= SELL + 1e-6 ? "sell" : "hold");
+
 export const METHODS = [
   { id: 1, name: "Logistic" },
   { id: 2, name: "LightGBM + Logistic" },

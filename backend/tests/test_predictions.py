@@ -315,6 +315,41 @@ async def test_past_years(db, database, learned, said):
     assert [s.of for s in alike] == ["instrument", "all"]
     assert alike[0].rows <= alike[1].rows
 
+    # On a chart: the share around the clock has the predictions of the usual one.
+    await add_to_watchlist(db, "S01.NAS-24", "S01.NAS-24")
+    chart = await study_page.calls(pool, "S01.NAS-24", 1)
+    assert chart.kind == "share"
+    assert [c.day for c in chart.calls] == sorted(r.day for r in await all_rows(pool, filters))
+    last = next(c for c in chart.calls if c.id == late.id)
+    said_then = [s.chance for s in late.said if s.ahead == 1 and not s.against]
+    assert last.chances == pytest.approx(said_then)
+    assert last.at == AMERICA.closing(late.day) and not last.live
+    assert [s.method for s in chart.scores] == [1, 2, 3]
+    assert (chart.scores[0].since, chart.scores[0].until) == (LAST.year - 1, LAST.year)
+    await study_worker.daily(db, STARTED)
+    after = (await study_page.calls(pool, "S01.NAS-24", 1)).calls
+    assert after[-1].live and len({c.day for c in after}) == len(after), (
+        "a live one replaces a test"
+    )
+    assert (await study_page.calls(pool, "GOLD", 1)).kind is None
+
+
+async def add_to_watchlist(db, symbol, broker_symbol):
+    await db.execute(
+        "INSERT INTO instruments (symbol, name, asset_class, price_decimals, broker_symbol, feed,"
+        " sort_order) VALUES ($1, $1, 'stock', 2, $2, 'icmarkets', 99)",
+        *(symbol, broker_symbol),
+    )
+
+
+async def all_rows(pool, filters):
+    rows = []
+    while page := (
+        await study_page.history(pool, filters.model_copy(update={"skip": len(rows)}))
+    ).rows:
+        rows += page
+    return rows
+
 
 async def test_the_users_note(db, database, learned, said):
     await study_worker.daily(db, STARTED)
@@ -362,6 +397,11 @@ async def test_the_addresses_of_the_page(db, db_config, learned, said):
         assert saved.status_code == 200
         assert (await get(f"/{id}"))["note"] == "Mine"
 
+        await add_to_watchlist(db, "S01", "S01.NAS")
+        assert len((await get("/chart?symbol=S01&ahead=3"))["calls"]) == 1
+        assert (await get("/chart?symbol=GOLD&ahead=1"))["kind"] is None
+        await get("/chart?symbol=nothing&ahead=1", 404)
+        await get("/chart?symbol=S01&ahead=4", 422)
         await get("/999999", 404)
         for wrong in ("ahead=4", "method=0", "kind=coin", "since=soon", "symbol=" + "x" * 50):
             await get(f"/history?{wrong}", 422)

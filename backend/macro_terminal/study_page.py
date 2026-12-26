@@ -12,6 +12,7 @@ from . import study_words as words
 from .study_backtest import judge, lead
 from .study_facts import MIN_HISTORY, NAMES
 from .study_learn import METHODS
+from .study_markets import market_of
 
 Kind = Literal["share", "index"]
 Ahead = Annotated[int, Field(ge=1, le=3)]
@@ -470,6 +471,71 @@ async def patterns(
         if parts:
             result.append(Pattern(id=id, parts=parts))
     return Patterns(rows=len(up), days=len(np.unique(found["day"])), patterns=result)
+
+
+# ---------------------------------------------------------------------- on a chart
+class Call(BaseModel):
+    """What the models said at the end of one day."""
+
+    id: int
+    day: date
+    at: datetime  # the close that it starts from
+    live: bool
+    chances: list[float]  # to rise, one of each model, in the order of METHODS
+    move: float | None  # what came, as a logarithm
+    late: bool
+
+
+class TestScore(BaseModel):
+    """How often a model found the direction in all tests of such instruments."""
+
+    method: int
+    right: float
+    usual_right: float
+    since: int  # the first year
+    until: int
+
+
+class Calls(BaseModel):
+    kind: Kind | None  # none: nothing is predicted for this instrument
+    calls: list[Call]
+    scores: list[TestScore]
+
+
+async def calls(db: asyncpg.Pool, symbol: str, ahead: int) -> Calls:
+    """Up or down for the candles of one instrument, the oldest first."""
+    # The broker offers some shares also around the clock, with "-24" behind their name.
+    series = await db.fetchrow(
+        "SELECT s.id, s.kind, s.symbol FROM study_series s JOIN instruments i"
+        " ON regexp_replace(s.broker_symbol, '-24$', '')"
+        " = regexp_replace(i.broker_symbol, '-24$', '')"
+        " WHERE i.symbol = $1 AND s.kind IN ('share', 'index')",
+        symbol,
+    )
+    if series is None:
+        return Calls(kind=None, calls=[], scores=[])
+    kind, market = series["kind"], market_of(series["kind"], series["symbol"])
+    rows = await db.fetch(
+        "SELECT DISTINCT ON (m.day) m.id, m.day, m.live, r.move, coalesce(r.late, false) AS late,"
+        " (SELECT array_agg(p.chance ORDER BY p.method) FROM study_predictions p"
+        "  WHERE p.moment_id = m.id AND p.ahead = $2 AND NOT p.against) AS chances"
+        " FROM study_moments m LEFT JOIN study_results r ON r.moment_id = m.id AND r.ahead = $2"
+        " WHERE m.series_id = $1 ORDER BY m.day, m.live DESC",  # a live one counts more than a test
+        *(series["id"], ahead),
+    )
+    scores = await db.fetch(
+        "SELECT method, sum(hits)::float / sum(count) AS right,"
+        " sum(usual_hits)::float / sum(count) AS usual_right,"
+        " extract(year FROM min(day))::int AS since, extract(year FROM max(day))::int AS until"
+        " FROM study_test_days WHERE kind = $1 AND ahead = $2 AND NOT against"
+        " GROUP BY method ORDER BY method",
+        *(kind, ahead),
+    )
+    return Calls(
+        kind=kind,
+        calls=[Call(**r, at=market.closing(r["day"])) for r in rows],
+        scores=[TestScore(**s) for s in scores],
+    )
 
 
 # ---------------------------------------------------------------------- one prediction

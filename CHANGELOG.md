@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-27
+
+Three models now predict the shares of the Nasdaq 100 and 21 stock indices for 1 to 3 trading days, on a page of their own and as triangles on the charts. It is a trial to look at, not something to trade on: in the tests, no model beat the simple rule "the usual direction".
+
 ### Added
 
 - A Predictions screen, as a trial and without advice. After each market closes, three models say where the shares of the Nasdaq 100 and 21 stock indices may be after 1, 2 and 3 trading days: a likely range, the chance to rise, and for shares the chance to beat the Nasdaq 100. In the tests on past years, no model found the direction more often than the simple rule "the usual direction", and the page says so.
@@ -11,6 +15,7 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 - For each prediction: the strongest reasons in English or Urdu, the chart with the likely range and what came, how similar earlier ones ended, and a note of your own.
 - A contest between the models. Only live predictions count, and nobody wins before 60 trading days, or when the lead can be luck.
 - Tests of every year since 2013, each by models that learned only from the years before it. The predictions of 2025 and 2026 can be opened one by one.
+- The predictions on the charts, as a trial: a green triangle for Buy, a red one for Sell and a grey dot for Hold, for the model and the days that you choose. Live ones are filled, tests are outlines. Point at one for the score, the chance and the main reason of each model, and for what really came.
 
 ### Changed
 
@@ -262,6 +267,7 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.5.3]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.3
 [0.5.2]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.2
 [0.5.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.1
 [0.5.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.0

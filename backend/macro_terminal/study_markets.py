@@ -19,8 +19,11 @@ class Market(NamedTuple):
     def opening(self, day: date) -> datetime:
         return datetime.combine(day, self.opens, self.zone).astimezone(UTC)
 
+    def closing(self, day: date) -> datetime:
+        return datetime.combine(day, self.closes, self.zone).astimezone(UTC)
+
     def ready(self, day: date) -> datetime:
-        return datetime.combine(day, self.closes, self.zone).astimezone(UTC) + SETTLED
+        return self.closing(day) + SETTLED
 
     def last_ready(self, now: datetime) -> datetime:
         """When the prices of the last trading day were ready."""

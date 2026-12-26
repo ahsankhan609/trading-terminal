@@ -44,7 +44,7 @@ export class Feed {
   private wanted: View | null = null; // what another chart shows, while that is not loaded here
   private price: { value: number; time: number } | null = null;
   private readonly clock: (time: number) => number;
-  private readonly seconds: number;
+  readonly seconds: number;
 
   constructor(
     private readonly chart: IChartApi,

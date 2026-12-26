@@ -995,6 +995,11 @@ def create_app(
     ) -> study_page.Patterns:
         return await study_page.patterns(database.pool, kind, ahead, against, method, tests=tests)
 
+    @app.get("/predictions/chart")
+    async def predictions_on_a_chart(symbol: str, ahead: study_page.Ahead) -> study_page.Calls:
+        await instrument_of(symbol)  # it has to be known
+        return await study_page.calls(database.pool, symbol, ahead)
+
     @app.get("/predictions/{id}")
     async def one_prediction(id: int) -> study_page.Opened:
         if (found := await study_page.opened(database.pool, id)) is None:

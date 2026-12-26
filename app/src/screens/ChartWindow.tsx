@@ -5,6 +5,7 @@ import { activeCell, type Cell, gridOf, nameOf, shownCells, type Tab, useTabs } 
 import type { Tool } from "@/chart/tools";
 import { lookOf, useDrawings } from "@/chart/useDrawings";
 import { Toolbar } from "@/components/ChartTools";
+import { type CallChoice, CallsMenu, useCallChoice } from "@/components/ChartCalls";
 import { CalendarIcon } from "@/components/ChartEvents";
 import { Bolt } from "@/components/NewsFeed";
 import { FocusIcon, FOCUS_KEYS, LeaveFocus, useFocusMode } from "@/components/Focus";
@@ -51,6 +52,7 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
   const [focus, toggleFocus] = useFocusMode();
   const [news, setNews] = useState(() => localStorage.getItem(NEWS) !== "false");
   const [events, setEvents] = useState(() => localStorage.getItem(EVENTS) !== "false");
+  const [calls, setCalls] = useCallChoice();
   const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
   const onTool = useCallback((tool: Tool | null) => {
     setDrawing((d) => ({ ...d, tool, hidden: tool ? false : d.hidden }));
@@ -168,6 +170,7 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
               <CalendarIcon className={events ? "text-primary" : "text-muted-foreground"} />
               <span className={cn(!events && "text-muted-foreground")}>Events</span>
             </button>
+            <CallsMenu choice={calls} onChoice={setCalls} />
             <LayoutMenu
               key={shown.key}
               tab={shown}
@@ -198,8 +201,9 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
                     quotes={t === shown ? live?.quotes : undefined}
                     newsVersion={t === shown ? live?.news : undefined}
                     eventsVersion={t === shown ? live?.calendar : undefined}
+                    callsVersion={t === shown ? live?.predictions : undefined}
                     named={focus} // no bar above says which chart it is
-                    {...{ instruments, indicators, timezone, drawing, news, events, onTool, changeCell, activate }}
+                    {...{ instruments, indicators, timezone, drawing, news, events, calls, onTool, changeCell, activate }}
                   />
                 ))}
             </main>
@@ -343,6 +347,8 @@ type ChartsProps = {
   newsVersion?: number;
   events: boolean;
   eventsVersion?: number;
+  calls: CallChoice;
+  callsVersion?: number;
   onTool: (tool: Tool | null) => void;
   changeCell: (tab: string, cell: string, next: Partial<Omit<Cell, "key">>) => void;
   activate: (tab: string, cell: string) => void;
