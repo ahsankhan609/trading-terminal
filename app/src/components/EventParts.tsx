@@ -14,7 +14,7 @@ export function Bars({ importance }: { importance: CalendarEvent["importance"] }
   return (
     <span role="img" aria-label={`${found.label} importance`} title={`${found.label} importance`} className="inline-flex items-end gap-0.5">
       {[1, 2, 3].map((n) => (
-        <span key={n} className={cn("w-1", n <= found.bars ? found.tone : "bg-border")} style={{ height: 3 + n * 3 }} />
+        <span key={n} className={cn("w-1", n <= found.bars ? found.tone : "bg-input")} style={{ height: 3 + n * 3 }} />
       ))}
     </span>
   );

@@ -27,7 +27,7 @@ const STATE_LABEL = { live: "", delayed: "late", idle: "idle", stale: "old" };
 const STATE_DOT = { live: "bg-positive", delayed: "bg-urgent", idle: "bg-muted-foreground", stale: "bg-destructive" };
 /** Symbol, price, and the change of today in points and percent. Narrower in a small window. */
 const COLUMNS =
-  "grid grid-cols-[minmax(0,1fr)_5.5rem_5rem_4.25rem] gap-2 px-2.5 max-[1100px]:grid-cols-[minmax(0,1fr)_5rem_4.25rem_3.75rem] max-[1100px]:gap-1.5";
+  "grid grid-cols-[minmax(0,1fr)_5.25rem_4.75rem_4.25rem] gap-2 px-2.5 max-[1100px]:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem_3.75rem] max-[1100px]:gap-1.5";
 
 function Row({ instrument: i, quote, active, timezone, onSelect }: {
   instrument: Instrument;
@@ -50,7 +50,13 @@ function Row({ instrument: i, quote, active, timezone, onSelect }: {
     >
       <span className="truncate font-semibold">
         {i.symbol}
-        {label && <span className="ml-2 text-sm font-normal text-muted-foreground">{label}</span>}
+        {label && (
+          <>
+            <span className="ml-2 text-sm font-normal text-muted-foreground max-[1100px]:sr-only">{label}</span>
+            {/* In a small window there is no room for the word. */}
+            <span aria-hidden title={label} className={cn("ml-1 hidden size-1.5 rounded-full align-middle max-[1100px]:inline-block", quote.closed ? "bg-strong" : STATE_DOT[quote.state])} />
+          </>
+        )}
       </span>
       <span className={cn("text-right", old && "text-muted-foreground")}>
         {quote ? <TickPrice value={quote.bid} text={formatPrice(quote.bid, i)} /> : "–"}
@@ -198,7 +204,7 @@ function PriceHistory({ symbol, live, timezone, onPause }: { symbol: string } & 
     setOpen(!open);
   }
   return (
-    <section aria-label="Price history" className="panel p-4">
+    <section aria-label="Price history" className="surface p-4">
       <SectionTitle open={open} onToggle={toggle}>Price history</SectionTitle>
       {open && (
         <>
@@ -322,7 +328,7 @@ function Detail({ instrument: i, quote, timezone, calendar, onEvent }: DetailPro
   const unit = i.asset_class === "rate" ? "%" : "";
   const agenda = <AgendaLines symbol={i.symbol} version={calendar} timezone={timezone} onEvent={onEvent} />;
   return (
-    <section aria-label={i.symbol} className="panel p-4">
+    <section aria-label={i.symbol} className="surface p-4">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-[1.5rem] leading-tight font-semibold tracking-tight">{i.symbol}</h1>
@@ -397,7 +403,7 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
   const quotes = new Map(live?.quotes.map((q) => [q.symbol, q]));
   return (
     <div className="flex h-full gap-2 px-2">
-      <section aria-label="Watchlist" className="panel flex w-112 shrink-0 flex-col overflow-hidden max-[1100px]:w-88">
+      <section aria-label="Watchlist" className="surface flex w-120 shrink-0 flex-col overflow-hidden max-[1100px]:w-92">
         <div className={cn(COLUMNS, "mx-1.5 shrink-0 border-b pt-3 pb-2 text-sm text-muted-foreground")}>
           <h2 className="font-semibold text-foreground">Watchlist</h2>
           <span className="text-right">Price</span>

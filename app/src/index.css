@@ -88,7 +88,6 @@
   button:not(:disabled), select, a { cursor: pointer; }
   /* Controls are round also where a screen draws them itself. */
   :where(button, select, input, textarea) { border-radius: var(--radius-md); }
-  :where(input[type="checkbox"]) { border-radius: var(--radius-sm); }
   :where(button, a, input, select, textarea, [role="option"]) {
     transition: color var(--fade) var(--ease), background-color var(--fade) var(--ease), border-color var(--fade) var(--ease), filter var(--fade) var(--ease);
   }
@@ -99,8 +98,8 @@
 }
 
 @layer components {
-  /* What a screen is made of: a panel on the window. */
-  .panel { @apply rounded-lg bg-card shadow-panel; }
+  /* What a screen is made of: a surface on the window. */
+  .surface { @apply rounded-lg bg-card shadow-panel; }
   /* A choice between views: a track, and the chosen part raised on it. */
   .segmented { @apply flex gap-0.5 rounded-lg bg-card p-0.5; }
   .segmented > button { @apply h-8 rounded-md px-3 text-muted-foreground hover:text-foreground; }

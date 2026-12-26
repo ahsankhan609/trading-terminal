@@ -18,7 +18,7 @@ const DOT = "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z";
 /** The screens, on the left of the window. Settings stands at the bottom. */
 export function SideMenu({ screen, onScreen }: { screen: ScreenId; onScreen: (id: ScreenId) => void }) {
   return (
-    <nav aria-label="Screens" className="flex w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto py-2">
+    <nav aria-label="Screens" className="flex w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto pt-3 pb-2">
       <Logo className="mb-2 h-7 w-7 shrink-0" />
       {SCREENS.map((s) => {
         const active = s.id === screen;

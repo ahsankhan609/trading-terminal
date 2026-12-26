@@ -125,7 +125,7 @@ export function Startup({ failure, canOpen, onReady, facts, timezone }: Props) {
           </section>
 
           {details ? (
-            <ol aria-label="Steps" className="panel pop w-full max-w-lg space-y-2 p-4">
+            <ol aria-label="Steps" className="surface pop w-full max-w-lg space-y-2 p-4">
               {all.map((s) => (
                 <li key={s.id} className="grid grid-cols-[1.5rem_1fr] gap-x-1">
                   <span aria-hidden className={cn("font-semibold", TONE[s.state], s.state === "working" && "animate-pulse")}>{MARK[s.state]}</span>
@@ -217,7 +217,7 @@ function Facts({ facts: { events, gold, news, quote }, timezone }: { facts: Star
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="panel min-w-0 bg-card/90 p-4">
+    <section aria-label={title} className="surface min-w-0 p-4">
       <h3 className="mb-2 text-sm font-semibold text-muted-foreground">{title}</h3>
       {children}
     </section>

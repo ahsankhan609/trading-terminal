@@ -271,7 +271,7 @@ function MostTalked({ version, onAdd, onChoose }: { version: unknown; onAdd: Pro
   }, [version]);
   if (!found.length) return null;
   return (
-    <section aria-label="Most talked about" className="panel flex shrink-0 flex-wrap items-center gap-2 px-3 py-2">
+    <section aria-label="Most talked about" className="surface flex shrink-0 flex-wrap items-center gap-2 px-3 py-2">
       <Hint className="text-muted-foreground" tip={() => "Instruments that are not in your watchlist and have at least twice as much news today as on a usual day. A click on the name shows this news."}>
         Most talked about
       </Hint>
@@ -374,7 +374,7 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered, mov
     <section
       aria-label="Headlines"
       onKeyDown={move}
-      className={cn("panel min-w-0 overflow-y-auto p-1.5", open === null ? "flex-1" : "w-[42%] shrink-0")}
+      className={cn("surface min-w-0 overflow-y-auto p-1.5", open === null ? "flex-1" : "w-[42%] shrink-0")}
     >
       {error && <p role="alert" className="p-3 text-destructive">{error}</p>}
       {!items && !error && <p className="p-3 text-muted-foreground">Loading.</p>}
@@ -469,16 +469,18 @@ function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsPro
   const time = readingTime(story?.body ?? null);
   const { about, moved } = story ? parted(story) : { about: [], moved: [] };
   return (
-    <article aria-label="News item" className="panel pop @container min-w-0 flex-1 overflow-y-auto p-5">
+    <article aria-label="News item" className="surface pop @container min-w-0 flex-1 overflow-y-auto p-5">
       <button type="button" aria-label="Close" title="Close" onClick={onClose} className="float-right -mt-1 -mr-1 size-8 rounded-full text-xl leading-none text-muted-foreground hover:bg-muted hover:text-foreground">
         ×
       </button>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {story && (
         <>
-          <Translate title={story.title} body={story.body} />
           {/* The letters grow with the width of the article. */}
-          <div className="mx-auto mt-4 max-w-[48em] text-[clamp(1rem,0.5rem+1cqw,1.6rem)]">
+          <div className="mx-auto max-w-[48em] text-[clamp(1rem,0.5rem+1cqw,1.6rem)]">
+          <div className="text-base">
+            <Translate title={story.title} body={story.body} />
+          </div>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
             <span>
               {story.publisher}

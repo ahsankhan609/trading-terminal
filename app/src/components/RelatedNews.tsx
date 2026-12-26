@@ -20,7 +20,7 @@ export function RelatedNews(props: { symbol: string; version?: number; timezone:
     setOpen(!open);
   }
   return (
-    <section aria-label="News" className="panel p-4">
+    <section aria-label="News" className="surface p-4">
       <SectionTitle open={open} onToggle={toggle}>News</SectionTitle>
       {open && (
         <>
@@ -122,10 +122,10 @@ function Newest({ symbol, version, timezone }: { symbol: string; version?: numbe
           <button
             type="button"
             onClick={() => openNews(item.id, symbol).catch((e) => setFailed(String(e)))}
-            className="grid w-full grid-cols-[6.5rem_9rem_0.75rem_minmax(0,1fr)] items-baseline gap-3 rounded-md px-2 py-1 text-left hover:bg-muted max-[1100px]:grid-cols-[5.5rem_0.75rem_minmax(0,1fr)]"
+            className="grid w-full grid-cols-[6.5rem_9rem_0.75rem_minmax(0,1fr)] items-baseline gap-3 rounded-md px-2 py-1 text-left hover:bg-muted max-[1100px]:grid-cols-[5.75rem_5.5rem_0.75rem_minmax(0,1fr)] max-[1100px]:gap-2"
           >
-            <span title={formatTime(item.published_at, timezone)} className="text-muted-foreground">{ago(item.published_at, now)}</span>
-            <span className="truncate text-muted-foreground max-[1100px]:hidden">{item.publisher}</span>
+            <span title={formatTime(item.published_at, timezone)} className="whitespace-nowrap text-muted-foreground">{ago(item.published_at, now)}</span>
+            <span className="truncate text-muted-foreground" title={item.publisher ?? undefined}>{item.publisher}</span>
             <span><Mood item={item} symbol={symbol} /></span>
             <span className={cn("truncate", item.read && "text-muted-foreground")} title={item.title}>
               {item.urgent && <><Flash /> </>}
