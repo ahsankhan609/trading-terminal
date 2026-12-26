@@ -160,8 +160,9 @@ type ListProps = {
 };
 
 /** Beside the details there is no room for the figure before and the surprise: the details have them. */
-const COLUMNS = "grid grid-cols-[4.25rem_2.25rem_1rem_minmax(0,1fr)_4.75rem_4.25rem] items-baseline gap-x-2 px-3 @xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_5.5rem_5.5rem] @xl:gap-x-3 @3xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_6.5rem_6.5rem_6.5rem_6.5rem]";
-const WIDE = "hidden text-right @3xl:block";
+const COLUMNS = "grid grid-cols-[4.25rem_2.25rem_1rem_minmax(0,1fr)_4.75rem] items-baseline gap-x-2 px-3 @md:grid-cols-[4.25rem_2.25rem_1rem_minmax(0,1fr)_4.75rem_4.25rem] @xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_5.5rem_5.5rem] @xl:gap-x-3 @4xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_6.5rem_6.5rem_6.5rem_6.5rem]";
+const FORECAST = "hidden text-right @md:block"; // not even that with large text in a small window
+const WIDE = "hidden text-right @4xl:block";
 
 function List({ events, total, timezone, today, now, next, open, jumps, onOpen }: ListProps) {
   const days = useMemo(() => {
@@ -202,7 +203,7 @@ function List({ events, total, timezone, today, now, next, open, jumps, onOpen }
     <section ref={box} aria-label="Events" onKeyDown={move} className={cn("surface @container min-w-0 overflow-y-auto", open ? "w-1/2 shrink-0" : "flex-1")}>
       <div aria-hidden className={cn(COLUMNS, "sticky top-0 z-10 border-b bg-card py-1.5 text-muted-foreground")}>
         <span>Time</span><span className="col-span-3">Event</span>
-        <span className="text-right">Actual</span><span className="text-right">Forecast</span>
+        <span className="text-right">Actual</span><span className={FORECAST}>Forecast</span>
         <span className={WIDE}>Previous</span><span className={WIDE}>Surprise</span>
       </div>
       {!events && <p className="p-3 text-muted-foreground">Loading.</p>}
@@ -248,7 +249,7 @@ function Row({ event, timezone, now, isNext, active, onOpen }: RowProps) {
         {isNext && <span className="ml-2 font-normal whitespace-nowrap text-primary">in {countdown(Date.parse(event.at) - now)}</span>}
       </span>
       <span className="text-right font-semibold"><Actual event={event} /></span>
-      <span className="text-right">{event.forecast}</span>
+      <span className={FORECAST}>{event.forecast}</span>
       <span className={WIDE}>{event.previous}</span>
       <span className={cn(WIDE, "text-muted-foreground")}>{event.surprise}</span>
     </button>
