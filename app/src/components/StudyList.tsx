@@ -22,12 +22,12 @@ export function AddIndicator({ indicators, studies, onStudies, onDaily }: MenuPr
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={cn("h-8 border-r px-3 hover:bg-muted", open && "bg-muted")}
+        className={cn("bar-button", open && "bg-muted")}
       >
         <span aria-hidden className="text-positive">+</span> Indicator
       </button>
       {open && (
-        <ul className={cn(panel, "right-0 max-h-[70vh] w-96 overflow-y-auto")}>
+        <ul className={cn(panel, "right-0 max-h-[70vh] w-96 overflow-y-auto p-1")}>
           {[
             ...(onDaily ? [{ id: "daily", name: "Daily volume profile", description: "The volume at each price for each of the last days, with POC, value area, VWAP and delta.", add: onDaily }] : []),
             ...indicators.map((i) => ({ ...i, add: () => onStudies([...studies, newStudy(i, studies)]) })),
@@ -39,7 +39,7 @@ export function AddIndicator({ indicators, studies, onStudies, onDaily }: MenuPr
                   i.add();
                   setOpen(false);
                 }}
-                className="w-full border-b px-3 py-2 text-left hover:bg-muted"
+                className="w-full px-2.5 py-2 text-left hover:bg-muted"
               >
                 <span className="font-semibold">{i.name}</span>
                 <span className="block text-muted-foreground">{i.description}</span>
@@ -74,7 +74,7 @@ export function StudyLegend({ study, indicator, decimals, problem, values, error
   const colourOf = (i: number, value: number) =>
     indicator.lines[i]?.style === "histogram" ? (value >= 0 ? RISING : FALLING) : study.colours[i];
   return (
-    <div className="flex w-fit items-center gap-x-2 bg-background/70 pr-1">
+    <div className="flex w-fit items-center gap-x-2 rounded-sm bg-card/80 pr-1">
       <div ref={box} className="pointer-events-auto relative">
         <button
           type="button"

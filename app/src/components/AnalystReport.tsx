@@ -82,7 +82,7 @@ function Window({ topic, title, onClose }: { topic: string; title: string; onClo
         tabIndex={-1}
         aria-label={`Report: ${title}`}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
-        className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-primary bg-background shadow-lg shadow-black outline-none lg:w-1/2"
+        className="pop fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-input bg-card shadow-float outline-none lg:w-1/2 lg:rounded-l-xl"
       >
         <header className="flex shrink-0 items-center gap-3 border-b py-2 pr-2 pl-5">
           <h1 className="min-w-0 flex-1 truncate font-semibold" title={title}>{title}</h1>
@@ -123,7 +123,7 @@ function Body({ analysis, report, onAgain }: { analysis: Analysis; report: Writt
       {analysis.outdated && <p className="border-l-2 border-l-primary pl-3 text-primary">There are newer numbers since this was written. {again}</p>}
       <header>
         <Say words={report.headline} className="max-w-none text-xl leading-loose font-semibold" />
-        <ul className="mt-4 space-y-3 border bg-card p-4">
+        <ul className="tile mt-4 space-y-3 p-4">
           {report.summary.map((point) => <li key={point.english} className="border-l-2 border-l-primary pl-3"><Say words={point} className="max-w-none" /></li>)}
         </ul>
         <p className="mt-3 text-muted-foreground">

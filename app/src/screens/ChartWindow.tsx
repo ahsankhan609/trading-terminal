@@ -7,13 +7,16 @@ import { lookOf, useDrawings } from "@/chart/useDrawings";
 import { Toolbar } from "@/components/ChartTools";
 import { CalendarIcon } from "@/components/ChartEvents";
 import { Bolt } from "@/components/NewsFeed";
+import { FocusIcon, FOCUS_KEYS, LeaveFocus, useFocusMode } from "@/components/Focus";
 import { LayoutMenu } from "@/components/LayoutMenu";
 import { type Drawing, PriceChart } from "@/components/PriceChart";
 import { AddIndicator } from "@/components/StudyList";
 import { SymbolPicker } from "@/components/SymbolPicker";
 import { TickPrice } from "@/components/TickPrice";
+import { Shapes } from "@/components/Shapes";
 import { api, type Indicator, type Instrument, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
 import { TIMEFRAMES } from "@/lib/bars";
+import { applyLook } from "@/lib/look";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, stateText } from "@/lib/quotes";
 import { formatTime, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -38,6 +41,7 @@ export function ChartWindow() {
   const [settings, setSettings] = useSame<Settings>();
   const [indicators, setIndicators] = useSame<Indicator[]>();
   const [error, setError] = useState("");
+  const [focus, toggleFocus] = useFocusMode();
   const [news, setNews] = useState(() => localStorage.getItem(NEWS) !== "false");
   const [events, setEvents] = useState(() => localStorage.getItem(EVENTS) !== "false");
   const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
@@ -53,8 +57,7 @@ export function ChartWindow() {
       try {
         const [list, saved, known] = await Promise.all([api.instruments(), api.settings(), api.indicators()]);
         if (stopped) return;
-        document.documentElement.dataset.accent = saved.accent;
-        document.documentElement.style.fontSize = `${saved.font_size}px`;
+        applyLook(saved);
         setInstruments(list);
         setSettings(saved);
         setIndicators(known);
@@ -80,7 +83,7 @@ export function ChartWindow() {
     recent.current = [shown.key, ...recent.current.filter((k) => k !== shown.key)].slice(0, KEPT);
   }
 
-  if (!instruments || !settings || !indicators) return <p className="p-4">{error || "Loading."}</p>;
+  if (!instruments || !settings || !indicators) return error ? <p className="p-4">{error}</p> : <Shapes kind="cards" className="p-2" />;
   const timezone = settings.timezone ?? systemTimezone;
 
   /** A new instrument is added to the watchlist first, and has to be known before its chart opens. */
@@ -90,21 +93,24 @@ export function ChartWindow() {
   };
   const instrument = instruments.find((i) => i.symbol === cell?.symbol);
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 border-b bg-card">
+    <div className="relative flex h-full flex-col gap-1.5 p-1.5">
+      {focus && <LeaveFocus onClick={toggleFocus} />}
+      {/* In focus mode the bars are only hidden, so that they keep what is open in them. */}
+      <div className={cn("flex shrink-0 gap-1", focus && "hidden")}>
         <TabStrip tabs={tabs.tabs} shown={shown?.key} onShow={tabs.show} onClose={tabs.close} onMove={tabs.move} />
-        <SymbolPicker label="Open a new tab" instruments={instruments} onPick={known(tabs.addTab)} className="h-8 px-3 text-positive hover:bg-muted">
+        <SymbolPicker label="Open a new tab" instruments={instruments} onPick={known(tabs.addTab)} className="h-8 rounded-md px-3 text-positive hover:bg-muted">
           +
         </SymbolPicker>
       </div>
       {shown && cell ? (
         <>
+          <div className={cn("surface shrink-0", focus && "hidden")}>
           <Header symbol={cell.symbol} instrument={instrument} instruments={instruments} timezone={timezone}
             quote={live?.quotes.find((q) => q.symbol === cell.symbol)}
             onPick={known((symbol) => changeCell(shown.key, cell.key, { symbol }))}
           />
-          <div className="flex shrink-0 border-b">
-            <div role="group" aria-label="Timeframe" className="flex min-w-0 overflow-x-auto">
+          <div className="flex shrink-0 items-center gap-1 px-1.5 pb-1.5">
+            <div role="group" aria-label="Timeframe" className="flex min-w-0 gap-0.5 overflow-x-auto">
               {TIMEFRAMES.map((t) => (
                 <button
                   key={t.id}
@@ -112,14 +118,15 @@ export function ChartWindow() {
                   aria-pressed={t.id === cell.timeframe}
                   onClick={() => changeCell(shown.key, cell.key, { timeframe: t.id })}
                   className={cn(
-                    "h-8 shrink-0 border-r px-3 hover:bg-muted",
-                    t.id === cell.timeframe && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+                    "h-8 min-w-8 shrink-0 px-1.5 hover:bg-muted",
+                    t.id === cell.timeframe && "bg-selected font-semibold text-primary hover:bg-selected",
                   )}
                 >
                   {t.label}
                 </button>
               ))}
             </div>
+            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
             <Indicators symbol={cell.symbol} indicators={indicators} studies={cell.studies} onStudies={(studies) => changeCell(shown.key, cell.key, { studies })} />
             <button
               type="button"
@@ -129,7 +136,7 @@ export function ChartWindow() {
                 localStorage.setItem(NEWS, String(!news));
                 setNews(!news);
               }}
-              className="flex h-8 items-center gap-2 border-r px-3 hover:bg-muted"
+              className="bar-button"
             >
               <Bolt className={cn("h-3.5 w-2.5", news ? "fill-news" : "fill-muted-foreground")} />
               <span className={cn(!news && "text-muted-foreground")}>News</span>
@@ -142,7 +149,7 @@ export function ChartWindow() {
                 localStorage.setItem(EVENTS, String(!events));
                 setEvents(!events);
               }}
-              className="flex h-8 items-center gap-2 border-r px-3 hover:bg-muted"
+              className="bar-button"
             >
               <CalendarIcon className={events ? "text-primary" : "text-muted-foreground"} />
               <span className={cn(!events && "text-muted-foreground")}>Events</span>
@@ -156,9 +163,16 @@ export function ChartWindow() {
               onSaved={(name) => tabs.rename(shown.key, name)}
               onDeleted={tabs.forget}
             />
+            <button type="button" title={`Focus mode: only the charts (${FOCUS_KEYS})`} onClick={toggleFocus} className="bar-button">
+              <FocusIcon />
+              <span className="max-[1100px]:sr-only">Focus</span>
+            </button>
           </div>
-          <div className="flex min-h-0 flex-1">
-            <DrawingTools key={cell.symbol} symbol={cell.symbol} drawing={drawing} onDrawing={setDrawing} onTool={onTool} />
+          </div>
+          <div className="flex min-h-0 flex-1 gap-1.5">
+            <div className={cn("flex min-h-0", focus && "hidden")}>
+              <DrawingTools key={cell.symbol} symbol={cell.symbol} drawing={drawing} onDrawing={setDrawing} onTool={onTool} />
+            </div>
             <main className="relative min-w-0 flex-1">
               {tabs.tabs
                 .filter((t) => recent.current.includes(t.key))
@@ -170,6 +184,7 @@ export function ChartWindow() {
                     quotes={t === shown ? live?.quotes : undefined}
                     newsVersion={t === shown ? live?.news : undefined}
                     eventsVersion={t === shown ? live?.calendar : undefined}
+                    named={focus} // no bar above says which chart it is
                     {...{ instruments, indicators, timezone, drawing, news, events, onTool, changeCell, activate }}
                   />
                 ))}
@@ -177,7 +192,7 @@ export function ChartWindow() {
           </div>
         </>
       ) : (
-        <p className="p-4">No chart is open. Click + to open one, or “open chart” in the main window.</p>
+        <p className="surface p-4">No chart is open. Click + to open one, or “open chart” in the main window.</p>
       )}
     </div>
   );
@@ -194,7 +209,7 @@ type StripProps = {
 function TabStrip({ tabs, shown, onShow, onClose, onMove }: StripProps) {
   const [dragged, setDragged] = useState<string | null>(null);
   return (
-    <div role="group" aria-label="Tabs" className="flex min-w-0 overflow-x-auto">
+    <div role="group" aria-label="Tabs" className="flex min-w-0 gap-1 overflow-x-auto">
       {tabs.map((tab) => {
         const name = nameOf(tab);
         return (
@@ -210,8 +225,8 @@ function TabStrip({ tabs, shown, onShow, onClose, onMove }: StripProps) {
             }}
             onAuxClick={(e) => e.button === 1 && onClose(tab.key)}
             className={cn(
-              "flex shrink-0 items-center border-r hover:bg-muted",
-              tab.key === shown && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+              "flex shrink-0 items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+              tab.key === shown && "bg-card font-semibold text-foreground shadow-panel hover:bg-card",
               tab.key === dragged && "opacity-50",
             )}
           >
@@ -241,7 +256,7 @@ type HeaderProps = {
 function Header({ symbol, instrument, instruments, quote, timezone, onPick }: HeaderProps) {
   const today = quote && instrument && changeToday(quote, instrument);
   return (
-    <header className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 border-b px-3 py-2">
+    <header className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 px-3 pt-2 pb-1.5">
       <SymbolPicker
         label="Show another instrument"
         instruments={instruments}
@@ -253,7 +268,7 @@ function Header({ symbol, instrument, instruments, quote, timezone, onPick }: He
       {quote && instrument && (
         <>
           <span className="text-xl font-semibold">
-            <TickPrice key={symbol} value={quote.bid} text={formatPrice(quote.bid, instrument)} active={false} />
+            <TickPrice key={symbol} value={quote.bid} text={formatPrice(quote.bid, instrument)} />
           </span>
           {today && (
             <span className={changeTone(today.points)}>
@@ -308,6 +323,8 @@ type ChartsProps = {
   indicators: Indicator[];
   timezone: string;
   drawing: Drawing;
+  /** Each chart says which one it is, also when it is alone. */
+  named: boolean;
   news: boolean;
   newsVersion?: number;
   events: boolean;
@@ -330,7 +347,7 @@ const Charts = memo(function Charts({ tab, visible, quotes, instruments, changeC
   const onStudies = useCallback((cell: string, studies: Study[]) => changeCell(tab.key, cell, { studies }), [changeCell, tab.key]);
   return (
     <div
-      className={cn("absolute inset-0 grid auto-rows-fr gap-px bg-border", !visible && "invisible")}
+      className={cn("absolute inset-0 grid auto-rows-fr gap-1.5", !visible && "invisible")}
       style={{ gridTemplateAreas: areas.map((row) => `"${[...row].join(" ")}"`).join(" "), gridTemplateColumns: columns }}
     >
       {cells.map((cell, i) => {
@@ -345,7 +362,7 @@ const Charts = memo(function Charts({ tab, visible, quotes, instruments, changeC
               link.lead = cell.key;
               activate(tab.key, cell.key);
             }}
-            className="relative min-h-0 min-w-0 bg-background"
+            className="relative min-h-0 min-w-0 overflow-hidden rounded-lg bg-card"
           >
             {instrument ? (
               <PriceChart
@@ -363,7 +380,7 @@ const Charts = memo(function Charts({ tab, visible, quotes, instruments, changeC
               <p className="p-4">{cell.symbol} is not in the watchlist any more. Click its name above to choose another one.</p>
             )}
             {cells.length > 1 && cell.key === active && (
-              <div aria-hidden className="pointer-events-none absolute inset-0 z-20 border border-primary" />
+              <div aria-hidden className="pointer-events-none absolute inset-0 z-20 rounded-lg border border-primary/70" />
             )}
           </section>
         );

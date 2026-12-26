@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { AddInstrument } from "@/components/AddInstrument";
 import { AgendaLines } from "@/components/AgendaLines";
+import { MarketStatus } from "@/components/MarketStatus";
 import { RelatedNews } from "@/components/RelatedNews";
+import { SectionTitle } from "@/components/SectionTitle";
 import { TickPrice } from "@/components/TickPrice";
 import { Button } from "@/components/ui/button";
 import { api, type Bar, type CalendarEvent, openChart, type Broker, type Instrument, type Live, type Offered, type Quote, type SeriesHistory } from "@/lib/api";
@@ -23,6 +25,10 @@ const GROUPS = [
 ];
 
 const STATE_LABEL = { live: "", delayed: "late", idle: "idle", stale: "old" };
+const STATE_DOT = { live: "bg-positive", delayed: "bg-urgent", idle: "bg-muted-foreground", stale: "bg-destructive" };
+/** Symbol, price, and the change of today in points and percent. Narrower in a small window. */
+const COLUMNS =
+  "grid grid-cols-[minmax(0,1fr)_5.25rem_4.75rem_4.25rem] gap-2 px-2.5 max-[1100px]:grid-cols-[minmax(0,1fr)_4.75rem_4.75rem_3.75rem] max-[1100px]:gap-1.5";
 
 function Row({ instrument: i, quote, active, timezone, onSelect }: {
   instrument: Instrument;
@@ -34,24 +40,27 @@ function Row({ instrument: i, quote, active, timezone, onSelect }: {
   const label = quote && (quote.closed ? "closed" : STATE_LABEL[quote.state]);
   const old = quote?.state === "idle" || quote?.state === "stale";
   const today = quote && changeToday(quote, i);
-  const tone = cn("text-right", today && !active && changeTone(today.points));
+  const tone = cn("text-right", today && changeTone(today.points));
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onSelect}
       title={quote?.closed ? `${i.name}\n${stateText(quote, timezone)}` : i.name}
-      className={cn(
-        "grid w-full grid-cols-[minmax(0,1fr)_5.5rem_5rem_4.25rem] items-baseline gap-2 border-b px-3 py-1 text-left hover:bg-muted",
-        active && "bg-primary text-primary-foreground hover:bg-primary",
-      )}
+      className={cn(COLUMNS, "w-full items-baseline rounded-md py-1 text-left hover:bg-muted", active && "bg-selected shadow-[inset_3px_0_0_var(--accent-hue)] hover:bg-selected")}
     >
       <span className="truncate font-semibold">
         {i.symbol}
-        {label && <span className={cn("ml-2 text-sm font-normal", !active && "text-muted-foreground")}>{label}</span>}
+        {label && (
+          <>
+            <span className="ml-2 text-sm font-normal text-muted-foreground max-[1100px]:sr-only">{label}</span>
+            {/* In a small window there is no room for the word. */}
+            <span aria-hidden title={label} className={cn("ml-1 hidden size-1.5 rounded-full align-middle max-[1100px]:inline-block", quote.closed ? "bg-strong" : STATE_DOT[quote.state])} />
+          </>
+        )}
       </span>
-      <span className={cn("text-right", old && !active && "text-muted-foreground")}>
-        {quote ? <TickPrice value={quote.bid} text={formatPrice(quote.bid, i)} active={active} /> : "–"}
+      <span className={cn("text-right", old && "text-muted-foreground")}>
+        {quote ? <TickPrice value={quote.bid} text={formatPrice(quote.bid, i)} /> : "–"}
       </span>
       <span className={tone}>{today && formatPoints(today.points, i)}</span>
       <span className={tone}>{today && formatPercent(today.percent)}</span>
@@ -112,7 +121,7 @@ function HistoryTable({ symbol, timezone }: { symbol: string; timezone: string }
       <div className="mt-3 overflow-x-auto">
         <table className="w-full max-w-4xl text-left">
           <thead className="text-muted-foreground">
-            <tr className="border-b">
+            <tr className="border-b text-sm">
               {["Candle", "From", "To", "Candles", "Gaps", "Status"].map((h) => (
                 <th key={h} className={cn("py-1 pr-6 font-normal whitespace-nowrap", h === "Candles" && "text-right")}>{h}</th>
               ))}
@@ -123,7 +132,7 @@ function HistoryTable({ symbol, timezone }: { symbol: string; timezone: string }
               const show = (iso: string | null) =>
                 !iso ? "–" : s.timeframe === "1d" || s.timeframe === "1w" ? formatDay(iso) : formatTime(iso, timezone);
               return (
-                <tr key={s.timeframe} className="border-b whitespace-nowrap">
+                <tr key={s.timeframe} className="border-b whitespace-nowrap last:border-0 hover:bg-muted">
                   <td className="py-1 pr-6 font-semibold">{s.timeframe}</td>
                   <td className="pr-6">{show(s.first_candle)}</td>
                   <td className="pr-6">{show(s.last_candle)}</td>
@@ -166,9 +175,9 @@ function HistoryProgress({ history, onPause }: { history: Live["history"]; onPau
             aria-label="Price history loaded"
             aria-valuenow={done}
             aria-valuemax={total}
-            className="h-2 flex-1 bg-muted"
+            className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
           >
-            <div className="h-full bg-primary" style={{ width: `${(100 * done) / total}%` }} />
+            <div className="h-full w-full origin-left rounded-full bg-primary" style={{ transform: `scaleX(${done / total})` }} />
           </div>
           <Button variant="outline" onClick={() => onPause(!paused).then(() => setError(""), (e: Error) => setError(e.message))}>
             {paused ? "Continue loading" : "Pause loading"}
@@ -196,20 +205,15 @@ function PriceHistory({ symbol, live, timezone, onPause }: { symbol: string } & 
     setOpen(!open);
   }
   return (
-    <>
-      <h2 className="mt-8 font-semibold text-primary">
-        <button type="button" aria-expanded={open} onClick={toggle} className="cursor-pointer hover:underline">
-          <span aria-hidden className="inline-block w-5 text-left">{open ? "−" : "+"}</span>
-          Price history
-        </button>
-      </h2>
+    <section aria-label="Price history" className="surface p-4">
+      <SectionTitle open={open} onToggle={toggle}>Price history</SectionTitle>
       {open && (
         <>
           {live && <HistoryProgress history={live.history} onPause={onPause} />}
           <HistoryTable symbol={symbol} timezone={timezone} />
         </>
       )}
-    </>
+    </section>
   );
 }
 
@@ -223,7 +227,7 @@ function OpenBroker({ broker }: { broker: Broker }) {
     setBusy(false);
   }
   return (
-    <div className="border-b p-3">
+    <div className="mx-2 mt-2 rounded-lg bg-muted p-3">
       <p className="mb-2">MetaTrader 5 of {broker.name} is closed, so its prices are not moving.</p>
       <Button disabled={busy} onClick={open}>{busy ? "Opening…" : "Open it"}</Button>
       {text && <p role="alert" className="mt-2 text-destructive">{text}</p>}
@@ -239,12 +243,17 @@ function Changes({ instrument: i, quote }: { instrument: Instrument; quote: Quot
     { label: "This month", change: changeSince(quote, quote.month_close) },
   ];
   return (
-    <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-2">
+    <dl className="mt-4 grid max-w-2xl grid-cols-3 gap-2">
       {changes.map(({ label, change }) => (
-        <div key={label}>
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className={change ? changeTone(change.points) : "text-muted-foreground"}>
-            {change ? `${formatPoints(change.points, i)} (${formatPercent(change.percent)})` : "–"}
+        <div key={label} className={cn("rounded-md px-3 py-2", !change ? "bg-background" : change.points >= 0 ? "bg-positive/10" : "bg-destructive/10")}>
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className={cn("font-semibold", change ? changeTone(change.points) : "text-muted-foreground")}>
+            {change ? (
+              <>
+                <span className="whitespace-nowrap">{formatPercent(change.percent)}</span>{" "}
+                <span className="font-normal whitespace-nowrap">{formatPoints(change.points, i)}</span>
+              </>
+            ) : "–"}
           </dd>
         </div>
       ))}
@@ -301,10 +310,10 @@ function DayPrices({ instrument: i, quote }: { instrument: Instrument; quote?: Q
     { label: "Previous close", price: day?.before?.[4] },
   ];
   return (
-    <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-2">
+    <dl className="mt-4 flex max-w-2xl flex-wrap justify-between gap-x-6 gap-y-2">
       {prices.map(({ label, price }) => (
         <div key={label}>
-          <dt className="text-muted-foreground">{label}</dt>
+          <dt className="text-sm text-muted-foreground">{label}</dt>
           <dd>{price === undefined ? "–" : formatPrice(price, i)}</dd>
         </div>
       ))}
@@ -314,41 +323,46 @@ function DayPrices({ instrument: i, quote }: { instrument: Instrument; quote?: Q
 
 type DetailProps = { instrument: Instrument; quote?: Quote; timezone: string; calendar?: number; onEvent: (event: CalendarEvent) => void };
 
+/** The instrument with its price of now, and what happened to it. */
 function Detail({ instrument: i, quote, timezone, calendar, onEvent }: DetailProps) {
   const [error, setError] = useState("");
   const unit = i.asset_class === "rate" ? "%" : "";
   const agenda = <AgendaLines symbol={i.symbol} version={calendar} timezone={timezone} onEvent={onEvent} />;
   return (
-    <>
-      <div className="flex items-baseline gap-4">
-        <h1 className="text-xl font-semibold text-primary">{i.symbol}</h1>
-        <button
-          type="button"
-          onClick={() => openChart(i.symbol).then(() => setError(""), (e) => setError(String(e)))}
-          className="underline underline-offset-4 hover:text-primary"
-        >
-          open chart
-        </button>
-        {error && <span role="alert" className="text-destructive">The chart window did not open. {error}</span>}
+    <section aria-label={i.symbol} className="surface p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[1.5rem] leading-tight font-semibold tracking-tight">{i.symbol}</h1>
+          <p className="truncate text-muted-foreground" title={i.name}>{i.name}</p>
+        </div>
+        <Button variant="outline" className="shrink-0" onClick={() => openChart(i.symbol).then(() => setError(""), (e) => setError(String(e)))}>
+          <svg viewBox="0 0 20 20" aria-hidden className="size-4 fill-none stroke-primary" strokeWidth={1.6} strokeLinecap="round">
+            <path d="M5 3v3M5 13v3M3 6h4v7H3zM14 4v3M14 15v2M12 7h4v8h-4z" />
+          </svg>
+          Open chart
+        </Button>
       </div>
-      <p className="text-muted-foreground">{i.name}</p>
+      {error && <p role="alert" className="mt-2 text-destructive">The chart window did not open. {error}</p>}
       {quote ? (
         <>
-          <p className={cn("mt-4 text-3xl font-semibold", quote.state === "stale" && "text-muted-foreground")}>
-            {formatPrice(quote.bid, i)}{unit}
-          </p>
-          {quote.ask != null && (
-            <p className="mt-1 text-muted-foreground">
-              Bid {formatPrice(quote.bid, i)} · Ask {formatPrice(quote.ask, i)} · Spread{" "}
-              {(quote.ask - quote.bid).toFixed(i.price_decimals + 1)}
+          <div className="mt-3 flex flex-wrap items-end gap-x-5 gap-y-1">
+            <p className={cn("text-[2.4rem] leading-none font-semibold tracking-tight", quote.state === "stale" && "text-muted-foreground")}>
+              {formatPrice(quote.bid, i)}{unit}
             </p>
-          )}
-          <p className="mt-1 text-muted-foreground">
+            {quote.ask != null && (
+              <p className="text-muted-foreground">
+                Bid {formatPrice(quote.bid, i)} · Ask {formatPrice(quote.ask, i)} · Spread{" "}
+                {(quote.ask - quote.bid).toFixed(i.price_decimals + 1)}
+              </p>
+            )}
+          </div>
+          <p className="mt-2 text-muted-foreground">
+            <span aria-hidden className={cn("mr-2 inline-block size-2 rounded-full", quote.closed ? "bg-muted-foreground" : STATE_DOT[quote.state])} />
             {stateText(quote, timezone)} · {SOURCE_TEXT[quote.source]} · {formatTime(quote.time, timezone, true)}
           </p>
-          {agenda}
-          <DayPrices instrument={i} quote={quote} />
           <Changes instrument={i} quote={quote} />
+          <DayPrices instrument={i} quote={quote} />
+          {agenda}
         </>
       ) : (
         <>
@@ -356,14 +370,14 @@ function Detail({ instrument: i, quote, timezone, calendar, onEvent }: DetailPro
           {agenda}
         </>
       )}
-    </>
+    </section>
   );
 }
 
 function RemoveInstrument({ symbol, onRemove }: { symbol: string; onRemove: Props["onRemove"] }) {
   const [error, setError] = useState("");
   return (
-    <div className="mt-8 flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3 px-1 py-2">
       <Button variant="outline" onClick={() => onRemove(symbol).catch((e: Error) => setError(e.message))}>
         Remove from watchlist
       </Button>
@@ -389,37 +403,48 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
   const current = instruments.find((i) => i.symbol === selected);
   const quotes = new Map(live?.quotes.map((q) => [q.symbol, q]));
   return (
-    <div className="flex h-full">
-      <section aria-label="Watchlist" className="w-112 shrink-0 overflow-y-auto border-r">
-        {live?.brokers.filter((b) => b.state === "closed").map((b) => <OpenBroker key={b.id} broker={b} />)}
-        {GROUPS.map(({ title, match }) => {
-          const members = instruments.filter(match);
-          if (!members.length) return null;
-          return (
-            <div key={title}>
-              <h2 className="border-b bg-muted px-3 py-1 font-semibold text-muted-foreground">{title}</h2>
-              {members.map((i) => (
-                <Row
-                  key={i.symbol}
-                  instrument={i}
-                  quote={quotes.get(i.symbol)}
-                  active={i.symbol === selected}
-                  timezone={timezone}
-                  onSelect={() => onSelect(i.symbol)}
-                />
-              ))}
-            </div>
-          );
-        })}
-        <AddInstrument onAdd={onAdd} />
+    <div className="flex h-full gap-2 px-2">
+      <section aria-label="Watchlist" className="surface flex w-120 shrink-0 flex-col overflow-hidden max-[1100px]:w-92">
+        <div className={cn(COLUMNS, "mx-1.5 shrink-0 border-b pt-3 pb-2 text-sm text-muted-foreground")}>
+          <h2 className="font-semibold text-foreground">Watchlist</h2>
+          <span className="text-right">Price</span>
+          <span className="text-right">Change</span>
+          <span className="text-right">%</span>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto pb-2">
+          {live?.brokers.filter((b) => b.state === "closed").map((b) => <OpenBroker key={b.id} broker={b} />)}
+          {GROUPS.map(({ title, match }) => {
+            const members = instruments.filter(match);
+            if (!members.length) return null;
+            return (
+              <div key={title} className="px-1.5">
+                <h3 className="px-2.5 pt-3 pb-1 text-sm font-semibold text-muted-foreground">{title}</h3>
+                {members.map((i) => (
+                  <Row
+                    key={i.symbol}
+                    instrument={i}
+                    quote={quotes.get(i.symbol)}
+                    active={i.symbol === selected}
+                    timezone={timezone}
+                    onSelect={() => onSelect(i.symbol)}
+                  />
+                ))}
+              </div>
+            );
+          })}
+          <div className="px-1.5 pt-2">
+            <AddInstrument onAdd={onAdd} />
+          </div>
+        </div>
       </section>
       {current && (
-        <section className="min-w-0 flex-1 overflow-y-auto p-4">
+        <div className="min-w-0 flex-1 space-y-2 overflow-y-auto">
+          <MarketStatus />
           <Detail instrument={current} quote={quotes.get(current.symbol)} timezone={timezone} calendar={live?.calendar} onEvent={onEvent} />
           <RelatedNews symbol={current.symbol} version={live?.news} timezone={timezone} />
           <PriceHistory symbol={current.symbol} live={live} timezone={timezone} onPause={onPause} />
           <RemoveInstrument key={current.symbol} symbol={current.symbol} onRemove={onRemove} />
-        </section>
+        </div>
       )}
     </div>
   );

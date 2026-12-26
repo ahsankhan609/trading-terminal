@@ -3,6 +3,7 @@
 mod alert;
 mod autostart;
 mod backend;
+mod closing;
 mod tray;
 
 use tauri::{AppHandle, Emitter, Manager, Theme, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -20,7 +21,7 @@ fn open_window(app: &AppHandle, name: &str, title: &str) -> Result<(), String> {
             .inner_size(1200.0, 760.0)
             .min_inner_size(640.0, 400.0)
             .theme(Some(Theme::Dark))
-            .background_color((0, 0, 0).into())
+            .background_color((19, 23, 34).into())
             .disable_drag_drop_handler() // it is for files, and would stop the tabs from being dragged
             .build()
             .map(|_| ())
@@ -104,16 +105,17 @@ fn register_alerts(folder: &std::path::Path) -> Result<(), Box<dyn std::error::E
 
 fn main() {
     tauri::Builder::default()
+        .manage(closing::Closing::default())
         // Must be the first plugin. A second start shows the window of the one that runs.
         .plugin(tauri_plugin_single_instance::init(|app, arguments, _| {
             if arguments.iter().any(|a| a == QUIT) {
-                tray::quit(app);
+                closing::quit(app);
             } else if !arguments.iter().any(|a| a == autostart::HIDDEN) {
                 tray::show_main(app);
             }
         }))
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_instrument, open_translation, show_alert, show_main, starts_with_windows, set_starts_with_windows])
+        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_instrument, open_translation, show_alert, show_main, starts_with_windows, set_starts_with_windows, closing::finish_quit])
         .setup(|app| {
             let log_dir = app.path().app_log_dir()?;
             if std::env::args().any(|a| a == QUIT) {
@@ -132,14 +134,15 @@ fn main() {
             }
             Ok(())
         })
-        // The X only hides the main window. The app ends with Quit, beside the clock.
+        // The X only hides the main window, with a short fade. The app ends with Quit, beside the clock.
         .on_window_event(|window, event| {
             if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
                 api.prevent_close();
-                tray::hide_main(window.app_handle());
-                if let Ok(folder) = window.app_handle().path().app_log_dir() {
-                    tray::explain_once(window.app_handle(), &folder);
-                }
+                closing::close_to_tray(window.app_handle(), |app| {
+                    if let Ok(folder) = app.path().app_log_dir() {
+                        tray::explain_once(app, &folder);
+                    }
+                });
             }
         })
         .run(tauri::generate_context!())

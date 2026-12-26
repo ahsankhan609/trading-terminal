@@ -106,7 +106,7 @@ function Chart({ past, timezone }: Props) {
       {shown && (
         <div
           role="status"
-          className="pointer-events-none absolute top-0 z-10 border border-input bg-card px-3 py-1.5 whitespace-nowrap"
+          className="pointer-events-none absolute top-0 z-10 rounded-lg border border-input bg-popover px-3 py-1.5 whitespace-nowrap shadow-float"
           style={at! < past.length / 2 ? { left: x(at!) + 12 } : { right: width - x(at!) + 12 }}
         >
           <p className="text-muted-foreground">{dateOf(shown.at, timezone)}</p>

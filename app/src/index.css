@@ -1,25 +1,41 @@
 @import "tailwindcss";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/600.css";
+@import "@fontsource-variable/inter";
 
-/* Token names follow shadcn/ui, so components added with its CLI pick up this theme. */
+/*
+  Token names follow shadcn/ui, so components added with its CLI pick up this theme.
+  Charts read these values in code, so keep them plain hex colours.
+*/
 :root {
   color-scheme: dark;
-  --accent-hue: #ffb000;
-  --background: #000000;
-  --card: #0b0b0a;
-  --muted: #171614;
-  --border: #2e2b26;
-  --input: #6b655a;
-  --foreground: #e2ddd2;
-  --muted-foreground: #a39b8b;
-  --positive: #3ecf6a;
-  --destructive: #ff6257;
-  --news: #b14fd8;
-  --second: #5aa2f0;
+  --accent-hue: #6ea0ff;
+  --background: #131722;
+  --card: #1c212e;
+  --popover: #252b3b;
+  --muted: #2a3142;
+  --border: #2b3244;
+  --input: #404a66;
+  --strong: #6f7a99;
+  --grid: #232a3a;
+  --foreground: #dce1ec;
+  --muted-foreground: #9aa3b8;
+  --positive: #3fcf8e;
+  --destructive: #ff7b80;
+  --candle-up: #22a06b; /* candles and volume: deeper, as a whole body in the text colour looks pale */
+  --candle-down: #e5484d;
+  --urgent: #ff9a57;
+  --news: #c99bf5;
+  --second: #5cc8e0;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --fade: 120ms; /* under the mouse and choosing */
+  --appear: 160ms; /* menus, tooltips, what is opened */
+  --screen: 180ms; /* a change of screen */
+  --rise: 0px; /* how far things move while they appear */
 }
-:root[data-accent="orange"] { --accent-hue: #ff8533; }
-:root[data-accent="green"] { --accent-hue: #4fd675; }
+:root[data-accent="amber"] { --accent-hue: #f2b544; }
+:root[data-accent="orange"] { --accent-hue: #ff9a57; }
+:root[data-accent="green"] { --accent-hue: #4fd08c; }
+:root[data-movement="lively"] { --screen: 240ms; --rise: 8px; }
 
 /* The Urdu font of Windows for the Urdu letters and spaces only, and larger, because it is small. */
 @font-face {
@@ -30,40 +46,109 @@
 }
 
 @theme inline {
-  --font-sans: "JetBrains Mono", Consolas, monospace;
-  --font-mono: "JetBrains Mono", Consolas, monospace;
-  --font-urdu: "Urdu", "JetBrains Mono", "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", "Segoe UI", sans-serif;
+  --font-mono: Consolas, monospace;
+  --font-urdu: "Urdu", "Inter Variable", "Segoe UI", sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-popover: var(--popover);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-strong: var(--strong);
   --color-ring: var(--accent-hue);
   --color-primary: var(--accent-hue);
-  --color-primary-foreground: #000000;
+  --color-primary-foreground: #0c111d;
+  --color-selected: color-mix(in srgb, var(--accent-hue) 16%, transparent);
   --color-positive: var(--positive);
   --color-destructive: var(--destructive);
+  --color-urgent: var(--urgent);
   --color-news: var(--news);
   --color-second: var(--second);
-  --radius-sm: 1px;
-  --radius-md: 2px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.24), 0 2px 12px rgb(0 0 0 / 0.14);
+  --shadow-float: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 @layer base {
   * { @apply border-border; }
   html, body, #root { height: 100%; }
   body {
-    @apply bg-background text-foreground font-mono;
+    @apply bg-background text-foreground font-sans;
     font-size: 1rem;
     line-height: 1.45;
     font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }
   :focus-visible { outline: 2px solid var(--accent-hue); outline-offset: -1px; }
   button:not(:disabled), select, a { cursor: pointer; }
+  /* Controls are round also where a screen draws them itself. Not in :where, which would lose
+     to Tailwind's own "border-radius: 0". Joined controls say rounded-none. */
+  button, select, input, textarea { border-radius: var(--radius-md); }
+  :where(button, a, input, select, textarea, [role="option"]) {
+    transition: color var(--fade) var(--ease), background-color var(--fade) var(--ease), border-color var(--fade) var(--ease), filter var(--fade) var(--ease);
+  }
+  option, optgroup { background-color: var(--popover); color: var(--foreground); }
   :lang(ur) { line-height: 2.1; }
-  ::selection { background: var(--accent-hue); color: #000; }
-  * { scrollbar-color: var(--border) transparent; scrollbar-width: thin; }
+  ::selection { background: var(--accent-hue); color: #0c111d; }
+  * { scrollbar-color: var(--input) transparent; scrollbar-width: thin; }
+}
+
+@layer components {
+  /* What a screen is made of: a surface on the window. */
+  .surface { @apply rounded-lg bg-card shadow-panel; }
+  /* A choice between views: a track, and the chosen part raised on it. */
+  .segmented { @apply flex gap-0.5 rounded-lg bg-card p-0.5; }
+  .segmented > button { @apply h-8 rounded-md px-3 text-muted-foreground hover:text-foreground; }
+  .segmented > button[aria-pressed="true"], .segmented > button[aria-selected="true"] { @apply bg-muted font-semibold text-foreground; }
+  /* A switch of a filter. */
+  .chip { @apply flex h-8 shrink-0 items-center gap-2 rounded-full border border-input px-3 whitespace-nowrap hover:bg-muted; }
+  .chip-on { @apply border-primary/60 bg-selected text-primary hover:bg-selected; }
+  /* A box inside a surface. Its fields stay darker than it, so they are still seen. */
+  .tile { @apply rounded-lg bg-muted/40 p-3; }
+  /* A button of a bar, such as the one above a chart. */
+  .bar-button { @apply flex h-8 shrink-0 items-center gap-2 rounded-md px-2 whitespace-nowrap hover:bg-muted; }
+}
+
+/* Movement. Everything that moves is here, so that "Off" and Windows can stop it. */
+@keyframes appear {
+  from { opacity: 0; transform: translateY(var(--rise)); }
+}
+@keyframes later {
+  from { opacity: 0; }
+}
+@keyframes drift {
+  from { transform: translate3d(0, 0, 0) scale(1.04); }
+  to { transform: translate3d(-1.6%, -1%, 0) scale(1.08); }
+}
+@layer components {
+  /* Kept out of the way once it is done: a transform that stays would hold "fixed" children. */
+  .enter { animation: appear var(--screen) var(--ease) backwards; }
+  .pop { animation: appear var(--appear) var(--ease) backwards; }
+  /* Loading shapes wait a moment, so that what is quickly there does not flash. */
+  .shapes { animation: later 200ms 150ms var(--ease) backwards; }
+  :root[data-movement="lively"] .pop { --rise: 4px; }
+  :root[data-movement="lively"] .stagger > * { animation: appear 420ms var(--ease) backwards; }
+  :root[data-movement="lively"] .stagger > :nth-child(2) { animation-delay: 80ms; }
+  :root[data-movement="lively"] .stagger > :nth-child(3) { animation-delay: 160ms; }
+  :root[data-movement="lively"] .stagger > :nth-child(4) { animation-delay: 240ms; }
+  :root[data-movement="lively"] .drift { animation: drift 48s ease-in-out infinite alternate; }
+}
+/* The X: the window fades before it goes. */
+#root { transition: opacity 180ms var(--ease); }
+:root[data-closing] #root { opacity: 0; }
+/* A window that is not on screen draws nothing. */
+:root[data-hidden] *, :root[data-hidden] *::before, :root[data-hidden] *::after { animation-play-state: paused !important; }
+:root[data-movement="off"] *, :root[data-movement="off"] *::before, :root[data-movement="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

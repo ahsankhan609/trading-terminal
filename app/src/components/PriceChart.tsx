@@ -26,9 +26,11 @@ import { ChartNews } from "@/components/ChartNews";
 import { IconButton, ViewButtons } from "@/components/ChartTools";
 import { DrawingBar } from "@/components/DrawingBar";
 import { DrawingWindow } from "@/components/DrawingWindow";
+import { Shapes } from "@/components/Shapes";
 import { StudyLegend } from "@/components/StudyList";
 import type { Bar, Indicator, Instrument, Quote, Timeframe } from "@/lib/api";
 import { secondsOf, TIMEFRAMES } from "@/lib/bars";
+import { CHART_FONT } from "@/lib/look";
 import { changeTone, formatPercent, formatPoints, formatPrice } from "@/lib/quotes";
 import { cn } from "@/lib/utils";
 
@@ -62,6 +64,8 @@ type Props = {
   visible: boolean;
   /** There are more charts beside it, so it says which one it is. */
   several: boolean;
+  /** Says which one it is also when it is alone. */
+  named?: boolean;
   drawing: Drawing;
   /** The news is shown on the chart. */
   news: boolean;
@@ -113,20 +117,24 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   useEffect(() => {
     const theme = getComputedStyle(document.documentElement);
     const colour = (name: string) => theme.getPropertyValue(name).trim();
-    const colours = { up: colour("--positive"), down: colour("--destructive") };
-    const fontFamily = '"JetBrains Mono", Consolas, monospace';
+    const colours = { up: colour("--candle-up"), down: colour("--candle-down") };
+    const fontFamily = CHART_FONT;
     const fontSize = Math.round(parseFloat(theme.fontSize) * 0.85);
     const chart = createChart(box.current!, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: colour("--background") },
+        background: { type: ColorType.Solid, color: colour("--card") },
         textColor: colour("--muted-foreground"),
         fontFamily,
         fontSize,
         panes: { separatorColor: colour("--border") },
       },
-      grid: { vertLines: { color: colour("--muted") }, horzLines: { color: colour("--muted") } },
-      crosshair: { mode: CrosshairMode.Normal },
+      grid: { vertLines: { color: colour("--grid") }, horzLines: { color: colour("--grid") } },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: colour("--strong"), labelBackgroundColor: colour("--muted") },
+        horzLine: { color: colour("--strong"), labelBackgroundColor: colour("--muted") },
+      },
       rightPriceScale: { borderColor: colour("--border") },
       timeScale: { borderColor: colour("--border"), timeVisible: secondsOf(timeframe) < 86400, secondsVisible: false },
       localization: { locale: "en-GB", timeFormatter: (time: number) => timeLabel(time, timeframe) },
@@ -163,16 +171,17 @@ export const PriceChart = memo(function PriceChart(props: Props) {
     candles.attachPrimitive(countdown);
     const font = `${fontSize}px ${fontFamily}`;
     const height = fontSize + 6;
-    candles.attachPrimitive(new SourceChange(feed, "IC Markets", { colour: colour("--muted-foreground"), background: colour("--background"), font, height }));
+    candles.attachPrimitive(new SourceChange(feed, "IC Markets", { colour: colour("--muted-foreground"), background: colour("--card"), font, height }));
     const pen = new Pen(
       feed,
       box.current!,
       {
-        ...colours,
+        up: colour("--positive"), // the measure writes in them
+        down: colour("--destructive"),
         fontFamily,
         fontSize,
         textHeight: height,
-        background: colour("--background"),
+        background: colour("--card"),
         muted: colour("--muted-foreground"),
         decimals,
         price: (value) => value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }),
@@ -421,16 +430,16 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <div className={cn("flex min-h-8 shrink-0 items-center border-b px-3", several ? "gap-x-3 overflow-hidden whitespace-nowrap" : "flex-wrap gap-x-5")}>
-        {several && (
+    <div className="flex h-full flex-col bg-card">
+      <div className={cn("flex min-h-8 shrink-0 items-center px-3", several ? "gap-x-3 overflow-hidden whitespace-nowrap" : "flex-wrap gap-x-5")}>
+        {(several || props.named) && (
           <span className="font-semibold text-primary" title={instrument.name}>
             {symbol} {TIMEFRAMES.find((t) => t.id === timeframe)?.label}
           </span>
         )}
         {shown && <Values short={several} instrument={instrument} timeframe={timeframe} hasVolume={state.hasVolume} {...shown} />}
         {state?.error && <span role="alert" className="text-destructive">{state.error}</span>}
-        {!state && <span className="text-muted-foreground">Loading.</span>}
+        {!state && <Shapes count={3} className="w-56 self-start" />}
         {state && !state.count && !state.error && (
           <span className="text-muted-foreground">No candles are stored yet. They appear here as they load.</span>
         )}
@@ -443,7 +452,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
         <div ref={box} className="absolute inset-0" />
         <div className="pointer-events-none absolute top-1 left-2 z-10">
           {daily && !hidden && (
-            <div className="flex w-fit items-center gap-x-2 bg-background/70 pr-1">
+            <div className="flex w-fit items-center gap-x-2 rounded-sm bg-card/80 pr-1">
               <button
                 type="button"
                 title="Change the settings"
@@ -470,7 +479,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
           {legends(false)}
         </div>
         {state?.hasVolume && parts.current && shown && (
-          <div className="pointer-events-none absolute left-2 z-10 bg-background/70" style={{ top: topOf(parts.current.volume()) }}>
+          <div className="pointer-events-none absolute left-2 z-10 rounded-sm bg-card/80" style={{ top: topOf(parts.current.volume()) }}>
             Volume <span className="text-muted-foreground">{shown.bar[5] == null ? "–" : compact.format(shown.bar[5])}</span>
           </div>
         )}
@@ -514,7 +523,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
               if (e.key === "Escape") write("");
             }}
             onBlur={(e) => write(e.currentTarget.value)}
-            className="absolute z-10 h-8 w-64 -translate-y-1/2 border border-primary bg-background px-2 outline-none"
+            className="absolute z-10 h-8 w-64 -translate-y-1/2 rounded-md border border-primary bg-background px-2 outline-none"
             style={{ left: writing.place.x, top: writing.place.y }}
           />
         )}
@@ -531,7 +540,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
             type="button"
             title="Fit the prices to the candles again (or double-click the prices)"
             onClick={fitPrices}
-            className="absolute right-1 bottom-0.5 z-10 border bg-card px-2 text-primary hover:bg-muted"
+            className="absolute right-1 bottom-0.5 z-10 bg-popover px-2 text-primary shadow-float hover:bg-muted"
           >
             Auto
           </button>
@@ -542,7 +551,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
             label="Go to the newest candle"
             keys="Alt+R"
             onClick={reset}
-            className="absolute right-24 bottom-10 z-10 border bg-card"
+            className="absolute right-24 bottom-10 z-10 bg-popover shadow-float"
           />
         )}
       </div>

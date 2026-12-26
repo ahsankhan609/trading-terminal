@@ -48,7 +48,7 @@ export function Translate({ title, body }: { title: string; body: string | null 
   const parts = useMemo(() => partsOf(body ? `${title}\n\n${body}` : title), [title, body]);
   const show = (language: string, part = 0) =>
     translate(parts[part]!, language).then(() => setError(""), (e) => setError(`Google Translate did not open. ${String(e)}`));
-  const button = "h-8 border border-input px-3 hover:border-primary disabled:opacity-40 disabled:hover:border-input";
+  const button = "h-8 border border-input bg-popover px-3 hover:border-strong disabled:opacity-40 disabled:hover:border-input";
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2 pr-8">
       <label className="flex items-center gap-2 text-muted-foreground">
@@ -61,7 +61,7 @@ export function Translate({ title, body }: { title: string; body: string | null 
             setTo(language);
             void show(language);
           }}
-          className="h-8 border border-input bg-card px-2 text-foreground"
+          className="h-8 border border-input bg-background px-2 text-foreground"
         >
           <option value="" disabled>Choose a language</option>
           {LANGUAGES.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}

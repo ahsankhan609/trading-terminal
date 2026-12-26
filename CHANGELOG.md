@@ -4,9 +4,26 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+A new, soft look, and a start and a close that show what the app is doing.
+
 ### Added
 
+- A narrow menu on the left with an icon and a name for each screen, instead of the tabs at the top.
+- A Movement setting with Off, Calm and Lively. Windows' own "show animations: off" is followed.
+- A start screen with the progress in one sentence, today's events, the price of gold, the most important news and a quote about investing from Wikiquote with its source. The full checklist opens with "Details".
+- A photo behind the start screen from Unsplash, once you enter a free key of your own in Settings.
+- A "Saving your work" screen on Quit. It never keeps the app open longer than a few seconds. Closing the window with X fades it out, and the app goes on beside the clock.
+- A "Welcome back" card after 4 hours or more away: what moved most, urgent news and today's coming events.
+- The trading sessions of Sydney, Tokyo, London and New York above the chosen instrument.
+- Focus mode (Ctrl+Shift+F): only the screen or the charts.
+- Shapes of what is coming while something loads.
 - Daily prices for the coming predictions: every share of the Nasdaq 100 since 2007, also those that left the index, 21 stock indices, and what moves them, such as yields, the dollar and expected volatility. They are kept apart from the charts and updated each evening by a task of its own.
+
+### Changed
+
+- Softer colours, rounded panels and soft shadows on every screen, and the Inter font.
+- Blue is the new accent. Amber, orange and green stay in Settings.
+- The app's icon is blue.
 
 ### Fixed
 

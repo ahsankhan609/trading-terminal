@@ -4,6 +4,7 @@ import { Bars } from "@/components/EventParts";
 import { Hint } from "@/components/Hint";
 import { dayText, Facts, PriceLine } from "@/components/InstrumentCard";
 import { CLEAR, Mood, MoodSymbol, signed } from "@/components/Mood";
+import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import {
   api, type Bar, type CompanyFigures, type InstrumentCard, type InstrumentPage, type MoodDay, openChart, openNews, type Settings,
@@ -11,6 +12,7 @@ import {
 import { clockFor } from "@/lib/bars";
 import { countdown, openEvent } from "@/lib/calendar";
 import { askedInstrument, onAskedInstrument, short, useCard, type Which } from "@/lib/instrument";
+import { applyLook, CHART_FONT } from "@/lib/look";
 import { ago, useNews, useNow } from "@/lib/news";
 import { formatShort, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -30,8 +32,7 @@ export function InstrumentWindow() {
       try {
         const found = await api.settings();
         if (stopped) return;
-        document.documentElement.dataset.accent = found.accent;
-        document.documentElement.style.fontSize = `${found.font_size}px`;
+        applyLook(found);
         setSettings(found);
       } catch (e) {
         if (stopped) return;
@@ -45,7 +46,7 @@ export function InstrumentWindow() {
       clearTimeout(timer);
     };
   }, []);
-  if (!settings) return <p className="p-4">{error || "Loading."}</p>;
+  if (!settings) return error ? <p className="p-4">{error}</p> : <Shapes kind="cards" className="p-2" />;
   if (!which) return <p className="p-4">Click on the name of an instrument in the news to see it here.</p>;
   return (
     <Shown
@@ -82,8 +83,8 @@ function Shown({ which, timezone, onAdded }: { which: Which; timezone: string; o
     };
   }, [symbol, watched]);
   return (
-    <main className="h-full overflow-y-auto p-4">
-      <header className="flex flex-wrap items-start gap-x-8 gap-y-3 border-b pb-4">
+    <main className="h-full overflow-y-auto p-2">
+      <header className="surface flex flex-wrap items-start gap-x-8 gap-y-3 p-4">
         <div>
           <h1 className="text-xl font-semibold">{symbol}</h1>
           <p className="text-muted-foreground">{card?.name}</p>
@@ -100,15 +101,15 @@ function Shown({ which, timezone, onAdded }: { which: Which; timezone: string; o
         </div>
         {(error || failed) && <p role="alert" className="w-full text-destructive">{failed || error}</p>}
       </header>
-      <div className="mt-4 grid gap-x-6 gap-y-6 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="min-w-0 space-y-6">
+      <div className="mt-2 grid gap-2 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="min-w-0 space-y-2">
           <Part title="Daily candles">
             {page && card ? <DailyChart bars={page.days} card={card} timezone={timezone} /> : <Waiting />}
           </Part>
           <Part title="Sentiment of the last 30 days">{page ? <Moods days={page.moods} /> : <Waiting />}</Part>
           <Figures which={which} />
         </div>
-        <div className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-2">
           <Part title="Coming events that move it">
             {!page ? <Waiting /> : page.coming.length ? <Coming page={page} timezone={timezone} /> : <Nothing>No important event in the next three weeks.</Nothing>}
           </Part>
@@ -121,14 +122,14 @@ function Shown({ which, timezone, onAdded }: { which: Which; timezone: string; o
 
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section aria-label={title}>
-      <h2 className="mb-2 text-muted-foreground">{title}</h2>
+    <section aria-label={title} className="surface p-4">
+      <h2 className="mb-2 font-semibold">{title}</h2>
       {children}
     </section>
   );
 }
 
-const Waiting = () => <p className="text-muted-foreground">Loading.</p>;
+const Waiting = () => <Shapes />;
 const Nothing = ({ children }: { children: string }) => <p className="text-muted-foreground">{children}</p>;
 
 function Adding({ card, onAdded }: { card: InstrumentCard; onAdded: (symbol: string) => void }) {
@@ -161,19 +162,19 @@ function DailyChart({ bars, card, timezone }: { bars: Bar[]; card: InstrumentCar
     const chart = createChart(box.current!, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: colour("--background") },
+        background: { type: ColorType.Solid, color: colour("--card") },
         textColor: colour("--muted-foreground"),
-        fontFamily: '"JetBrains Mono", Consolas, monospace',
+        fontFamily: CHART_FONT,
         fontSize: Math.round(parseFloat(theme.fontSize) * 0.8),
       },
-      grid: { vertLines: { color: colour("--muted") }, horzLines: { color: colour("--muted") } },
+      grid: { vertLines: { color: colour("--grid") }, horzLines: { color: colour("--grid") } },
       rightPriceScale: { borderColor: colour("--border") },
       timeScale: { borderColor: colour("--border") },
       localization: { locale: "en-GB" },
       handleScroll: { mouseWheel: false }, // the wheel moves the page
       handleScale: { mouseWheel: false },
     });
-    const [up, down] = [colour("--positive"), colour("--destructive")];
+    const [up, down] = [colour("--candle-up"), colour("--candle-down")];
     const candles = chart.addSeries(CandlestickSeries, {
       upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false,
       priceFormat: { type: "price", precision: decimals, minMove: 10 ** -decimals },
@@ -197,7 +198,7 @@ function DailyChart({ bars, card, timezone }: { bars: Bar[]; card: InstrumentCar
     });
   }, [last, price, timezone]);
   if (!bars.length) return <Nothing>MetaTrader 5 has no daily candles for it yet.</Nothing>;
-  return <div ref={box} role="img" aria-label="Daily candles" className="h-80 border" />;
+  return <div ref={box} role="img" aria-label="Daily candles" className="h-80" />;
 }
 
 /** One bar for each day: up for good news, down for bad news. The numbers say how much news. */
@@ -294,8 +295,8 @@ function Coming({ page, timezone }: { page: InstrumentPage; timezone: string }) 
   return (
     <ul>
       {page.coming.map((event) => (
-        <li key={event.id}>
-          <button type="button" title="Opens the calendar" onClick={() => void openEvent(event)} className="flex w-full items-baseline gap-3 border-b py-1.5 text-left hover:bg-muted">
+        <li key={event.id} className="group">
+          <button type="button" title="Opens the calendar" onClick={() => void openEvent(event)} className="flex w-full items-baseline gap-3 rounded-none border-b py-1.5 text-left group-last:border-b-0 hover:bg-muted">
             <Bars importance={event.importance} />
             <span className="min-w-0 flex-1">
               {event.currency} {event.title}
@@ -324,11 +325,11 @@ function ItsNews({ which: { symbol, watched } }: { which: Which }) {
   return (
     <ul>
       {items.map((item) => (
-        <li key={item.id}>
+        <li key={item.id} className="group">
           <button
             type="button"
             onClick={() => openNews(item.id, watched ? symbol : "").catch((e) => setFailed(String(e)))}
-            className="w-full border-b py-1.5 text-left hover:bg-muted"
+            className="w-full rounded-none border-b py-1.5 text-left group-last:border-b-0 hover:bg-muted"
           >
             <span className="flex gap-3 text-sm text-muted-foreground">
               <span>{ago(item.published_at, now)}</span>

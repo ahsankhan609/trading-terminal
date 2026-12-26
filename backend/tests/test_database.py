@@ -156,8 +156,9 @@ async def test_settings_round_trip(db_config):
         r = await client.put("/settings", headers=AUTH, json={"font_size": 15})
         assert r.json() == {
             "timezone": "Asia/Karachi",
-            "accent": "amber",
+            "accent": "blue",
             "font_size": 15,
+            "movement": "calm",
             "history_paused": False,
             "news_off": [],
             "alerts": True,
@@ -173,7 +174,15 @@ async def test_settings_round_trip(db_config):
             "paused_tasks": [],
             "backup_cloud": None,
         }
-        for bad in ({"timezone": "Mars/Base"}, {"font_size": 99}, {"nope": 1}):
+        for chosen in ({"accent": "amber"}, {"movement": "lively"}):
+            assert (await client.put("/settings", headers=AUTH, json=chosen)).status_code == 200
+        bad_values = (
+            {"timezone": "Mars/Base"},
+            {"font_size": 99},
+            {"accent": "red"},
+            {"movement": "wild"},
+        )
+        for bad in (*bad_values, {"nope": 1}):
             assert (await client.put("/settings", headers=AUTH, json=bad)).status_code == 422
         assert (await client.get("/settings", headers=AUTH)).json()["font_size"] == 15
         assert len((await client.get("/instruments", headers=AUTH)).json()) == 15

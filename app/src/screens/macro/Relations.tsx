@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { type Line, LineChart } from "@/components/LineChart";
+import { Shapes } from "@/components/Shapes";
 import { Select } from "@/components/ui/input";
 import { api, type Instrument } from "@/lib/api";
 import { type Impact, MONTHS, type Relations as RelationsData, type Season, useLoaded, type Words } from "@/lib/macro";
@@ -19,7 +20,7 @@ const short = (symbol: string) => symbol.split(".")[0]!;
 export function Relations({ version, instruments }: { version: number | undefined; instruments: Instrument[] }) {
   const [part, setPart] = useState<PartId>("together");
   return (
-    <div className="space-y-4 p-4">
+    <div className="surface space-y-4 p-4">
       <Segments label="What to compare" choices={[...PARTS]} value={part} onChange={setPart} />
       {part === "together" ? <Together version={version} /> : part === "impact" ? <AfterResults version={version} /> : <Months instruments={instruments} />}
     </div>
@@ -27,7 +28,12 @@ export function Relations({ version, instruments }: { version: number | undefine
 }
 
 const Waiting = ({ error, children }: { error: string; children: string }) =>
-  error ? <p role="alert" className="text-destructive">{error}</p> : <p className="text-muted-foreground">{children}</p>;
+  error ? <p role="alert" className="text-destructive">{error}</p> : (
+    <div className="space-y-3">
+      <p className="text-muted-foreground">{children}</p>
+      <Shapes count={5} />
+    </div>
+  );
 
 // ----------------------------------------------------------------- correlations
 const TOGETHER: Words = {
@@ -89,7 +95,7 @@ function Matrix({ data, window, pair, onPair }: { data: RelationsData; window: n
                       aria-label={`${row.name} and ${column.name}: ${number}`}
                       title={`${row.name} and ${column.name}: ${data.windows.map((d, n) => `${d} days ${p.values[n] === null ? "–" : Math.round(p.values[n]! * 100)}`).join(", ")}`}
                       onClick={() => onPair([row.id, column.id])}
-                      className={cn("relative h-8 w-9 hover:outline hover:outline-primary", p.changed && "border border-foreground", open && "outline-2 outline-primary")}
+                      className={cn("relative h-8 w-9 rounded-none hover:outline hover:outline-primary", p.changed && "border border-foreground", open && "outline-2 outline-primary")}
                     >
                       <span aria-hidden className={cn("absolute inset-0", value > 0 ? "bg-second" : "bg-primary")} style={{ opacity: Math.abs(value) * 0.6 }} />
                       <span className="relative">{number < 0 ? `−${-number}` : number}</span>
@@ -113,7 +119,7 @@ function Past({ pair: [a, b], names, version, onClose }: { pair: [string, string
     [data],
   );
   return (
-    <section aria-label={`${name(a)} and ${name(b)}`} className="max-w-5xl border bg-card p-3">
+    <section aria-label={`${name(a)} and ${name(b)}`} className="tile max-w-5xl">
       <div className="mb-1 flex items-baseline justify-between">
         <h2 className="font-semibold">{name(a)} and {name(b)}, over 60 days each</h2>
         <button type="button" onClick={onClose} className="underline underline-offset-4 hover:text-primary">Close</button>
@@ -164,7 +170,7 @@ function AfterResults({ version }: { version: number | undefined }) {
                         type="button"
                         aria-pressed={i === open}
                         onClick={() => setOpen(i)}
-                        className={cn("relative h-8 w-full px-2 hover:outline hover:outline-primary", i.chance ? "text-muted-foreground opacity-60" : "font-semibold", i === open && "outline-2 outline-primary")}
+                        className={cn("relative h-8 w-full rounded-none px-2 hover:outline hover:outline-primary", i.chance ? "text-muted-foreground opacity-60" : "font-semibold", i === open && "outline-2 outline-primary")}
                       >
                         {!i.chance && <span aria-hidden className={cn("absolute inset-0", i.average > 0 ? "bg-positive" : "bg-destructive")} style={{ opacity: 0.15 + largest(i) * 0.4 }} />}
                         <span className="relative">{formatPercent(i.average)}</span>

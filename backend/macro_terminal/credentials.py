@@ -65,6 +65,13 @@ PROVIDERS = {
             (API_KEY,),
         ),
         Provider(
+            "unsplash",
+            "Unsplash",
+            "Photos behind the start screen. Free: register an application, copy its Access Key",
+            "https://unsplash.com/oauth/applications",
+            (Field("api_key", "Access Key"),),
+        ),
+        Provider(
             "x",
             "X API",
             "Posts and threads. Planned for a later phase",

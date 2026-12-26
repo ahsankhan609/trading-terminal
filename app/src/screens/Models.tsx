@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Shapes } from "@/components/Shapes";
 import { Select } from "@/components/ui/input";
 import { type AiJob, type AiModel, type AiPage, api, type RatingRecord } from "@/lib/api";
 import { modelName } from "@/lib/models";
@@ -47,12 +48,12 @@ export function Models({ timezone }: { timezone: string }) {
     setSaved((n) => n + 1);
   }
 
-  if (!page) return <p role={error ? "alert" : "status"} className={error ? "text-destructive" : "text-muted-foreground"}>{error || "Loading…"}</p>;
+  if (!page) return error ? <p role="alert" className="text-destructive">{error}</p> : <Shapes kind="cards" />;
   const changed = page.jobs.some((j) => j.models.join() !== j.ours.join());
   return (
     <>
-      <section className="border-b py-5">
-        <h2 className="mb-1 font-semibold text-primary">Who does what</h2>
+      <section className="surface mb-2 p-4">
+        <h2 className="mb-1 text-lg font-semibold">Who does what</h2>
         <p className="mb-3 max-w-[90ch] text-muted-foreground">
           The first model does the work. The next one helps when the first is busy or has done its requests of the day. Strong
           models have few requests, so keep them for reports.
@@ -93,8 +94,8 @@ export function Models({ timezone }: { timezone: string }) {
           </button>
         )}
       </section>
-      <section className="border-b py-5">
-        <h2 className="mb-1 font-semibold text-primary">Use of today</h2>
+      <section className="surface mb-2 p-4">
+        <h2 className="mb-1 text-lg font-semibold">Use of today</h2>
         <p className="mb-3 max-w-[90ch] text-muted-foreground">
           All of them are free. The app stays below their limits by itself: what is too much waits for its turn, first your
           clicks, then new news, then old news. The next day of the limits starts on {formatShort(page.new_day_at, timezone)}.
@@ -120,7 +121,7 @@ export function Models({ timezone }: { timezone: string }) {
                     <td className={cn(CELL, "text-right whitespace-nowrap")}>
                       {number.format(model.used)}{model.a_day ? ` of ${number.format(model.a_day)}` : ""}
                       {model.a_day && (
-                        <span aria-hidden className="mt-1 ml-auto block h-1 w-24 bg-muted">
+                        <span aria-hidden className="mt-1 ml-auto block h-1 w-24 overflow-hidden rounded-full bg-muted">
                           <span className="block h-full bg-primary" style={{ width: `${Math.min(100, (model.used / model.a_day) * 100)}%` }} />
                         </span>
                       )}
@@ -139,8 +140,8 @@ export function Models({ timezone }: { timezone: string }) {
           app are counted, not those of other programs with the same key.
         </p>
       </section>
-      <section className="py-5">
-        <h2 className="mb-1 font-semibold text-primary">Are the news ratings right?</h2>
+      <section className="surface p-4">
+        <h2 className="mb-1 text-lg font-semibold">Are the news ratings right?</h2>
         <p className="mb-3 max-w-[90ch] text-muted-foreground">
           The price just before each rated item is compared with the price an hour and a day later. Only ratings with an arrow
           count. Items about the same instrument in the same hour (or on the same day) count once, because they share one move of the price.

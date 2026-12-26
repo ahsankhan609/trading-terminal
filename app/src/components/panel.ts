@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
-export const panel = "absolute top-full z-30 mt-1 border bg-card shadow-lg shadow-black";
+/** A menu that opens below its button. */
+export const panel = "pop absolute top-full z-30 mt-1.5 rounded-lg border border-input bg-popover shadow-float";
 
 /** Closes when something else is clicked or gets the focus, or with Escape. */
 export function useClosing(open: boolean, close: () => void) {

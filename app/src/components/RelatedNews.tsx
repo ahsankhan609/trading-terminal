@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { Mood } from "@/components/Mood";
 import { Flash } from "@/components/NewsFeed";
+import { SectionTitle } from "@/components/SectionTitle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type NewsNames, openNews } from "@/lib/api";
@@ -19,20 +20,15 @@ export function RelatedNews(props: { symbol: string; version?: number; timezone:
     setOpen(!open);
   }
   return (
-    <>
-      <h2 className="mt-8 font-semibold text-primary">
-        <button type="button" aria-expanded={open} onClick={toggle} className="cursor-pointer hover:underline">
-          <span aria-hidden className="inline-block w-5 text-left">{open ? "−" : "+"}</span>
-          News
-        </button>
-      </h2>
+    <section aria-label="News" className="surface p-4">
+      <SectionTitle open={open} onToggle={toggle}>News</SectionTitle>
       {open && (
         <>
           <Newest {...props} />
           <SearchNames key={props.symbol} symbol={props.symbol} />
         </>
       )}
-    </>
+    </section>
   );
 }
 
@@ -73,7 +69,7 @@ function SearchNames({ symbol }: { symbol: string }) {
         {names.found_by.length || names.own.length ? "Found by:" : "No newspaper writes about this one."} {names.found_by.join(", ")}
       </span>
       {names.own.map((name) => (
-        <span key={name} className="border px-2 text-foreground">
+        <span key={name} className="rounded-full border border-input px-2.5 text-foreground">
           {name}
           <button
             type="button"
@@ -120,16 +116,16 @@ function Newest({ symbol, version, timezone }: { symbol: string; version?: numbe
   if (!items) return null;
   if (!items.length) return <p className="mt-3 text-muted-foreground">No news about {symbol} yet.</p>;
   return (
-    <ul className="mt-3 border-t">
+    <ul className="mt-2">
       {items.map((item) => (
         <li key={item.id}>
           <button
             type="button"
             onClick={() => openNews(item.id, symbol).catch((e) => setFailed(String(e)))}
-            className="grid w-full grid-cols-[6.5rem_9rem_0.75rem_minmax(0,1fr)] items-baseline gap-3 border-b py-1 text-left hover:bg-muted"
+            className="grid w-full grid-cols-[6.5rem_9rem_0.75rem_minmax(0,1fr)] items-baseline gap-3 rounded-md px-2 py-1 text-left hover:bg-muted max-[1100px]:grid-cols-[5.75rem_5.5rem_0.75rem_minmax(0,1fr)] max-[1100px]:gap-2"
           >
-            <span title={formatTime(item.published_at, timezone)} className="text-muted-foreground">{ago(item.published_at, now)}</span>
-            <span className="truncate text-muted-foreground">{item.publisher}</span>
+            <span title={formatTime(item.published_at, timezone)} className="whitespace-nowrap text-muted-foreground">{ago(item.published_at, now)}</span>
+            <span className="truncate text-muted-foreground" title={item.publisher ?? undefined}>{item.publisher}</span>
             <span><Mood item={item} symbol={symbol} /></span>
             <span className={cn("truncate", item.read && "text-muted-foreground")} title={item.title}>
               {item.urgent && <><Flash /> </>}

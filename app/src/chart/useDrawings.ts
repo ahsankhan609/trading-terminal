@@ -67,9 +67,14 @@ function save(symbol: string) {
   });
 }
 
-/** Sends what the database does not have yet, such as the drawings from before it kept them. */
-export function saveDrawings() {
-  for (const key of Object.keys(localStorage)) if (key.startsWith(PREFIX)) void save(key.slice(PREFIX.length));
+/**
+ * Sends what the database does not have yet, such as the drawings from before it kept them,
+ * also what another window has not sent yet. True when it has all of them.
+ */
+export async function saveDrawings() {
+  const symbols = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).map((key) => key.slice(PREFIX.length));
+  await Promise.all(symbols.map(save));
+  return symbols.every((symbol) => localStorage.getItem(inDatabase(symbol)) !== null);
 }
 
 /** The database can know more: after a backup was brought back, or on a new laptop. */

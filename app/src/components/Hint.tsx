@@ -63,7 +63,7 @@ function Box({ anchor, width: wanted = WIDTH, children }: { anchor: DOMRect; wid
         left: Math.max(EDGE, Math.min(anchor.left, window.innerWidth - width - EDGE)),
         visibility: top === null ? "hidden" : "visible",
       }}
-      className="pointer-events-none fixed z-50 border bg-card p-3 text-left font-normal whitespace-normal text-foreground shadow-lg shadow-black"
+      className="pop pointer-events-none fixed z-50 rounded-lg border border-input bg-popover p-3 text-left font-normal whitespace-normal text-foreground shadow-float"
     >
       {children}
     </div>

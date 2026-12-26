@@ -62,8 +62,8 @@ export function Report({ instruments, timezone }: Props) {
   }
 
   return (
-    <div className="flex flex-col lg:h-full lg:flex-row">
-      <div className="shrink-0 border-b lg:w-80 lg:overflow-y-auto lg:border-r lg:border-b-0">
+    <div className="flex flex-col gap-2 lg:h-full lg:flex-row">
+      <div className="surface shrink-0 pb-2 lg:w-80 lg:overflow-y-auto">
         <Asking instruments={instruments} running={running} onWrite={write} />
         <div role="status" className="px-3">
           {running && !progress!.waiting && <p className="pb-3 text-primary">{progress!.doing} ({progress!.done} of {progress!.of} parts done). It takes one to three minutes, also when you leave this page.</p>}
@@ -81,10 +81,10 @@ export function Report({ instruments, timezone }: Props) {
         {(error || progress?.error) && !running && <p role="alert" className="px-3 pb-3 text-destructive">{error || progress!.error}</p>}
         <h2 className="border-t px-3 pt-3 pb-1 font-semibold">Reports</h2>
         {list?.length === 0 && <p className="px-3 pb-3 text-muted-foreground">None yet. Choose instruments and write the first one.</p>}
-        <ul className="max-h-40 overflow-y-auto lg:max-h-none">
+        <ul className="max-h-40 overflow-y-auto px-1.5 lg:max-h-none">
           {list?.map((r) => (
             <li key={r.id}>
-              <button type="button" aria-current={r.id === id || undefined} onClick={() => setOpen(r.id)} className={cn("w-full px-3 py-1.5 text-left hover:bg-muted", r.id === id && "bg-muted")}>
+              <button type="button" aria-current={r.id === id || undefined} onClick={() => setOpen(r.id)} className={cn("w-full px-1.5 py-1.5 text-left hover:bg-muted", r.id === id && "bg-selected hover:bg-selected")}>
                 <span className={cn(r.id === id && "font-semibold text-primary")}>{formatTime(r.written_at, timezone)}</span>
                 <span className="block truncate text-muted-foreground">{r.symbols.join(", ")}</span>
               </button>
@@ -92,7 +92,7 @@ export function Report({ instruments, timezone }: Props) {
           ))}
         </ul>
       </div>
-      <div className="min-w-0 flex-1 p-4 lg:min-h-0 lg:overflow-y-auto">
+      <div className={cn("min-w-0 flex-1 lg:min-h-0 lg:overflow-y-auto", (report || failed) && "surface p-4")}>
         {failed && <p role="alert" className="text-destructive">{failed}</p>}
         {report && (
           <article key={report.id} className="space-y-8 lg:px-2">
@@ -139,7 +139,7 @@ function Asking({ instruments, running, onWrite }: { instruments: Instrument[]; 
               aria-pressed={on}
               disabled={!on && symbols.length >= MOST}
               onClick={() => toggle(symbol)}
-              className={cn("h-8 border px-2 hover:bg-muted disabled:opacity-50", on ? "border-primary text-primary" : "text-muted-foreground")}
+              className={cn("chip px-2.5 disabled:opacity-50", on ? "chip-on" : "text-muted-foreground")}
             >
               {symbol.split(".")[0]}
             </button>
@@ -165,7 +165,7 @@ function Glance({ views }: { views: InstrumentView[] }) {
     <ul className="flex flex-wrap gap-2">
       {views.map((view) => (
         <li key={view.symbol}>
-          <a href={`#report-${view.symbol}`} onClick={(e) => { e.preventDefault(); document.getElementById(`report-${view.symbol}`)?.scrollIntoView({ block: "start" }); }} className="block border px-3 py-1.5 hover:border-primary">
+          <a href={`#report-${view.symbol}`} onClick={(e) => { e.preventDefault(); document.getElementById(`report-${view.symbol}`)?.scrollIntoView({ block: "start" }); }} className="block rounded-md bg-muted/50 px-3 py-1.5 hover:bg-muted">
             <span className="font-semibold">{view.symbol.split(".")[0]}</span> <Direction view={view} />
           </a>
         </li>

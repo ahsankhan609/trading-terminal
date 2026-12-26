@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useId, useState } from "react";
 import type { Sync } from "@/chart/link";
 import { contentOf, type Content, type Grid, GRIDS, gridOf, type Tab } from "@/chart/tabs";
 import { panel, useClosing } from "@/components/panel";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type SavedLayout } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -47,7 +48,7 @@ export function LayoutMenu(props: Props) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={cn("flex h-8 items-center gap-2 border-r px-3 hover:bg-muted", open && "bg-muted")}
+        className={cn("bar-button", open && "bg-muted")}
       >
         <GridIcon id={props.tab.grid} /> Layout
       </button>
@@ -62,7 +63,7 @@ export function LayoutMenu(props: Props) {
                 title={label}
                 aria-pressed={id === props.tab.grid}
                 onClick={() => props.onGrid(id)}
-                className={cn("p-2 hover:bg-muted", id === props.tab.grid && "bg-primary text-primary-foreground hover:bg-primary")}
+                className={cn("p-2 hover:bg-muted", id === props.tab.grid && "bg-selected text-primary hover:bg-selected")}
               >
                 <GridIcon id={id} />
               </button>
@@ -128,7 +129,7 @@ function Saved({ tab, onOpen, onSaved, onDeleted, onClose }: Props & { onClose: 
       {layouts?.length === 0 && <p>None yet. Give this tab a name to save it.</p>}
       <ul>
         {layouts?.map(({ id, name, ...content }) => (
-          <li key={id} className="flex items-center hover:bg-muted">
+          <li key={id} className="flex items-center rounded-md hover:bg-muted">
             <button
               type="button"
               title={content.cells.map((c) => c.symbol).join(", ")}
@@ -173,9 +174,9 @@ function Saved({ tab, onOpen, onSaved, onDeleted, onClose }: Props & { onClose: 
             setMessage("");
           }}
         />
-        <button type="submit" disabled={!name.trim()} className="h-8 shrink-0 border px-3 hover:bg-muted disabled:opacity-50">
+        <Button type="submit" variant="outline" disabled={!name.trim()}>
           {known ? "Replace" : "Save"}
-        </button>
+        </Button>
       </form>
       {message && <p role="status" className="mt-1 text-positive">{message}</p>}
       {error && <p role="alert" className="mt-1 text-destructive">{error}</p>}

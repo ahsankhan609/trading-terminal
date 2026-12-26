@@ -241,7 +241,7 @@ export class Feed {
     const [, open, high, low, close, volume] = bar;
     return {
       candle: { time, open, high, low, close },
-      volume: { time, value: volume ?? 0, color: (close >= open ? this.colours.up : this.colours.down) + "80" },
+      volume: { time, value: volume ?? 0, color: (close >= open ? this.colours.up : this.colours.down) + "cc" },
     };
   }
 

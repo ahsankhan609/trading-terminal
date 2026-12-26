@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { api, BackendUnreachable } from "./lib/api";
+import { startLook } from "./lib/look";
 import { ChartWindow } from "./screens/ChartWindow";
 import { InstrumentWindow } from "./screens/InstrumentWindow";
 import { NewsWindow } from "./screens/NewsWindow";
@@ -18,6 +19,7 @@ function note(error: unknown) {
 window.addEventListener("error", (event) => note(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => note(event.reason));
 
+startLook();
 const page = new URLSearchParams(location.search);
 
 createRoot(document.getElementById("root")!).render(

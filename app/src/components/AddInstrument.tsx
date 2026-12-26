@@ -18,7 +18,7 @@ export function AddInstrument({ onAdd }: { onAdd: (found: Offered) => Promise<vo
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full gap-2 px-3 py-1 text-left text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="flex w-full gap-2 rounded-md px-2.5 py-1.5 text-left text-muted-foreground hover:bg-muted hover:text-foreground"
       >
         <span aria-hidden className="text-positive">+</span> Click to add…
       </button>

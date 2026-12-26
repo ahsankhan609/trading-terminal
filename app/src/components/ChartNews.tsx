@@ -74,7 +74,7 @@ export function ChartNews({ chart, feed, box, symbol, version, timezone }: Props
           <span
             className={cn(
               "size-1.5 rounded-full",
-              [first!, ...rest].some((i) => i.urgent) ? "bg-[#ff8533]" : "bg-news",
+              [first!, ...rest].some((i) => i.urgent) ? "bg-urgent" : "bg-news",
               open === first!.id && "ring-2 ring-foreground",
             )}
           />
@@ -138,7 +138,7 @@ function Card({ title, items, symbol, now, timezone, style, onEnter, onLeave }: 
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
       style={style}
-      className="pointer-events-auto absolute border border-l-4 border-l-news bg-card p-3 shadow-lg shadow-black"
+      className="pop pointer-events-auto absolute rounded-lg border border-l-4 border-input border-l-news bg-popover p-3 shadow-float"
     >
       <p className="flex items-center gap-2 font-semibold">
         <Bolt className="h-3.5 w-2.5 fill-news" /> {title}

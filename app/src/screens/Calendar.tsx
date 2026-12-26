@@ -4,6 +4,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Explain } from "@/components/AnalystReport";
 import { Actual, Bars, effectText, IMPACTS } from "@/components/EventParts";
 import { PastResults } from "@/components/PastResults";
+import { Shapes } from "@/components/Shapes";
 import { Select } from "@/components/ui/input";
 import { api, type CalendarEvent, type EventDetails, type EventNote, type Moves, openChart, type Reaction } from "@/lib/api";
 import { addDays, type AskedEvent, countdown, dayOf, dayOfEvent, type Day, mondayOf, nameOfDay, useEvents } from "@/lib/calendar";
@@ -85,12 +86,12 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
     setImpacts(chosen);
   }
 
-  const step = "h-8 border px-3 hover:bg-muted";
+  const step = "h-8 bg-card px-3 hover:bg-muted";
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2">
+    <div className="flex h-full flex-col gap-2 px-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <button type="button" aria-label={`The ${span.unit} before`} onClick={() => setSpan({ ...span, offset: span.offset - 1 })} className={step}>‹</button>
-        <div role="group" aria-label="Which days" className="flex border">
+        <div role="group" aria-label="Which days" className="segmented">
           {SPANS.map(({ label, span: s }) => {
             const active = s.unit === span.unit && s.offset === span.offset;
             return (
@@ -99,7 +100,6 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSpan(s)}
-                className={cn("h-8 px-3 hover:bg-muted", active && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
               >
                 {label}
               </button>
@@ -115,13 +115,13 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
               type="button"
               aria-pressed={impacts.includes(id)}
               onClick={() => toggle(id)}
-              className={cn("flex h-8 items-center gap-2 border px-3 hover:bg-muted", impacts.includes(id) ? "border-primary" : "text-muted-foreground opacity-60")}
+              className={cn("chip", impacts.includes(id) ? "chip-on text-foreground" : "text-muted-foreground opacity-60")}
             >
               <Bars importance={id} /> {label}
             </button>
           ))}
         </div>
-        <Select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-40">
+        <Select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-8 w-40 border-transparent bg-card">
           <option value="">Any currency</option>
           {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
         </Select>
@@ -131,8 +131,8 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
           </button>
         )}
       </div>
-      {(problem || error) && <p role="alert" className="border-b px-3 py-1.5 text-destructive">{error || problem}</p>}
-      <div className="flex min-h-0 flex-1">
+      {(problem || error) && <p role="alert" className="surface px-3 py-1.5 text-destructive">{error || problem}</p>}
+      <div className="flex min-h-0 flex-1 gap-2">
         <List events={listed} total={events?.length ?? 0} {...{ timezone, today, now, next, open, jumps }} onOpen={setOpen} />
         {open && (
           <Details
@@ -161,8 +161,9 @@ type ListProps = {
 };
 
 /** Beside the details there is no room for the figure before and the surprise: the details have them. */
-const COLUMNS = "grid grid-cols-[4.25rem_2.25rem_1rem_minmax(0,1fr)_4.75rem_4.25rem] items-baseline gap-x-2 px-3 @xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_5.5rem_5.5rem] @xl:gap-x-3 @3xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_6.5rem_6.5rem_6.5rem_6.5rem]";
-const WIDE = "hidden text-right @3xl:block";
+const COLUMNS = "grid grid-cols-[4.25rem_2.25rem_1rem_minmax(0,1fr)_4.75rem] items-baseline gap-x-2 px-3 @md:grid-cols-[4.25rem_2.25rem_1rem_minmax(0,1fr)_4.75rem_4.25rem] @xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_5.5rem_5.5rem] @xl:gap-x-3 @4xl:grid-cols-[4.5rem_3rem_1.25rem_minmax(0,1fr)_6.5rem_6.5rem_6.5rem_6.5rem]";
+const FORECAST = "hidden text-right @md:block"; // not even that with large text in a small window
+const WIDE = "hidden text-right @4xl:block";
 
 function List({ events, total, timezone, today, now, next, open, jumps, onOpen }: ListProps) {
   const days = useMemo(() => {
@@ -200,19 +201,19 @@ function List({ events, total, timezone, today, now, next, open, jumps, onOpen }
   }
 
   return (
-    <section ref={box} aria-label="Events" onKeyDown={move} className={cn("@container min-w-0 overflow-y-auto", open ? "w-1/2 shrink-0 border-r" : "flex-1")}>
-      <div aria-hidden className={cn(COLUMNS, "sticky top-0 z-10 border-b bg-background py-1.5 text-muted-foreground")}>
+    <section ref={box} aria-label="Events" onKeyDown={move} className={cn("surface @container min-w-0 overflow-y-auto", open ? "w-1/2 shrink-0" : "flex-1")}>
+      <div aria-hidden className={cn(COLUMNS, "sticky top-0 z-10 border-b bg-card py-1.5 text-muted-foreground")}>
         <span>Time</span><span className="col-span-3">Event</span>
-        <span className="text-right">Actual</span><span className="text-right">Forecast</span>
+        <span className="text-right">Actual</span><span className={FORECAST}>Forecast</span>
         <span className={WIDE}>Previous</span><span className={WIDE}>Surprise</span>
       </div>
-      {!events && <p className="p-3 text-muted-foreground">Loading.</p>}
+      {!events && <Shapes kind="rows" count={8} className="p-3" />}
       {events?.length === 0 && (
         <p className="p-3 text-muted-foreground">{total ? "Nothing was found with these filters." : "Nothing is known for these days yet."}</p>
       )}
       {days.map(([day, list]) => (
         <section key={day} aria-label={nameOfDay(day)} data-today={day === today || undefined}>
-          <h2 className={cn("border-b bg-card px-3 py-1.5 font-semibold", day === today && "text-primary")}>
+          <h2 className={cn("border-b bg-muted/40 px-3 py-1.5 font-semibold", day === today && "text-primary")}>
             {nameOfDay(day)}{day === today && " · Today"}
           </h2>
           <ul>
@@ -238,7 +239,7 @@ function Row({ event, timezone, now, isNext, active, onOpen }: RowProps) {
       type="button"
       aria-current={active || undefined}
       onClick={onOpen}
-      className={cn(COLUMNS, "w-full border-b border-l-2 border-l-transparent py-1.5 text-left hover:bg-muted", isNext && "border-l-primary", active && "border-l-primary bg-muted")}
+      className={cn(COLUMNS, "w-full rounded-none border-b border-l-3 border-l-transparent py-1.5 text-left hover:bg-muted", isNext && "border-l-primary", active && "border-l-primary bg-selected hover:bg-selected")}
     >
       <span className="whitespace-nowrap text-muted-foreground">{event.tentative && "~"}{clock(event, timezone)}</span>
       <span className="font-semibold">{event.currency}</span>
@@ -249,7 +250,7 @@ function Row({ event, timezone, now, isNext, active, onOpen }: RowProps) {
         {isNext && <span className="ml-2 font-normal whitespace-nowrap text-primary">in {countdown(Date.parse(event.at) - now)}</span>}
       </span>
       <span className="text-right font-semibold"><Actual event={event} /></span>
-      <span className="text-right">{event.forecast}</span>
+      <span className={FORECAST}>{event.forecast}</span>
       <span className={WIDE}>{event.previous}</span>
       <span className={cn(WIDE, "text-muted-foreground")}>{event.surprise}</span>
     </button>
@@ -282,7 +283,7 @@ function Details({ event, version, timezone, now, onClose }: DetailsProps) {
   const time = event.whole_day ? nameOfDay(event.at.slice(0, 10)) : `${formatTime(event.at, timezone)} · ${timezone}`;
   const figures = [["Actual", <Actual key="a" event={event} />], ["Forecast", event.forecast], ["Previous", event.previous], ["Surprise", event.surprise]] as const;
   return (
-    <article aria-label="Event" className="@container min-w-0 flex-1 overflow-y-auto p-5">
+    <article aria-label="Event" className="surface pop @container min-w-0 flex-1 overflow-y-auto p-5">
       <button type="button" aria-label="Close" title="Close" onClick={onClose} className="float-right -mt-2 px-2 text-xl hover:text-primary">×</button>
       <p className="flex items-center gap-3 text-muted-foreground"><Bars importance={event.importance} /> {[event.currency, ...event.countries].join(" · ")}</p>
       <h1 className="mt-2 text-2xl leading-snug font-semibold">{event.title}</h1>
@@ -292,9 +293,9 @@ function Details({ event, version, timezone, now, onClose }: DetailsProps) {
         {event.tentative && " · The time is not certain"}
       </p>
       {(event.kind === "release" || event.kind === "earnings") && (
-        <dl className="mt-4 grid grid-cols-2 border @md:grid-cols-4">
+        <dl className="mt-4 grid grid-cols-2 gap-2 @md:grid-cols-4">
           {figures.map(([name, value]) => (
-            <div key={name} className="border-r px-3 py-2 last:border-r-0">
+            <div key={name} className="tile py-2">
               <dt className="text-muted-foreground">{name}</dt>
               <dd className="text-lg font-semibold">{value || "–"}</dd>
             </div>

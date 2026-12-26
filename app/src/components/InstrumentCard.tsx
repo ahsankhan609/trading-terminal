@@ -98,7 +98,7 @@ export function Facts({ card, wide }: { card: Card; wide?: boolean }) {
             <span className="text-muted-foreground">52 weeks</span>
             <span>{priceText(card.year_high, card)}</span>
           </p>
-          <div className="relative mt-1 h-1 bg-border">
+          <div className="relative mt-1 h-1 rounded-full bg-input">
             {card.price !== null && (
               <span
                 style={{ left: `calc(${placeIn(card.price, card.year_low, card.year_high) * 100}% - 3px)` }}
