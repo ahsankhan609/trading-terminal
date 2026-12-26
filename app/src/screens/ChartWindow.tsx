@@ -184,6 +184,7 @@ export function ChartWindow() {
                     quotes={t === shown ? live?.quotes : undefined}
                     newsVersion={t === shown ? live?.news : undefined}
                     eventsVersion={t === shown ? live?.calendar : undefined}
+                    named={focus} // no bar above says which chart it is
                     {...{ instruments, indicators, timezone, drawing, news, events, onTool, changeCell, activate }}
                   />
                 ))}
@@ -322,6 +323,8 @@ type ChartsProps = {
   indicators: Indicator[];
   timezone: string;
   drawing: Drawing;
+  /** Each chart says which one it is, also when it is alone. */
+  named: boolean;
   news: boolean;
   newsVersion?: number;
   events: boolean;

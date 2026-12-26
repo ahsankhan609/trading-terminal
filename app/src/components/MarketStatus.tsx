@@ -15,7 +15,7 @@ export function MarketStatus() {
       <ul
         aria-label="Trading sessions"
         title="The usual hours of the currency market in each city. Holidays are not counted."
-        className="grid grid-cols-2 gap-x-4 gap-y-0.5 @2xl:flex @2xl:justify-between"
+        className="grid grid-cols-2 gap-x-4 gap-y-0.5 @4xl:flex @4xl:justify-between"
       >
         {sessionsAt(now).map(({ name, open, until }) => (
           <li key={name} className="flex min-w-0 items-center gap-2 whitespace-nowrap">

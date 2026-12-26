@@ -64,6 +64,8 @@ type Props = {
   visible: boolean;
   /** There are more charts beside it, so it says which one it is. */
   several: boolean;
+  /** Says which one it is also when it is alone. */
+  named?: boolean;
   drawing: Drawing;
   /** The news is shown on the chart. */
   news: boolean;
@@ -430,7 +432,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
   return (
     <div className="flex h-full flex-col bg-card">
       <div className={cn("flex min-h-8 shrink-0 items-center px-3", several ? "gap-x-3 overflow-hidden whitespace-nowrap" : "flex-wrap gap-x-5")}>
-        {several && (
+        {(several || props.named) && (
           <span className="font-semibold text-primary" title={instrument.name}>
             {symbol} {TIMEFRAMES.find((t) => t.id === timeframe)?.label}
           </span>
