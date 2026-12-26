@@ -5,7 +5,7 @@ from email.utils import format_datetime
 import httpx
 import pytest
 
-from macro_terminal import news, news_tags
+from macro_terminal import news, news_links, news_tags
 from macro_terminal.news_sources import (
     Feeds,
     Item,
@@ -160,7 +160,11 @@ def test_junk():
     assert is_junk("Gold Rate Today in Nagaur : 22 & 24 Carat")
     assert is_junk("VANTAGE:XAUUSD Chart Image by someone")
     assert is_junk("XRP price at Dec 24, 2026 at 1pm EST Crypto Prediction Market")
+    assert is_junk("Ethereum price on 26 Dec at 6:15 am ET Prediction & Odds - Ethereum")
+    assert is_junk("iShares Nasdaq 100 ETF (Coinbase) Price in Euro: Live Chart & Market Cap")
     assert not is_junk("Gold falls as the dollar gains")
+    assert not is_junk("Gold price on 26 December: why it fell")
+    assert tag("Gold Price Today | Live Chart & Quote", None, set(), WATCHLIST) == {}
 
 
 def test_google_queries():
@@ -302,13 +306,13 @@ async def test_older_pages_are_loaded_once(database):
 
     await load()
     assert asked == [2, 3, 4]  # 30 days
-    assert len(await news.headlines(database.pool, crypto=True)) == 20
+    assert len(await news.headlines(database.pool, news.Filter(crypto=True))) == 20
     await load()
     assert asked == [2]  # nothing was missed
     await database.pool.execute("DELETE FROM news WHERE published_at > now() - interval '24 days'")
     await load()
     assert asked == [2, 3]  # only what is missing
-    assert len(await news.headlines(database.pool, crypto=True)) == 20
+    assert len(await news.headlines(database.pool, news.Filter(crypto=True))) == 20
 
 
 async def test_crypto_news_is_kept_without_an_instrument(database):
@@ -316,9 +320,9 @@ async def test_crypto_news_is_kept_without_an_instrument(database):
     await collector.store("google", [item("Ethereum rises", "https://a.com/1")])
     await collector.store("theblock", [item("A new fund opens", "https://a.com/2")])
     await collector.store("fed", [item("Gold falls", "https://a.com/3")])
-    found = await news.headlines(database.pool, crypto=True)
+    found = await news.headlines(database.pool, news.Filter(crypto=True))
     assert {h.title for h in found} == {"Ethereum rises", "A new fund opens"}
-    assert await news.headlines(database.pool, crypto=True, watchlist=True) == []
+    assert await news.headlines(database.pool, news.Filter(crypto=True, watchlist=True)) == []
 
 
 def test_crypto_words():
@@ -390,7 +394,7 @@ async def test_filters_and_pages(database):
     await collector.store("fxstreet", [item(t, f"https://a.com/{n}") for n, t in enumerate(titles)])
 
     async def found(**filters):
-        return {h.title for h in await news.headlines(database.pool, **filters)}
+        return {h.title for h in await news.headlines(database.pool, news.Filter(**filters))}
 
     assert await found(watchlist=True) == {titles[0], titles[1], titles[3]}
     assert await found(symbol="BRENT") == {"Oil rises"}
@@ -412,7 +416,7 @@ async def test_an_added_instrument_gets_its_older_news(database):
         " sort_order) VALUES ('NVDA', 'NVIDIA Corp', 'stock', 2, 'NVDA.NAS', 'icmarkets', 99)"
     )
     await collector.tag_added()
-    [found] = await news.headlines(database.pool, symbol="NVDA")
+    [found] = await news.headlines(database.pool, news.Filter(symbol="NVDA"))
     assert found.symbols == ["NVDA"]
 
 
@@ -438,12 +442,12 @@ async def test_company_news_comes_by_ticker(database):
     collector = news.News(database)
     # The same story was there already, without knowing which company it is about.
     await collector.store("benzinga", [item("Gap names a new boss", "https://b.com/1")])
-    assert await news.headlines(database.pool, symbol="GAP.NYSE") == []
+    assert await news.headlines(database.pool, news.Filter(symbol="GAP.NYSE")) == []
     async with client(answer) as c:
         await collector._ask_about_company(c, "key")
         await collector._ask_about_company(c, "key")  # not again so soon
     assert [a["symbol"] for a in asked] == ["GAP"]
-    found = await news.headlines(database.pool, symbol="GAP.NYSE")
+    found = await news.headlines(database.pool, news.Filter(symbol="GAP.NYSE"))
     assert [h.title for h in found] == ["Gap names a new boss"]
 
 
@@ -452,11 +456,11 @@ async def test_added_names_find_stored_news(database):
     await collector.store("benzinga", [item("Barrick opens a mine", "https://a.com/1")])
     await news.set_search_names(database.pool, "GOLD", ["Barrick"])
     await collector.tag_added()
-    assert len(await news.headlines(database.pool, symbol="GOLD")) == 1
+    assert len(await news.headlines(database.pool, news.Filter(symbol="GOLD"))) == 1
     assert (await news.search_names(database.pool, "GOLD")).own == ["Barrick"]
     await news.set_search_names(database.pool, "GOLD", [])
     await collector.tag_added()
-    assert await news.headlines(database.pool, symbol="GOLD") == []
+    assert await news.headlines(database.pool, news.Filter(symbol="GOLD")) == []
     assert await news.search_names(database.pool, "NOTHING") is None
 
 
@@ -502,3 +506,208 @@ def test_every_source_has_its_own_id():
     ids = [s.id for s in news.SOURCES]
     assert len(ids) == len(set(ids))
     assert set(news_tags.OFFICIAL) <= set(ids)
+
+
+# ---------------------------------------------------------------- directly, or only moved
+@pytest.mark.parametrize(
+    ("title", "direct", "moved"),
+    [
+        ("Gold slides below $3,600", {"GOLD"}, set()),
+        ("Fed holds rates steady", set(), {"GOLD", "US100", "US500", "DXY", "US10Y"}),
+        ("US CPI rises 0.3%", set(), {"GOLD", "US500", "DXY", "US10Y"}),
+        ("Wall Street ends higher", {"US500"}, {"US100"}),
+        ("Pound seeks a rebound, euro steady", {"EURUSD"}, {"EURJPY"}),
+        ("Yen slides", {"USDJPY"}, {"EURJPY"}),
+        ("Bank of Japan weighs next rate hike", set(), {"USDJPY", "EURJPY"}),
+        ("Treasury Establishes Principles for Stablecoin Rules", set(), set()),
+        ("Nvidia unveils a new chip", {"NVDA"}, set()),
+        ("Bitcoin ETFs take 87% of the dollar volume", {"BTCUSD"}, set()),
+        ("Former England cricketer slams ECB", set(), set()),
+    ],
+)
+def test_what_news_is_about_and_what_it_only_moves(title, direct, moved):
+    found = tag(title, None, set(), WATCHLIST, "", is_crypto(title, None))
+    assert {WATCHLIST[i].symbol for i, t in found.items() if t.direct} == direct
+    assert {WATCHLIST[i].symbol for i, t in found.items() if not t.direct} == moved
+
+
+def test_a_company_that_only_its_source_names_is_not_the_subject():
+    [found] = tag("Chip makers rise", "Nvidia too.", {"NVDA"}, WATCHLIST).values()
+    assert not found.direct
+
+
+OFFERS = [
+    Known(0, symbol, name, kind)
+    for symbol, name, kind in [
+        ("XAUUSD", "Gold vs US Dollar", "metal"),
+        ("XAUEUR", "Gold vs Euro", "metal"),
+        ("XTIUSD", "Crude Oil vs US Dollar", "energy"),
+        ("WTI.NYSE", "W&T Offshore Inc CFD", "stock"),
+        ("AUDUSD", "Australian Dollar vs US Dollar", "fx"),
+        ("AUDNZD", "Australian Dollar vs New Zealand Dollar", "fx"),
+        ("BTCUSD", "Bitcoin (USD)", "crypto"),
+        ("AVGO.NAS", "Broadcom Inc CFD", "stock"),
+        ("AVGO.NAS-24", "BROADCOM INC 24/5 CFD", "stock"),
+        ("TSLA.NAS-24", "Tesla Motors  24/5 CFD", "stock"),
+        ("TSLA.NAS", "Tesla Inc CFD", "stock"),
+        ("AI.NYSE", "C3.ai Inc CFD", "stock"),
+        ("AI.PAR", "Air Liquide SA CFD", "stock"),
+        ("S.TO", "Sherritt International Corp CFD", "stock"),
+        ("EVEX.NYSE-24", "EVE HOLDING INC 24/5 CFD", "stock"),
+        ("ARCHA.OL", "Archer Ltd CFD", "stock"),
+        ("ACHR.NYSE-24", "ARCHER AVIATION-A 24/5 CFD", "stock"),
+        ("MMM.NYSE", "3M Co CFD", "stock"),
+        ("QUBT.NAS-24", "Quantum Computing Inc 24/5 CFD", "stock"),
+    ]
+]
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Broadcom beats, and Tesla slides", ["AVGO.NAS", "TSLA.NAS"]),
+        ("Tesla falls while Broadcom rises", ["TSLA.NAS", "AVGO.NAS"]),
+        ("Gold hits a record in euros", ["XAUUSD"]),
+        ("Forecast: WTI slides", ["XTIUSD"]),
+        ("Australian dollar jumps", ["AUDUSD"]),
+        ("Bitcoin slips under $48,000", ["BTCUSD"]),
+        ("Archer Aviation flies", ["ACHR.NYSE-24"]),
+        ("Buy this artificial intelligence (AI) stock", []),
+        ("Best AI stock to buy now", []),
+        ("Outlook: AI spending will slow", []),
+        ("Today: S&P 500 companies", []),
+        ("Stocks rise on Christmas Eve", []),
+        ("Miner announces C$10.3M placement", []),
+        ("3M settles a case", ["MMM.NYSE"]),
+        ("Quantum computing is years away", []),
+        ("Airport opens in Libya", []),
+    ],
+)
+def test_the_headline_names_instruments_of_the_broker(title, expected):
+    found = news_links.Index(OFFERS).find(title, crypto=is_crypto(title, None))
+    assert [m.best.symbol for m in found] == expected
+
+
+async def linked(database, collector=None):
+    linker = news_links.Linker(database, collector or news.News(database, ()), lambda: OFFERS)
+    while await linker.work():
+        pass
+    return linker
+
+
+def written(title, at, url, publisher="A newspaper"):
+    return Item(title, url, at, publisher)
+
+
+async def test_all_news_shows_instruments_outside_the_watchlist(database):
+    collector = news.News(database, ())
+    now = datetime.now(UTC)
+    titles = ["Broadcom beats", "Airport opens in Libya", "Gold and Tesla rise", "Fed cuts rates"]
+    await collector.store("rss", [written(t, now, f"https://x/{t}") for t in titles])
+    found = {h.title: h for h in await news.headlines(database.pool)}
+    assert not found["Airport opens in Libya"].general  # not known yet
+    await linked(database, collector)
+    found = {h.title: h for h in await news.headlines(database.pool)}
+    assert found["Broadcom beats"].others == ["AVGO.NAS"]
+    assert found["Broadcom beats"].other_names == ["Broadcom Inc CFD"]
+    assert found["Airport opens in Libya"].general
+    assert not found["Fed cuts rates"].general
+    # The broker's XAUUSD is our GOLD, so it is not shown a second time.
+    both = found["Gold and Tesla rise"]
+    assert (both.symbols, both.direct, both.others) == (["GOLD"], [True], ["TSLA.NAS"])
+
+    async def titled(**wanted):
+        return {h.title for h in await news.headlines(database.pool, news.Filter(**wanted))}
+
+    assert await titled(kind="general") == {"Airport opens in Libya"}
+    assert await titled(kind="known") == set(titles) - {"Airport opens in Libya"}
+    assert await titled(kind="shares") == {"Broadcom beats", "Gold and Tesla rise"}
+    assert await titled(kind="metals") == {"Gold and Tesla rise"}
+    assert await titled(about="AVGO.NAS-24") == {"Broadcom beats"}
+    assert await titled(watchlist=True, moves=False) == {"Gold and Tesla rise"}
+    assert await titled(watchlist=True) == {"Gold and Tesla rise", "Fed cuts rates"}
+    assert await titled(symbol="GOLD", moves=False) == {"Gold and Tesla rise"}
+
+
+async def test_an_added_instrument_leaves_the_others(database):
+    collector = news.News(database, ())
+    await collector.store("rss", [written("Broadcom beats", datetime.now(UTC), "https://x/1")])
+    await linked(database, collector)
+    await database.pool.execute(
+        "INSERT INTO instruments (symbol, name, asset_class, price_decimals, broker_symbol, feed,"
+        " sort_order) VALUES ('AVGO.NAS-24', 'Broadcom', 'stock', 2, 'AVGO.NAS-24', 'icmarkets',"
+        " 99)"
+    )
+    await collector.tag_added()
+    [found] = await news.headlines(database.pool, news.Filter(watchlist=True, moves=False))
+    assert (found.symbols, found.others) == (["AVGO.NAS-24"], [])
+    await database.pool.execute("UPDATE instruments SET in_watchlist = false WHERE sort_order = 99")
+    [found] = await news.headlines(database.pool)
+    assert (found.symbols, found.others) == ([], ["AVGO.NAS"])
+
+
+async def test_the_same_story_is_shown_once(database):
+    collector = news.News(database, ())
+    now = datetime.now(UTC)
+    first = written(
+        "Broadcom beats estimates as AI demand grows", now, "https://a/1", publisher="A"
+    )
+    again = written(
+        "Broadcom beats estimates as AI demand still grows", now, "https://b/1", publisher="B"
+    )
+    other = written("Tesla beats estimates as AI demand still grows", now, "https://c/1")
+    await collector.store("rss", [first])
+    await linked(database, collector)  # a later one finds what was linked before a restart
+    await collector.store("reuters", [again, other])
+    await linked(database, collector)
+    found = {h.title: h.told_by for h in await news.headlines(database.pool)}
+    assert found == {first.title: 1, other.title: 0}
+    # With a filter that only the second one fits, it is shown.
+    [one] = await news.headlines(database.pool, news.Filter(source="reuters", about="AVGO.NAS"))
+    assert one.title == again.title
+    story = await news.story(database.pool, one.id)
+    assert [t.publisher for t in story.tellers] == ["A"]
+
+
+async def test_new_items_are_counted_for_each_tab(database):
+    collector = news.News(database, ())
+    now = datetime.now(UTC)
+    before = now - timedelta(minutes=1)
+    titles = ["Gold rises", "Fed cuts rates", "Bitcoin jumps", "Airport opens in Libya"]
+    items = [written(t, now, f"https://x/{n}") for n, t in enumerate(titles)]
+    await collector.store(
+        "rss", [*items, written("Gold fell", now - timedelta(days=3), "https://o")]
+    )
+
+    async def count(since=before, **wanted):
+        return await news.count_new(database.pool, news.Filter(**wanted), since)
+
+    assert await count() == 4  # older news that was loaded now is not new
+    assert await count(watchlist=True, moves=False) == 1
+    assert await count(watchlist=True) == 2
+    assert await count(crypto=True) == 1
+    assert await count(since=now + timedelta(minutes=1)) == 0
+    [gold] = await news.headlines(database.pool, news.Filter(symbol="GOLD", moves=False), limit=1)
+    await news.mark_read(database.pool, gold.id)
+    assert await count() == 3
+
+
+async def test_what_is_talked_about_more_than_usual(database):
+    collector = news.News(database, ())
+    now = datetime.now(UTC)
+    words = ["beats", "falls", "hires staff", "opens a plant", "sues a rival"]
+
+    def items(name, days, count):
+        at = now - timedelta(days=days, hours=1)
+        return [written(f"{name} {w}", at, f"https://x/{name}{days}{w}") for w in words[:count]]
+
+    news_items = items("Broadcom", 0, 5) + items("Tesla", 0, 4) + items("Archer Aviation", 0, 3)
+    news_items += items("Gold", 0, 5)
+    for day in range(1, 6):
+        news_items += items("Broadcom", day, 1) + items("Tesla", day, 3)
+    await collector.store("rss", news_items)
+    await database.pool.execute("UPDATE news SET sentiment = 0.5 WHERE title LIKE 'Broadcom%'")
+    await linked(database, collector)
+    [found] = await news_links.most_talked(database.pool)  # gold is in the watchlist
+    assert (found.symbol, found.today, found.mood) == ("AVGO.NAS", 5, 0.5)
+    assert found.usual < 2

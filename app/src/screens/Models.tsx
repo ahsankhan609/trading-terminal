@@ -174,7 +174,7 @@ function Choice({ label, place, value, models, disabled, needed, onChoose }: Cho
   );
 }
 
-function verdict({ few, luck, right, calls, days }: RatingRecord) {
+export function verdict({ few, luck, right, calls, days }: RatingRecord) {
   if (few) return `Too early: only ${days} ${days === 1 ? "day" : "days"} so far`;
   if (luck) return "Could be luck";
   return right * 2 > calls ? "Better than luck" : "Worse than luck";

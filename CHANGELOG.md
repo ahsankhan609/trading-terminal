@@ -2,6 +2,37 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
+## [0.5.1] - 2026-12-26
+
+News is read in full and rated from the whole article, and each instrument has a first page of its own.
+
+### Added
+
+- News, All news: every instrument of IC Markets that a headline names, in grey when it is not in the watchlist, with a + to add it. News about no instrument is marked "General", and a list of kinds (shares, metals, currencies and others) can hide or show it.
+- "Most talked about": instruments outside the watchlist with at least twice their usual news today.
+- The number of new headlines on each tab of the news.
+- The same story from several websites is shown once, with the others in its details.
+- An alert for very important news that is not about the watchlist, with its own switch in Settings.
+- Whole articles: the app reads the page of each news item where the website lets programs do that, with its author and publisher. Many articles behind links of Google News are found too. Other news uses the text of the same story on another website, or is marked "Headline only".
+- Names of instruments are underlined with dots in the news. Pointing at one shows its price, day, sentiment and next earnings, and a click opens its page.
+- A first page for each instrument of IC Markets: daily chart, figures of the company, sentiment of the last 30 days, coming events and its news. Those outside the watchlist are read from MetaTrader 5 without storing them, and can be added with a click.
+- Key numbers of an article above its text, and how often the ratings of a website and an author were right.
+- Save for later, with a note of your own, and filters for saved news and news with its full text.
+- Settings, System and backup: the folder of the backups with its files, a button that opens it, "Back up now", and a notification when the weekly backup is ready to be copied to a cloud by hand.
+
+### Changed
+
+- The Watchlist tab of the news shows only news about its instruments. "Also what moves them" adds the rest, such as a decision of the Fed for gold.
+- The Crypto tab shows all crypto news, with the symbols of the coins that IC Markets has.
+- News outside the watchlist gets a comment by an AI model only when it is opened.
+- Price tables, live charts and betting pages no longer count as news.
+- Sentiment and comments use the whole article instead of its headline. New news waits up to a minute for its text; urgent news is rated at once and again with the text. The last 30 days are read and rated again in the background.
+- The Log no longer counts your web browser as a part of the app.
+
+### Fixed
+
+- Summaries in which a heading and the first sentence were joined, such as "Key TakeawaysAnthropic".
+
 ## [0.5.0] - 2026-12-26
 
 The economic calendar, macro data, reports by AI models, and more tools on the charts.
@@ -171,6 +202,8 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.5.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.1
+[0.5.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.0
 [0.4.2]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.2
 [0.4.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.1
 [0.4.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.0

@@ -68,6 +68,7 @@ async def test_how_far_each_instrument_is(database):
 async def test_news_about_the_chosen_one_is_rated_first(database):
     newest = await add_story(database.pool, "silver", {"SILVER": None}, 1)
     chosen = await add_story(database.pool, "gold", {"GOLD": None}, 3)
+    await database.pool.execute("UPDATE news SET fetched_at = now()")  # there is no page to read
     rater = Rater(database, SimpleNamespace(paused=False))
 
     async def order() -> list[int]:

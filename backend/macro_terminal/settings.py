@@ -19,12 +19,14 @@ class AppSettings(BaseModel):
 
     news_off: list[str] = []  # news sources that are switched off
     alerts: bool = True  # Windows shows urgent news
+    alert_others: bool = True  # and very important news outside the watchlist
     alert_sound: bool = True
     alert_soon: bool = True  # 15 minutes before an important event
     alert_results: bool = True  # and when its result is there
     alert_morning: bool = True  # and what the day brings, at 8:00
     alert_macro: bool = True  # chances of the Fed, big traders at an extreme, and stress
     alert_problems: bool = True  # and when a background task has stopped for long
+    alert_backup: bool = True  # and when the weekly backup is ready to be copied
 
     ai_models: dict[str, list[str]] = {}  # for each job, when the user chose other ones
 

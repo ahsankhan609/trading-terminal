@@ -67,3 +67,28 @@ def test_connecting_never_opens_a_closed_mt5(monkeypatch, running):
     )
     assert worker.connect("terminal64.exe", "")["ok"] is running
     assert opened == (["terminal64.exe"] if running else [])
+
+
+def test_a_look_puts_a_symbol_in_market_watch_only_when_it_is_not_there(monkeypatch):
+    fake = FakeMt5()
+    shown, asked = {"SEEN"}, []
+
+    def info(symbol):
+        if symbol == "NOPE":
+            return None
+        price = 5.0 if symbol in shown else 0.0
+        return NS(visible=symbol in shown, time=int(price), bid=price, ask=price, price_change=1.0)
+
+    def select(symbol, on):
+        asked.append((symbol, on))
+        (shown.add if on else shown.discard)(symbol)
+        return True
+
+    fake.symbol_info, fake.symbol_select, fake.terminal_info = info, select, lambda: NS()
+    monkeypatch.setattr(worker, "mt5", fake)
+    assert worker.look("SEEN") == [5, 5.0, 5.0, 1.0, False]
+    assert worker.look("NEW") == [5, 5.0, 5.0, 1.0, True]
+    assert worker.forget(["NEW"]) == ["NEW"]
+    assert asked == [("NEW", True), ("NEW", False)]
+    with pytest.raises(worker.RequestFailed):
+        worker.look("NOPE")

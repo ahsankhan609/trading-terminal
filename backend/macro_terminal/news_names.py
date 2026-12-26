@@ -224,8 +224,29 @@ ORDINARY = frozenset(
     wheel wheels whistle white whole wide wild williams willow win wind window wine wing winner
     winter wire wisdom wise wish wolf wonder wood word work workday workhorse world worldcoin
     worth wrap xp xrp yellow yield york young youth zebra zenith zero zone zoom
+    111 amc amplify archer array bancorp beijing buckle catalyst cipher cypherpunk denali eve hudson
+    immersion imperial intrusion jackson merchants minerals nb novo opportunity pennant prudential
+    q2 robin rogers stellar th troops vantage
     """.split()
-) | {"natural gas", "national bank", "financial institutions", "service corp"}
+) | {
+    "natural gas", "national bank", "financial institutions", "service corp",
+    "new jersey", "helios", "nexgen", "mccormick", "emirates", "qt", "pra", "dbv",
+    "quantum computing", "turning point", "semiconductor manufacturing", "global payments",
+}  # fmt: skip
+# These mean something else even with "stock" or "earnings" beside them: "the next earnings".
+NEVER = frozenset(
+    "us next nasdaq gold silver oil tech bank penny dividend growth value global energy".split()
+)
+
+# Before "stock" and "shares" these are words, and not the ticker of a company.
+NOT_TICKERS = ORDINARY | frozenset(
+    "ai it us uk eu ev etf ipo ceo tv pc hk un uae hp all any are bad big buy can cut for has hot"
+    " its low my no old our own red so top two was why you usd eur gbp jpy btc eth ltc sol ens wti"
+    " asx lse jd".split()
+)
+AMERICAN = ("", "NAS", "NYSE", "US")
+# As in "NASDAQ: NVDA". Anything else before the colon can be the start of a sentence.
+EXCHANGE = r"\b(?i:nasdaq(?:gs|gm|cm)?|nyse(?: ?american| ?arca)?|amex|cboe|bats|otc\w*)"
 
 
 @dataclass(frozen=True)
@@ -269,7 +290,8 @@ def names_of(symbol: str, name: str, asset_class: str) -> Names:
         return _coin(short, name)
     if key in FUNDS and re.search(r"(?i)\bETF\b|trust|shares|fund", name):
         return Names(FUNDS[key], ticker=key)
-    return _company(short, name)
+    exchange = symbol.partition(".")[2].removesuffix("-24")
+    return _company(short, name, american=exchange in AMERICAN)
 
 
 def _coin(short: str, name: str) -> Names:
@@ -284,7 +306,8 @@ def _coin(short: str, name: str) -> Names:
     return Names(words=_unique([w for w in words if w != ticker]), exact=exact, ticker=ticker)
 
 
-def _company(short: str, name: str) -> Names:
+def _company(short: str, name: str, *, american: bool) -> Names:
+    """The same ticker is another company at another exchange, and newspapers mean the US one."""
     full = _SHARE_CLASS.sub("", re.sub(r"\s+", " ", _NOISE.sub(" ", name)).strip(" -,."))
     found = [NICKNAMES.get(full.casefold())]
     while (shorter := _END.sub("", full)) != full and shorter:
@@ -303,8 +326,8 @@ def _company(short: str, name: str) -> Names:
     ordinary = full.casefold() in ORDINARY
     return Names(
         words=tuple(w for w in _unique(words) if len(w) > 1 and w.casefold() not in ORDINARY),
-        doubtful=(full,) if ordinary and full != "US" else (),
-        ticker=short.upper().replace("-", "."),
+        doubtful=(full,) if ordinary and full.casefold() not in NEVER else (),
+        ticker=short.upper().replace("-", ".") if american else "",
     )
 
 
@@ -330,12 +353,12 @@ def pattern(names: Names, own: tuple[str, ...] = ()) -> re.Pattern | None:
     parts += [_whole(w) + about for w in names.doubtful]
     if names.ticker:
         t = re.escape(names.ticker)
-        parts += [rf"[$(]{t}\b", rf"\b[A-Za-z]{{3,8}}: ?{t}\b"]
-        if len(names.ticker) >= 2:
-            parts.append(rf"\b{t} (?i:stock|shares)\b")
+        parts += [rf"\${t}\b(?!-)", rf"{EXCHANGE}: ?{t}\b"]
+        if len(names.ticker) >= 2 and names.ticker.casefold() not in NOT_TICKERS:
+            parts += [rf"\({t}\)", rf"\b{t} (?i:stock|shares)\b"]
     return re.compile("|".join(parts)) if parts else None
 
 
 def _whole(word: str) -> str:
     """The word, but not as a part of another one."""
-    return rf"(?<![\w&]){re.escape(word)}(?![\w&])"
+    return rf"(?<![\w&.$]){re.escape(word)}(?![\w&])"  # and not in "C$10.3M"

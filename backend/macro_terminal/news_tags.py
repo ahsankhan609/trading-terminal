@@ -1,8 +1,10 @@
 """Which instruments a news item is about, and whether it is urgent. Only rules, no model."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cache
+from typing import NamedTuple
 
 from . import news_names
 from .news_names import Names
@@ -11,6 +13,7 @@ ENOUGH = 0.5  # below this, an instrument is only mentioned in passing
 IN_TEXT = 0.4  # a word in the text counts less than one in the headline
 OFTEN_IN_TEXT = 0.65  # but more when it comes back
 OFTEN = 3
+LONG, OFTEN_IN_LONG = 3000, 5  # letters: a whole article names many things in passing
 
 # "XAU/USD" is about gold and "BTC-USD" about Bitcoin, and not about the dollar.
 PAIRS = re.compile(r"\b[A-Z]{3,5}/[A-Z]{3,4}\b|\b[A-Z]{3,5}-USD[TC]?\b")
@@ -38,10 +41,12 @@ TOPICS = {
         "fed": r"\bFed\b|\bFOMC\b|(?i:\bfederal reserve\b)",
         "us_data": r"(?i:\bnon-?farm\b|\bpayrolls\b|\bjobless claims\b)|\bNFP\b|\bPCE\b"
         rf"|{US}(?i:.{{0,25}}\b(?:CPI|PPI|GDP|inflation|jobs|retail sales)\b)",
-        "yields": r"(?i:\btreasur(?:y|ies|ys)\b(?! secretary| department)"
+        # The Treasury itself also makes rules and pays bills, and companies hold a "treasury".
+        "yields": r"(?i:\btreasur(?:ies|ys)\b"
+        r"|\btreasury (?:yield|bond|note|bill|auction|market|futures|rate|curve|sell-?off|rally)"
         r"|\b10[- ]year (?:yield|note)|\bbond yields?\b)",
-        "USD": r"(?i:\bgreenback\b|\bdollar(?:'s|’s)?\b(?! (?:tree|general|store)))|\bUSDX?\b"
-        r"|\bDXY\b",
+        "USD": r"(?i:\bgreenback\b"
+        r"|\bdollar(?:'s|’s)?\b(?! (?:tree|general|store|volume|cost)))|\bUSDX?\b|\bDXY\b",
         "EUR": r"(?i:\beuro(?:'s|’s)?\b(?! ?(?:\d|nccap|cup|league|banknote|coin))|\beuro ?zone\b"
         r"|\beuro area\b|\beuropean central bank\b)|\bECB\b|\bEUR\b|\bLagarde\b",
         "GBP": r"(?i:\bsterling\b|\bpound\b|\bbank of england\b|\bgilts?\b)|\bGBP\b|\bB[Oo]E\b",
@@ -67,6 +72,16 @@ TOPICS = {
         "CAD": r"(?i:\bcanadian dollar\b|\bloonie\b|\bbank of canada\b)|\bCAD\b|\bBoC\b",
     }.items()
 }
+
+# Central banks move a currency, but do not name it.
+BANK_NAMES = re.compile(
+    r"(?i:\beuropean central bank\b|\bbank of (?:england|japan|canada|thailand)\b"
+    r"|\b(?:swiss|czech) national bank\b|\breserve bank of (?:australia|new zealand)\b"
+    r"|\bpeople's bank of china\b|\briksbank\b|\bnorges bank\b|\bbanxico\b"
+    r"|\bmonetary authority of singapore\b|\bsouth african? reserve bank\b"
+    r"|\bnational bank of poland\b)"
+    r"|\b(?:ECB|SNB|RBA|RBNZ|PBOC|HKMA|Lagarde|Ueda)\b|\bBo[EJC]\b|\bBO[EJ]\b"
+)
 
 CRYPTO = re.compile(
     r"(?i:\b(?:bitcoins?|ethereum|crypto\w*|stablecoins?|blockchains?|altcoins?|memecoins?|dogecoin"
@@ -156,8 +171,16 @@ JUNK = re.compile(
     r"(?i)\b(?:gold|silver) (?:rate|price)s? today\b|\bcurrent price of (?:gold|silver)\b"
     r"|\b(?:18|22|24)[- ]?(?:k|kt|ct|carats?|karats?)\b|\bgold rates? in\b|\bbullion rates\b"
     r"|\bper (?:10 ?)?(?:grams?|tola|bhari)\b|\b(?:rs\.?|tk) ?\d|₹|\bchart image by\b"
-    r"|\bprediction market$"
+    r"|\bprediction market$|\bprediction & odds\b|\bto .{2,20} converter\b"
+    r"|\blive (?:price )?charts?\b|\bprice chart$|\bprice dynamics\b|\boptions chain$"
+    r"|\bbuy & sell & trade\b|\bhistorical data for\b|\bseasonal returns chart$"
+    r"|\bprice on \d+ \w+ at \d"
 )
+
+
+class Tag(NamedTuple):
+    relevance: float  # from 0.5 to 1
+    direct: bool  # it is about the instrument itself, and not only about something that moves it
 
 
 @dataclass(frozen=True)
@@ -173,9 +196,7 @@ class Known:
     @property
     def us_ticker(self) -> str | None:
         """At an American stock exchange, for sources that have news by company."""
-        _, _, exchange = self.symbol.partition(".")
-        american = exchange.removesuffix("-24") in ("", "NAS", "NYSE", "US")
-        return self.names.ticker if american and self.asset_class in ("stock", "fund") else None
+        return self.names.ticker or None if self.asset_class in ("stock", "fund") else None
 
     @property
     def names(self) -> Names:
@@ -232,8 +253,24 @@ def google_query(instrument: Known) -> str:
 def _strength(pattern: re.Pattern, title: str, text: str) -> float:
     if pattern.search(title):
         return 1.0
-    found = sum(1 for _ in zip(pattern.finditer(text), range(OFTEN), strict=False))
-    return OFTEN_IN_TEXT if found >= OFTEN else IN_TEXT if found else 0.0
+    often = OFTEN if len(text) < LONG else OFTEN_IN_LONG
+    found = sum(1 for _ in zip(pattern.finditer(text), range(often), strict=False))
+    return OFTEN_IN_TEXT if found >= often else IN_TEXT if found else 0.0
+
+
+def _topics(title: str, text: str, names: Iterable[str] = TOPICS) -> dict[str, float]:
+    # "Australian dollar" says nothing about the US one.
+    alone = PAIRS.sub(" ", title), PAIRS.sub(" ", text)
+    if "cricket" in title.casefold():  # the ECB is also the cricket board of England
+        alone = alone[0].replace("ECB", " "), alone[1].replace("ECB", " ")
+    dollar = OTHER_DOLLARS.sub(" ", alone[0]), OTHER_DOLLARS.sub(" ", alone[1])
+    return {
+        name: _strength(
+            TOPICS[name],
+            *(dollar if name == "USD" else alone if name in CURRENCIES else (title, text)),
+        )
+        for name in names
+    }
 
 
 def tag(
@@ -243,43 +280,83 @@ def tag(
     instruments: list[Known],
     source: str = "",
     crypto: bool = False,
-) -> dict[int, float]:
-    """The instruments that the item is about, with how much: from 0.5 to 1."""
+) -> dict[int, Tag]:
+    """The instruments that the item is about."""
+    if is_junk(title):  # some was stored before the rule against it
+        return {}
     text = body or ""
-    # "Australian dollar" says nothing about the US one.
-    alone = PAIRS.sub(" ", title), PAIRS.sub(" ", text)
-    dollar = OTHER_DOLLARS.sub(" ", alone[0]), OTHER_DOLLARS.sub(" ", alone[1])
-    topics = {
-        name: _strength(
-            pattern, *(dollar if name == "USD" else alone if name in CURRENCIES else (title, text))
-        )
-        for name, pattern in TOPICS.items()
-    }
+    topics = _topics(title, text)
+    named = topics
+    if BANK_NAMES.search(title) or BANK_NAMES.search(text):
+        named = _topics(BANK_NAMES.sub(" ", title), BANK_NAMES.sub(" ", text), CURRENCIES)
     if (bank := OFFICIAL.get(source)) is not None:
+        named = named if named is not topics else dict(topics)
         topics[bank] = float(bool(POLICY.search(title)))
     found = {}
     for i in instruments:
+        about = 0.0  # how much it is about the instrument itself
         if (weights := WEIGHTS.get(i.rules)) is not None:
             relevance = max(topics[topic] * weight for topic, weight in weights.items())
+            about = max(named.get(t, topics[t]) for t, weight in weights.items() if weight == 1)
         elif (pair := i.currencies) is not None:
-            relevance = _pair(i, pair, title, text, topics)
+            relevance = _pair(pair, title, text, topics)
+            about = _about_pair(pair, title, text, named)
+        # Coins have names such as Stellar and Dash, which mean something else in other news.
+        elif crypto or i.asset_class != "crypto":
+            about = _named(i, title, text)
+            by_ticker = i.names.ticker in tickers and i.asset_class != "crypto"
+            relevance = 1.0 if by_ticker else about
         else:
-            # Coins have names such as Stellar and Dash, which mean something else in other news.
-            relevance = (
-                _named(i, title, text, tickers) if crypto or i.asset_class != "crypto" else 0
-            )
+            relevance = 0.0
         if i.news_names:  # they count for every kind of instrument
-            relevance = max(relevance, _strength(_pattern(Names(), i.news_names), title, text))
+            about = max(about, _strength(_pattern(Names(), i.news_names), title, text))
+            relevance = max(relevance, about)
         if relevance >= ENOUGH:
-            found[i.id] = round(relevance, 2)
+            found[i.id] = Tag(round(relevance, 2), about >= OFTEN_IN_TEXT)
     return found
 
 
-def _pair(
-    i: Known, pair: tuple[str, str], title: str, text: str, topics: dict[str, float]
-) -> float:
+def in_headline(
+    i: Known, title: str, topics: dict[str, float], crypto: bool
+) -> tuple[int, int] | None:
+    """Where the headline names the instrument, from and to. `topics` are those of the headline."""
+    if (weights := WEIGHTS.get(i.rules)) is not None:
+        topic = next(t for t, weight in weights.items() if weight == 1)
+        return _place(TOPICS[topic], title) if topics[topic] else None
+    if (pair := i.currencies) is not None:
+        if _about_pair(pair, title, "", topics) == 0:
+            return None
+        return min(_place(TOPICS[c], title) for c in pair)
+    if i.asset_class == "crypto" and not crypto:
+        return None
+    if (pattern := i.pattern) is None or not (match := pattern.search(title.replace("’", "'"))):
+        return None
+    return match.span()
+
+
+def headline_topics(title: str) -> dict[str, float]:
+    return _topics(title, "")
+
+
+def _place(pattern: re.Pattern, title: str) -> tuple[int, int]:
+    return match.span() if (match := pattern.search(title)) else (len(title), len(title))
+
+
+def _literally(pair: tuple[str, str], title: str, text: str) -> float:
+    return _strength(re.compile(rf"(?i)\b{pair[0]} ?[/-]? ?{pair[1]}\b"), title, text)
+
+
+def _about_pair(pair: tuple[str, str], title: str, text: str, topics: dict[str, float]) -> float:
+    """Both currencies are named, or one against the dollar."""
+    both = max(_literally(pair, title, text), min(topics[c] for c in pair))
+    if "USD" in pair:
+        both = max(both, topics[pair[1] if pair[0] == "USD" else pair[0]])
+    return both
+
+
+def _pair(pair: tuple[str, str], title: str, text: str, topics: dict[str, float]) -> float:
     first, second = pair
-    both = _strength(re.compile(rf"(?i)\b{first} ?[/-]? ?{second}\b"), title, text)
+    both = _literally(pair, title, text)
     a, b = topics[first], topics[second]
     if min(a, b) > 0:
         both = max(both, 0.9 * min(a, b), 0.6 * max(a, b))
@@ -295,9 +372,7 @@ def names_it(i: Known, title: str, text: str | None) -> bool:
     return bool(re.search(rf"(?i)(?<!\w)(?:{found})(?!\w)", f"{title}\n{text or ''}"))
 
 
-def _named(i: Known, title: str, text: str, tickers: set[str]) -> float:
-    if i.names.ticker and i.names.ticker in tickers and i.asset_class != "crypto":
-        return 1.0
+def _named(i: Known, title: str, text: str) -> float:
     if (pattern := i.pattern) is None:
         return 0
     return _strength(pattern, title.replace("’", "'"), text.replace("’", "'"))
@@ -314,5 +389,5 @@ def is_urgent(title: str, source: str = "") -> bool:
 
 
 def is_junk(title: str) -> bool:
-    """Price lists of jewellers and betting pages, which search results are full of."""
+    """Price lists, live charts and betting pages, which search results are full of."""
     return bool(JUNK.search(title))

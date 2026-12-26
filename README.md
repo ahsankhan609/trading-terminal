@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.5.0 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news with sentiment, comments and alerts, an economic calendar, macro data and reports by AI models. It starts and backs up everything by itself. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.5.1 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news that is read in full, with sentiment, comments and alerts, a first page for each instrument, an economic calendar, macro data and reports by AI models. It starts and backs up everything by itself. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -24,7 +24,11 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - Volume profiles on the charts, of a range or of each day, with delta, value area and point of control
 - The mouse wheel zooms the prices on the price axis, the time on the time axis, and both on the candles (only the time with Ctrl). "Auto" fits the prices to the candles again
 - News from 32 sources, such as central banks, investingLive, Nasdaq, Reuters headlines, Seeking Alpha, Benzinga and eight sites about crypto. Each item is stored once and tagged with the instruments it is about, and new ones appear by themselves
-- A News screen with filters, the ten newest items below each instrument, and marks with the news on the charts
+- A News screen with three tabs: only what is about your watchlist, all news with every instrument of the broker it names, and all crypto news. A story from several websites is shown once, and "Most talked about" finds instruments that are suddenly in the news
+- Filters by kind, instrument and source, the ten newest items below each instrument, and marks with the news on the charts
+- Whole articles with their author, key numbers and the names of instruments in them: point at a name for its price and sentiment, click it for its page
+- A page for each instrument of the broker with its daily chart, company figures, sentiment of 30 days, coming events and news, also outside the watchlist
+- News can be saved for later with a note
 - News found by the names newspapers use, whatever the symbol is, with room for names of your own
 - Sentiment of each item for each instrument: a stronger dollar is good for `USDJPY` and bad for gold
 - Comments in Urdu that explain why news may move a price: hover over a sentiment
@@ -57,7 +61,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Done |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Done |
 | 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Done, live speeches in Urdu come later |
-| 5 | A page for each instrument with its figures, news sentiment and related instruments, opened from the news too | 0.6.0 | Next |
+| 5 | The complete page for each instrument, with more figures and related instruments (a first one is there) | 0.6.0 | Next |
 | 6 | Backtesting, signals with probabilities for the next 1 to 3 days, portfolio risk | 0.7.0 | Planned |
 | 7 | Article capture, semantic search, knowledge graph | 0.8.0 | Planned |
 
@@ -157,12 +161,13 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 ## News and its limits
 
 - Free sources are minutes behind paid terminals. Central banks are asked every 30 seconds to 5 minutes, most others every 1 to 5 minutes, and Google News about each instrument every few minutes.
-- The full text is mostly there for investingLive, Benzinga, BeInCrypto, Cryptonews and Bitcoin Magazine. The others give a summary or only the headline, with a link to the original.
+- The full text comes with the feeds of investingLive, Benzinga, BeInCrypto, Cryptonews and Bitcoin Magazine. For the others the app reads the page of the article, one at a time for each website and only where its robots.txt allows it. Websites that refuse are left alone for a day.
+- Yahoo Finance, Reuters, Bloomberg, Seeking Alpha, The Motley Fool and some others forbid programs or need a subscription, so they are never opened. Google News hides its links: articles are looked up by their headline in the lists that websites publish for programs, which finds about a quarter. The rest uses the text of the same story on another website, or stays "Headline only".
 - The instruments come from rules about words in the headline and the text, so some are wrong.
 - Finnhub and Marketaux need their free API key. The others need none. Any source can be switched off in the News screen.
 - Crypto news is stored even while no coin is in the watchlist. The last 30 days are loaded once: from the sites that offer older pages, and from Google News up to 100 headlines a day.
-- Sentiment and "urgent" come from Gemini Decision 2, a free AI model of Google AI Studio that needs your free API key. While it is not available, Jev takes over, a model that OpenCode Zen offers free for a limited time, with a key of its own. The headline, the start of the text and the instruments are sent there. Both can be wrong. New items about the watchlist go first, and then the stored ones. Without a key there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
-- The comments come from other free models of Google, with the same key, and each one names its model. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 2 days. Older ones are explained when they are opened. Websites with the same story share a comment. They read the whole article, from the database or from its link. Google News and paid sites cannot be opened, so those comments are marked "Only the headline was read". Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
+- Sentiment and "urgent" come from Gemini Decision 2, a free AI model of Google AI Studio that needs your free API key. While it is not available, Jev takes over, a model that OpenCode Zen offers free for a limited time, with a key of its own. The headline, up to 12,000 letters of the text and the instruments are sent there. Both can be wrong. New items about the watchlist go first, and then the stored ones. Without a key there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
+- The comments come from other free models of Google, with the same key, and each one names its model. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 2 days. Older ones are explained when they are opened. Websites with the same story share a comment. They read the whole article, from the database or from its link. Where there is no text, the comment is marked "Only the headline was read". Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
 - "Translate to" sends the headline and text of that item to Google, only when it is clicked.
 - News is collected while the app is running, also when its window is hidden. What was published while it was closed is only found if a source still lists it.
 
@@ -191,6 +196,8 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 ### Backups
 
 Everything in the database is saved every Sunday at noon, or at the next start (about 400 MB). The last 2 copies are kept, with a text file that says how to bring them back. Before a new version changes the tables, one more copy is made on this laptop. The program itself is not in them, because it is here on GitHub. The app never signs in to a cloud: it puts the files into the folder of Google Drive, OneDrive or Dropbox, and their own program uploads them. The files have no password. API keys and logins are not in them.
+
+Settings, System and backup, shows this folder and opens it, so that you can also drag the newest file to the website of a cloud. "Back up now" makes a copy at once.
 
 To bring the newest backup back:
 

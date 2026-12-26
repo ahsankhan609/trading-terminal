@@ -72,6 +72,7 @@ class TaskHistory(BaseModel):
 class Notice(BaseModel):
     title: str
     message: str
+    about: Literal["tasks", "backup"] = "tasks"  # what a click opens
 
 
 def markets_are_open(now: datetime) -> bool:
@@ -111,6 +112,9 @@ class Tasks:
     def waiting(self) -> int:
         """Notices that Windows should show."""
         return len(self._notices)
+
+    def tell(self, notice: Notice) -> None:
+        self._notices.append(notice)
 
     def take_notices(self) -> list[Notice]:
         notices, self._notices = self._notices, []

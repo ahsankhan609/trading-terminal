@@ -186,6 +186,10 @@ export default function App() {
             timezone={settings.timezone ?? systemTimezone}
             off={settings.news_off}
             onOff={async (news_off) => setSettings(await api.saveSettings({ news_off }))}
+            onAdd={async (symbol) => {
+              await api.addInstrument({ symbol, source: "icmarkets" });
+              setInstruments(await api.instruments());
+            }}
           />
         ) : screen === "calendar" ? (
           <Calendar version={live?.calendar} timezone={settings.timezone ?? systemTimezone} asked={asked} onShown={eventShown} />

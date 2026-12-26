@@ -41,6 +41,12 @@ async fn open_news(app: AppHandle) -> Result<(), String> {
     open_window(&app, "news", "Macro Terminal news")
 }
 
+/// The page itself knows which instrument it was asked for.
+#[tauri::command]
+async fn open_instrument(app: AppHandle) -> Result<(), String> {
+    open_window(&app, "instrument", "Macro Terminal instrument")
+}
+
 /// Shows Google Translate with this text in it. The page comes from the internet, so its window has
 /// no capability: Tauri refuses every command from it. Links to other sites do not open there.
 #[tauri::command]
@@ -107,7 +113,7 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_translation, show_alert, show_main, starts_with_windows, set_starts_with_windows])
+        .invoke_handler(tauri::generate_handler![backend::backend, open_charts, open_news, open_instrument, open_translation, show_alert, show_main, starts_with_windows, set_starts_with_windows])
         .setup(|app| {
             let log_dir = app.path().app_log_dir()?;
             if std::env::args().any(|a| a == QUIT) {

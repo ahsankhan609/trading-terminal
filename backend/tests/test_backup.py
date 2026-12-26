@@ -68,6 +68,29 @@ def test_the_last_two_are_kept_here_and_in_the_cloud(tmp_path, offline_config, s
     assert (drive / FOLDER / GUIDE).exists()
 
 
+async def test_the_folder_and_who_is_told(database, offline_config, tmp_path, saved, monkeypatch):
+    home, told, opened = tmp_path / "home", [], []
+    job = Backup(database, offline_config, home, cloud(None))
+    job.on_saved = told.append
+    assert (job.look().folder, job.look().files) == (str(home), [])
+    job.run_now()
+    assert job.look().running, "a second click cannot start another one"
+    await job.once()
+    assert told == [], "somebody waited for this one"
+    [file] = job.look().files
+    assert (file.bytes, file.before_update) == (4, False)
+    assert datetime.now(UTC) - file.made_at < timedelta(minutes=1)
+    assert not job.look().running
+    await job.once()  # as on a Sunday
+    assert told == ["0 KB saved on this laptop"]
+    touch(home, "macro-terminal-before-update-2026-12-01_1200.dump", "holiday.jpg")
+    assert [f.before_update for f in job.look().files].count(True) == 1
+    assert "holiday.jpg" not in [f.name for f in job.look().files]
+    monkeypatch.setattr(module.os, "startfile", opened.append)
+    job.open_folder()
+    assert opened == [home]
+
+
 def test_not_signed_in(tmp_path, offline_config, saved):
     job = Backup(None, offline_config, tmp_path, cloud(None))
     job.cloud = "google"

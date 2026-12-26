@@ -1,9 +1,11 @@
 """Why news moves the prices, in simple Urdu, by a free Gemini model of Google AI Studio.
 
-Only news that has a clear effect on the watchlist gets a comment, and each item only once.
-The model reads the whole article: the one that is stored, or else it opens the link. It cannot open
-those of Google News and of paid sites, and it says that it did, so only Google's own report about
-the link counts. A comment from less than the article is marked.
+Only news that has a clear effect on the watchlist gets a comment, and each item only once. Other
+news gets one when somebody opens it.
+The model reads the whole article: the one that `articles` stored, or else it opens the link. It
+cannot open those of Google News and of paid sites, and it says that it did, so only Google's own
+report about the link counts. A comment from less than the article is marked, and written again
+when somebody opens the news and the article is there.
 The next model takes over when the first is busy or its limit is reached (ai_models.py says which).
 New news comes first. Older news is left to a model that is often busy but has a high limit, and
 news of more than two days is explained only when somebody opens it. The most important news gets a
@@ -27,8 +29,8 @@ from macro_terminal import stories
 from macro_terminal.ai import ABOUT, Unreadable, Worker, ask_google, text_of
 from macro_terminal.ai_models import JOBS, MODELS, Model
 from macro_terminal.ai_use import Rank
-from macro_terminal.news_sources import SOURCES
-from macro_terminal.sentiment import MOST_TEXT, subject
+from macro_terminal.news import SUMMARY, TEXT, WHOLE
+from macro_terminal.sentiment import ARTICLE_TRIED, MOST_TEXT, subject
 
 STRONG_EFFECT = 0.6  # a rating of a market that makes the news important
 TOP_NEW, TOP_WAIT = timedelta(hours=12), timedelta(hours=2)
@@ -37,11 +39,9 @@ AT_ONCE = 5  # items in one request, when there is no article to read
 PATIENCE = 12.0  # seconds for a website while somebody looks at the screen
 PAUSE, LATER_PAUSE = 3.0, 10.0  # seconds between two requests
 LONGEST_ARTICLE = 20_000  # characters
-SUMMARY = 200  # characters that are more than a headline
 CLOSED = 3  # links of one website that could not be opened, until the others are not tried
 WITHOUT_LINK, GIVE_UP = 2, 3  # failed requests about one item
 NEVER_OPENS = "news.google.com"
-FULL_TEXT = {s.id for s in SOURCES if s.full_text}
 NEW, OLDEST = timedelta(hours=6), timedelta(days=2)
 SAME_DAY = timedelta(days=1)  # between two items about the same story
 CLEAR = stories.CLEAR  # as in Mood.tsx
@@ -172,7 +172,7 @@ def _host(row: asyncpg.Record) -> str:
 
 
 def _what_was_read(row: asyncpg.Record, *, opened: bool) -> str:
-    if opened or (row["source_api"] in FULL_TEXT and row["body"]):
+    if opened or row["whole"]:
         return "article"
     return "summary" if len(row["body"] or "") >= SUMMARY else "headline"
 
@@ -181,7 +181,10 @@ def _markets(row: asyncpg.Record) -> list[dict[str, Any]]:
     return json.loads(row["markets"] or "[]")
 
 
-FIELDS = "SELECT n.id, n.title, n.body, n.url, n.source_api, n.urgent, n.published_at, w.markets"
+FIELDS = (
+    f"SELECT n.id, n.title, {TEXT} AS body, {WHOLE} AS whole, n.url, n.source_api, n.urgent,"
+    " n.published_at, w.markets"
+)
 WITH_MARKETS = (
     " FROM news n CROSS JOIN LATERAL ("
     "   SELECT json_agg(json_build_object('symbol', i.symbol, 'name', i.name,"
@@ -194,7 +197,9 @@ WITH_MARKETS = (
 WAITING = (
     WITH_MARKETS
     + " WHERE n.published_at > $1 AND n.rated_at IS NOT NULL AND n.commented_at IS NULL"
-    " AND (w.effect >= $3::real OR n.urgent) AND NOT n.id = ANY($2::bigint[])"
+    " AND (w.effect >= $3::real OR (n.urgent AND w.markets IS NOT NULL))"
+    " AND NOT n.id = ANY($2::bigint[])"
+    f" AND {ARTICLE_TRIED} AND (NOT n.whole OR n.rated_from = 'article')"
 )
 
 
@@ -237,10 +242,11 @@ class Commenter(Worker):
             await self._explain(client, model, key, rows, self.rank)
 
     async def _missing(self, news_id: int) -> asyncpg.Record | None:
-        """An item of any age, if it needs a comment and has none."""
+        """An item of any age, if it needs a comment, or a better one from its whole article."""
         return await self._database.pool.fetchrow(
-            FIELDS + WITH_MARKETS + " WHERE n.id = $1 AND n.commented_at IS NULL"
-            " AND n.rated_at IS NOT NULL AND (w.effect >= $2::real OR n.urgent)",
+            FIELDS + WITH_MARKETS + " WHERE n.id = $1 AND n.rated_at IS NOT NULL"
+            f" AND (n.commented_at IS NULL OR ({WHOLE} AND n.comment_source <> 'article'))"
+            " AND (coalesce(w.effect, abs(n.sentiment)) >= $2::real OR n.urgent)",
             news_id,
             CLEAR,
         )
@@ -295,9 +301,7 @@ class Commenter(Worker):
                 except Exception as exc:
                     problem = exc
                     break
-                if await self._database.pool.fetchval(
-                    "SELECT commented_at IS NOT NULL FROM news WHERE id = $1", news_id
-                ):
+                if await self._missing(news_id) is None:
                     return
         self._asked.add(news_id)
         raise problem
@@ -305,7 +309,7 @@ class Commenter(Worker):
     async def _same_story(self, row: asyncpg.Record) -> bool:
         """Take the comment of another website about the same story, if there is one."""
         markets = _markets(row)
-        whole = row["source_api"] in FULL_TEXT and bool(row["body"])
+        whole = row["whole"]
         others = await self._database.pool.fetch(
             "SELECT n.id, n.title, w.markets"
             + WITH_MARKETS
@@ -336,7 +340,7 @@ class Commenter(Worker):
         host = _host(row)
         return (
             model.opens_links
-            and row["source_api"] not in FULL_TEXT
+            and not row["whole"]
             and host not in ("", NEVER_OPENS)
             and self._closed[host] < CLOSED
             and self._tries[row["id"]] < WITHOUT_LINK
@@ -352,9 +356,11 @@ class Commenter(Worker):
                 found.append(row)
 
         def alone(row: asyncpg.Record) -> bool:
-            whole = row["source_api"] in FULL_TEXT and row["body"]
             return bool(
-                whole or model.one_by_one or self._opens(row, model) or self._tries[row["id"]]
+                row["whole"]
+                or model.one_by_one
+                or self._opens(row, model)
+                or self._tries[row["id"]]
             )
 
         if found and alone(found[0]):
@@ -381,7 +387,7 @@ class Commenter(Worker):
         )
 
     def _item(self, row: asyncpg.Record, model: Model) -> dict[str, Any]:
-        most = LONGEST_ARTICLE if row["source_api"] in FULL_TEXT else MOST_TEXT
+        most = LONGEST_ARTICLE if row["whole"] else MOST_TEXT
         return {
             "id": row["id"],
             "text": f"{row['title']}\n\n{(row['body'] or '')[:most]}".strip(),
@@ -460,7 +466,8 @@ class TopCommenter(Commenter):
             FIELDS
             + WITH_MARKETS
             + " WHERE n.published_at > $1 AND n.rated_at IS NOT NULL AND n.comment_of IS NULL"
-            " AND NOT n.id = ANY($2::bigint[]) AND (n.urgent OR w.effect >= $3::real)"
+            " AND NOT n.id = ANY($2::bigint[]) AND w.markets IS NOT NULL"
+            " AND (n.urgent OR w.effect >= $3::real)"
             " AND (n.comment_model IS NULL OR NOT n.comment_model = ANY($4))"
             " ORDER BY n.urgent DESC, w.effect DESC, n.published_at DESC LIMIT $5",
             now - TOP_NEW,

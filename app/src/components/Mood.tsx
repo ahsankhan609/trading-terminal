@@ -5,11 +5,13 @@ import { modelName } from "@/lib/models";
 import { cn, mixed } from "@/lib/utils";
 
 export const CLEAR = 0.2; // less than this says nothing
+const READ = { article: "the whole article", summary: "a short summary", headline: "only the headline" };
 const OLD = 2 * 86_400_000; // as in comments.py
 
 /** It gets a comment only when somebody opens it. */
 export const isOld = (item: Headline) => Date.now() - Date.parse(item.published_at) > OLD;
-export const hasEffect = (item: Headline) => item.urgent || item.moods.some((mood) => mood !== null && Math.abs(mood) >= CLEAR);
+export const hasEffect = (item: Headline) =>
+  item.urgent || (item.symbols.length ? item.moods : [item.sentiment]).some((mood) => mood !== null && Math.abs(mood) >= CLEAR);
 
 /** What the news means for one instrument, from −1 to +1. */
 export const moodOf = (item: Headline, symbol: string) => item.moods[item.symbols.indexOf(symbol)] ?? null;
@@ -83,10 +85,10 @@ function Tip({ item, symbol }: About) {
           : mood === null
             ? "Not rated yet. This follows by itself."
             : toneOf(mood)
-              ? isOld(item) ? "Older news is explained when you open it." : "No comment yet. This follows by itself."
+              ? !item.symbols.length ? "News outside your watchlist is explained when you open it." : isOld(item) ? "Older news is explained when you open it." : "No comment yet. This follows by itself."
               : "Rated: no clear effect on the price."}
       </p>
-      {item.rating_model && mood !== null && <p className="text-sm text-muted-foreground">Rated by {modelName(item.rating_model)}.</p>}
+      {item.rating_model && mood !== null && <p className="text-sm text-muted-foreground">Rated by {modelName(item.rating_model)}{item.rated_from && `, from ${READ[item.rated_from]}`}.</p>}
     </>
   );
 }

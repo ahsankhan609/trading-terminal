@@ -19,7 +19,7 @@ import httpx
 from macro_terminal.ai import ABOUT, Unreadable, Worker, ask_google, ask_zen
 from macro_terminal.ai_models import MODELS, Model
 from macro_terminal.ai_use import Rank
-from macro_terminal.news import OLDEST
+from macro_terminal.news import OLDEST, SUMMARY, TEXT, WHOLE
 
 JOB = "Ratings of news"
 ID = "sentiment"  # among the news sources that can be switched off
@@ -29,7 +29,8 @@ GOOGLE, JEV = MODELS["gemini-decision-2"], MODELS["jev-1.13-free"]
 AT_ONCE = 3
 PAUSE = 2.5  # seconds between two groups
 MOST_INSTRUMENTS = 8  # in one request
-MOST_TEXT = 1500  # characters: the start says what it is about
+MOST_TEXT = 1500  # characters, when it is not a whole article
+LONGEST = 12_000  # characters of an article: about 3,000 tokens
 NEW = timedelta(hours=6)
 
 # The impact of news that is urgent whatever our own rules say, and of news that is not.
@@ -100,12 +101,20 @@ async def ask(
     return answer["answers"]
 
 
+# New news waits a minute for its article, but urgent news does not: it is rated once more then.
+ARTICLE_TRIED = (
+    "(n.fetched_at IS NOT NULL OR n.urgent OR n.ingested_at < now() - interval '1 minute')"
+)
+# The rating of another website with the same story and the whole text is taken over.
+TAKES_OVER = "(n.text_of IS NOT NULL AND n.ingested_at > now() - interval '1 hour')"
 UNRATED = (
-    " FROM news n LEFT JOIN LATERAL ("
+    " FROM news n LEFT JOIN LATERAL ("  # noqa: S608 - only our own words
     "   SELECT count(*) AS tags, count(*) FILTER (WHERE t.sentiment IS NULL) AS unrated"
     "   FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
     "   WHERE t.news_id = n.id AND i.in_watchlist) w ON true"
-    " WHERE n.published_at > $1 AND (n.rated_at IS NULL OR w.unrated > 0)"
+    " WHERE n.published_at > $1 AND (n.rated_at IS NULL OR w.unrated > 0"
+    "  OR (n.whole AND n.rated_from IS DISTINCT FROM 'article'))"
+    f" AND {ARTICLE_TRIED} AND (n.rated_from = 'article' OR NOT {TAKES_OVER})"
     " AND NOT n.id = ANY($2::bigint[])"
 )
 
@@ -132,6 +141,7 @@ class Rater(Worker):
         return done, waiting
 
     async def work(self, client: httpx.AsyncClient, model: Model, key: str) -> None:
+        await self._take_over()
         rows, rank = await self._next(model)
         results = await asyncio.gather(
             *(self._rate(client, model, key, row, rank) for row in rows), return_exceptions=True
@@ -151,6 +161,28 @@ class Rater(Worker):
         if errors and len(errors) == len(rows):
             raise errors[0]
 
+    async def _take_over(self) -> None:
+        """One request is enough for a story that several websites tell."""
+        async with self._database.pool.acquire() as db, db.transaction():
+            ids = await db.fetch(
+                "UPDATE news n SET sentiment = s.sentiment, impact = s.impact, rated_at = now(),"
+                " rating_model = s.rating_model, rated_from = 'article',"
+                " urgent = s.urgent OR (n.urgent AND s.impact >= $1::real) FROM news s"
+                " WHERE s.id = n.text_of AND s.rated_from = 'article' AND NOT n.whole"
+                " AND n.rated_from IS DISTINCT FROM 'article' RETURNING n.id",
+                NOT_URGENT,
+            )
+            if not ids:
+                return
+            await db.execute(
+                "UPDATE news_instruments t SET sentiment = s.sentiment"
+                " FROM news n JOIN news_instruments s ON s.news_id = n.text_of"
+                " WHERE n.id = ANY($1::bigint[]) AND t.news_id = n.id"
+                " AND t.instrument_id = s.instrument_id AND s.sentiment IS NOT NULL",
+                [r["id"] for r in ids],
+            )
+        self._show()
+
     async def _next(self, model: Model) -> tuple[list[asyncpg.Record], Rank]:
         """New ones about the watchlist, or else stored ones, the newest first.
 
@@ -164,10 +196,14 @@ class Rater(Worker):
 
     async def _find(self, since: datetime, count: int, *, important: bool) -> list[asyncpg.Record]:
         return await self._database.pool.fetch(
-            "SELECT n.id, n.published_at, n.title, n.body, n.rated_at IS NOT NULL AS rated"
+            f"SELECT n.id, n.published_at, n.title, {TEXT} AS body, {WHOLE} AS whole,"  # noqa: S608
+            " n.rated_at IS NOT NULL AS rated,"
+            " n.whole AND n.rated_from IS DISTINCT FROM 'article' AS again"
             + UNRATED
             + " AND (NOT $4 OR w.tags > 0 OR n.urgent)"
-            " ORDER BY" + ABOUT.format(5) + " w.tags > 0 DESC, n.published_at DESC LIMIT $3",
+            " ORDER BY"
+            + ABOUT.format(5)
+            + " n.rated_at IS NULL DESC, w.tags > 0 DESC, n.published_at DESC LIMIT $3",
             since,
             list(self._failed),
             count,
@@ -187,18 +223,20 @@ class Rater(Worker):
         instruments = await db.fetch(
             "SELECT i.id, i.symbol, i.name, i.asset_class FROM news_instruments t"
             " JOIN instruments i ON i.id = t.instrument_id"
-            " WHERE t.news_id = $1 AND i.in_watchlist AND t.sentiment IS NULL"
+            " WHERE t.news_id = $1 AND i.in_watchlist AND (t.sentiment IS NULL OR $3)"
             " ORDER BY t.relevance DESC, i.sort_order LIMIT $2",
             row["id"],
             MOST_INSTRUMENTS,
+            row["again"],
         )
-        text = f"{row['title']}\n\n{(row['body'] or '')[:MOST_TEXT]}".strip()
+        body = (row["body"] or "")[: LONGEST if row["whole"] else MOST_TEXT]
+        text = f"{row['title']}\n\n{body}".strip()
         subjects = {i["id"]: subject(i["symbol"], i["name"], i["asset_class"]) for i in instruments}
         answers = await ask(client, model, key, text, subjects, rank)
         async with db.acquire() as connection, connection.transaction():
             await connection.execute(
                 "UPDATE news SET sentiment = $2, impact = $3::real, rated_at = now(),"
-                " rating_model = $6,"
+                " rating_model = $6, rated_from = $7,"
                 " urgent = $3::real >= $4::real OR (urgent AND $3::real >= $5::real) WHERE id = $1",
                 row["id"],
                 _mood(answers["overall"]),
@@ -206,6 +244,7 @@ class Rater(Worker):
                 URGENT,
                 NOT_URGENT,
                 model.id,
+                "article" if row["whole"] else "summary" if len(body) >= SUMMARY else "headline",
             )
             await connection.executemany(
                 "UPDATE news_instruments SET sentiment = $3"

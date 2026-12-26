@@ -8,6 +8,7 @@ This app never places orders: nothing here may call an mt5.order_* function.
 
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,9 @@ TIMEFRAMES = {
     "1d": mt5.TIMEFRAME_D1,
     "1w": mt5.TIMEFRAME_W1,
 }
+
+
+FIRST_PRICE_TRIES = 15  # a tenth of a second each
 
 
 class RequestFailed(Exception):
@@ -54,6 +58,28 @@ def quotes(symbols: list[str]) -> list[list]:
         raise RequestFailed("disconnected")
     found = [mt5.symbol_info(s) for s in symbols]
     return [[i.name, i.time, i.bid, i.ask, i.price_change] for i in found if i and i.time]
+
+
+def look(symbol: str) -> list:
+    """The price of any symbol, and whether this put it in Market Watch, without which MT5 has none.
+
+    `forget` takes it out again.
+    """
+    info = mt5.symbol_info(symbol)
+    if info is None:
+        raise RequestFailed("disconnected" if mt5.terminal_info() is None else "unknown")
+    added = not info.visible and mt5.symbol_select(symbol, True)
+    for _ in range(FIRST_PRICE_TRIES):
+        if (info := mt5.symbol_info(symbol)) is None or info.time:
+            break
+        time.sleep(0.1)
+    if info is None:
+        raise RequestFailed("unknown")
+    return [info.time, info.bid, info.ask, info.price_change, added]
+
+
+def forget(symbols: list[str]) -> list[str]:
+    return [s for s in symbols if mt5.symbol_select(s, False)]
 
 
 def _rows(symbol: str, rates: Any) -> list[list]:
@@ -90,7 +116,8 @@ def candles_between(symbol: str, timeframe: str, start: int, end: int) -> list[l
 
 
 ACTIONS = {
-    f.__name__: f for f in (connect, symbols, select, quotes, candles_before, candles_between)
+    f.__name__: f
+    for f in (connect, symbols, select, quotes, look, forget, candles_before, candles_between)
 }
 
 

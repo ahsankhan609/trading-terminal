@@ -24,7 +24,10 @@ def words(title: str) -> set[str]:
 
 
 def alike(a: str, b: str) -> bool:
-    first, second = words(a), words(b)
+    return alike_words(words(a), words(b))
+
+
+def alike_words(first: set[str], second: set[str]) -> bool:
     if min(len(first), len(second)) < FEWEST:
         return False
     if len(first & second) < SAME * len(first | second):

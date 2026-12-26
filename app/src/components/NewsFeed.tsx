@@ -1,17 +1,20 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
-import { hasEffect, Mood, MoodSymbol, Read, signed, WrittenBy } from "@/components/Mood";
+import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Hint } from "@/components/Hint";
+import { Named } from "@/components/InstrumentCard";
+import { CLEAR, hasEffect, Mood, MoodSymbol, Read, signed, WrittenBy } from "@/components/Mood";
 import { panel, useClosing } from "@/components/panel";
 import { TickPrice } from "@/components/TickPrice";
 import { Translate } from "@/components/Translate";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { api, type Headline, type Instrument, type Live, type NewsFilter, type NewsSource, openChart, type Story } from "@/lib/api";
+import { api, type Headline, type Instrument, type Live, type Mark, type NewsFilter, type NewsSource, openChart, type RatingRecord, type Story, type Talked } from "@/lib/api";
 import { modelName } from "@/lib/models";
-import { ago, type Asked, readingTime, useNews, useNow } from "@/lib/news";
+import { ago, type Asked, readingTime, type Tab, useNewNews, useNews, useNow } from "@/lib/news";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, stateText } from "@/lib/quotes";
 import { formatTime } from "@/lib/time";
+import { verdict } from "@/screens/Models";
 import { cn, mixed } from "@/lib/utils";
 
 const READING = 1500; // milliseconds: who only looks through the list needs no explanation
@@ -36,14 +39,28 @@ export function Bolt({ className }: { className: string }) {
   );
 }
 
-const SCOPES = [
-  { id: "watchlist", label: "Watchlist" },
-  { id: "all", label: "All news" },
-  { id: "crypto", label: "Crypto" },
-] as const;
-
-type Scope = (typeof SCOPES)[number]["id"];
+const SCOPES: { id: Tab; label: string; about: string }[] = [
+  { id: "watchlist", label: "Watchlist", about: "Only news about the instruments in your watchlist" },
+  { id: "all", label: "All news", about: "News of all sources, about all instruments of IC Markets and the world" },
+  { id: "crypto", label: "Crypto", about: "All crypto news, whether the coin is in your watchlist or not" },
+];
+const WORKERS = new Set(["articles", "sentiment", "comments"]); // listed with the sources, but without news of their own
 const SCOPE = "news:scope";
+const MOVES = "news:moves";
+const MOST_COUNTED = 100; // as in news.py
+
+const KINDS = [
+  { id: "", label: "All kinds" },
+  { id: "known", label: "All except general" },
+  { id: "shares", label: "Shares" },
+  { id: "currencies", label: "Currencies" },
+  { id: "metals", label: "Metals" },
+  { id: "energy", label: "Energy" },
+  { id: "indices", label: "Indices" },
+  { id: "others", label: "Bonds and farm goods" },
+  { id: "crypto", label: "Crypto" },
+  { id: "general", label: "Only general" },
+];
 
 type Props = {
   instruments: Instrument[];
@@ -52,16 +69,23 @@ type Props = {
   /** News sources that are switched off. */
   off: string[];
   onOff: (off: string[]) => Promise<void>;
+  /** Puts an instrument of IC Markets in the watchlist. */
+  onAdd: (symbol: string) => Promise<void>;
   /** What to open first. */
   asked?: Asked | null;
 };
 
 /** All news with its filters, and beside it the item that was clicked. */
-export function NewsFeed({ instruments, live, timezone, off, onOff, asked }: Props) {
-  const [scope, setScope] = useState<Scope>(() => SCOPES.find((s) => s.id === localStorage.getItem(SCOPE))?.id ?? "watchlist");
+export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked }: Props) {
+  const [scope, setScope] = useState<Tab>(() => SCOPES.find((s) => s.id === localStorage.getItem(SCOPE))?.id ?? "watchlist");
   const [symbol, setSymbol] = useState(asked?.symbol ?? "");
+  const [moves, setMoves] = useState(() => localStorage.getItem(MOVES) === "yes");
+  const [about, setAbout] = useState(""); // an instrument outside the watchlist
+  const [kind, setKind] = useState("");
   const [source, setSource] = useState("");
   const [urgent, setUrgent] = useState(false);
+  const [whole, setWhole] = useState(false); // only with the full text
+  const [saved, setSaved] = useState(false);
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<number | null>(asked?.id ?? null);
@@ -71,39 +95,93 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, asked }: Pro
     return () => clearTimeout(timer);
   }, [text]);
 
-  const filter: NewsFilter = { watchlist: scope === "watchlist" && !symbol, crypto: scope === "crypto" && !symbol, symbol, source, urgent, search };
-  const filtered = Boolean(symbol || source || urgent || text);
-  const feed = useNews(filter, live?.news);
+  const one = Boolean(symbol || about || saved); // then the tabs do not matter
+  const ownNews = Boolean(symbol) || (scope === "watchlist" && !about && !saved);
+  const filter: NewsFilter = {
+    watchlist: scope === "watchlist" && !one,
+    crypto: scope === "crypto" && !one,
+    kind: scope === "all" && !one ? kind : "",
+    moves: ownNews ? moves : undefined,
+    symbol, about, source, urgent, search, saved,
+    full_text: whole,
+  };
+  const filtered = Boolean(one || filter.kind || source || urgent || whole || text);
+  // What is in the watchlist also decides what is shown.
+  const version = `${live?.news} ${instruments.map((i) => i.symbol).join()}`;
+  const feed = useNews(filter, version);
+  const news = useNewNews(scope, moves, version);
   return (
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2">
         <div role="group" aria-label="Which news" className="flex border">
-          {SCOPES.map(({ id, label }) => {
-            const active = id === scope && !symbol;
+          {SCOPES.map(({ id, label, about: tip }) => {
+            const active = id === scope && !one;
+            const count = news?.[id] ?? 0;
             return (
               <button
                 key={id}
                 type="button"
                 aria-pressed={active}
+                title={tip}
                 onClick={() => {
                   localStorage.setItem(SCOPE, id);
                   setScope(id);
                   setSymbol("");
+                  setAbout("");
+                  setSaved(false);
                 }}
                 className={cn("h-8 px-3 hover:bg-muted", active && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
               >
                 {label}
+                {count > 0 && (
+                  <span title={`${count >= MOST_COUNTED ? "Many" : count} new since you last looked`} className={cn("ml-2 rounded-full border px-1.5 text-sm font-normal", active ? "border-primary-foreground" : "border-primary text-primary")}>
+                    {count >= MOST_COUNTED ? "99+" : count}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
-        <Select aria-label="Instrument" value={symbol} onChange={(e) => setSymbol(e.target.value)} className="w-44">
+        {ownNews && (
+          <label title="Also news that is not about your instruments but moves them, such as a decision of the Fed for gold" className="flex h-8 cursor-pointer items-center gap-2 border px-3 hover:bg-muted">
+            <input
+              type="checkbox"
+              checked={moves}
+              onChange={(e) => {
+                localStorage.setItem(MOVES, e.target.checked ? "yes" : "no");
+                setMoves(e.target.checked);
+              }}
+              className="size-4 accent-primary"
+            />
+            Also what moves {symbol || "them"}
+          </label>
+        )}
+        {scope === "all" && !one && (
+          <Select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className="w-48">
+            {KINDS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </Select>
+        )}
+        {about && (
+          <span className="flex h-8 items-center gap-2 border border-primary px-3">
+            {about}
+            <button type="button" aria-label={`Show other news than about ${about}`} onClick={() => setAbout("")} className="hover:text-primary">×</button>
+          </span>
+        )}
+        <Select
+          aria-label="Instrument"
+          value={symbol}
+          onChange={(e) => {
+            setSymbol(e.target.value);
+            setAbout("");
+          }}
+          className="w-44"
+        >
           <option value="">Any instrument</option>
           {instruments.map((i) => <option key={i.symbol} value={i.symbol}>{i.symbol}</option>)}
         </Select>
         <Select aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)} className="w-52">
           <option value="">Any source</option>
-          {sources.filter((s) => s.id !== "sentiment").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          {sources.filter((s) => !WORKERS.has(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
         <button
           type="button"
@@ -112,6 +190,24 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, asked }: Pro
           className={cn("flex h-8 items-center gap-2 border px-3 hover:bg-muted", urgent && "border-primary text-primary")}
         >
           <Flash /> Urgent
+        </button>
+        <button
+          type="button"
+          aria-pressed={whole}
+          title="Only news with its whole text here"
+          onClick={() => setWhole(!whole)}
+          className={cn("h-8 border px-3 hover:bg-muted", whole && "border-primary text-primary")}
+        >
+          Full text
+        </button>
+        <button
+          type="button"
+          aria-pressed={saved}
+          title="What you saved for later, from all tabs"
+          onClick={() => setSaved(!saved)}
+          className={cn("flex h-8 items-center gap-2 border px-3 hover:bg-muted", saved && "border-primary text-primary")}
+        >
+          <Star full={saved} /> Saved
         </button>
         <Input
           type="search"
@@ -126,8 +222,12 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, asked }: Pro
             type="button"
             onClick={() => {
               setSymbol("");
+              setAbout("");
+              setKind("");
               setSource("");
               setUrgent(false);
+              setWhole(false);
+              setSaved(false);
               setText("");
             }}
             className="h-8 px-2 underline underline-offset-4 hover:text-primary"
@@ -137,12 +237,106 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, asked }: Pro
         )}
         <SourceMenu sources={sources} off={off} onOff={onOff} timezone={timezone} />
       </div>
+      {scope === "all" && !filtered && <MostTalked version={instruments.length} onAdd={onAdd} onChoose={setAbout} />}
       <div className="flex min-h-0 flex-1">
-        <List feed={feed} open={open} onOpen={setOpen} filtered={filtered} />
-        {open !== null && <Details key={open} id={open} {...{ instruments, live, timezone }} onClose={() => setOpen(null)} />}
+        <List feed={feed} open={open} onOpen={setOpen} filtered={filtered} moves={ownNews && moves} onAdd={onAdd} />
+        {open !== null && <Details key={open} id={open} {...{ instruments, live, timezone, onAdd }} onClose={() => setOpen(null)} />}
       </div>
     </div>
   );
+}
+
+function Star({ full }: { full: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className={cn("size-4 shrink-0 stroke-primary", full ? "fill-primary" : "fill-none")}>
+      <path d="m8 1.5 2 4.2 4.6.6-3.4 3.2.9 4.6L8 11.8l-4.1 2.3.9-4.6L1.4 6.3 6 5.7z" strokeWidth={1.2} strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const REFRESH = 300_000; // milliseconds
+
+/** Instruments outside the watchlist with much more news than usual. */
+function MostTalked({ version, onAdd, onChoose }: { version: unknown; onAdd: Props["onAdd"]; onChoose: (symbol: string) => void }) {
+  const [found, setFound] = useState<Talked[]>([]);
+  useEffect(() => {
+    let stale = false;
+    const load = () => api.mostTalked().then((all) => !stale && setFound(all), () => undefined);
+    void load();
+    const timer = window.setInterval(load, REFRESH);
+    return () => {
+      stale = true;
+      clearInterval(timer);
+    };
+  }, [version]);
+  if (!found.length) return null;
+  return (
+    <section aria-label="Most talked about" className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b px-3 py-1.5">
+      <Hint className="text-muted-foreground" tip={() => "Instruments that are not in your watchlist and have at least twice as much news today as on a usual day. A click on the name shows this news."}>
+        Most talked about
+      </Hint>
+      {found.map((t) => (
+        <span key={t.symbol} className="whitespace-nowrap">
+          <button
+            type="button"
+            title={`${t.name}: ${t.today} stories in 24 hours, usually ${t.usual < 1 ? "less than 1" : Math.round(t.usual)} a day. Click to read them`}
+            onClick={() => onChoose(t.symbol)}
+            className="hover:text-primary"
+          >
+            <span className="font-semibold">{t.symbol}</span> {t.today}
+            {t.mood !== null && Math.abs(t.mood) >= CLEAR && (
+              <span role="img" aria-label={t.mood > 0 ? "Mostly good news" : "Mostly bad news"} className={cn("ml-1", t.mood > 0 ? "text-positive" : "text-destructive")}>
+                {t.mood > 0 ? "▲" : "▼"}
+              </span>
+            )}
+          </button>
+          <Add symbol={t.symbol} name={t.name} onAdd={onAdd} />
+        </span>
+      ))}
+    </section>
+  );
+}
+
+/** Puts an instrument in the watchlist. It then leaves the place where this button was. */
+function Add({ symbol, name, onAdd }: { symbol: string; name: string; onAdd: Props["onAdd"] }) {
+  const [state, setState] = useState<"" | "adding" | "failed">("");
+  return (
+    <button
+      type="button"
+      aria-label={`Add ${symbol} to the watchlist`}
+      title={state === "failed" ? "It could not be added. IC Markets may not be connected yet. Click to try again" : `Add ${name} to your watchlist`}
+      disabled={state === "adding"}
+      onClick={(event) => {
+        event.stopPropagation(); // the row is not opened
+        setState("adding");
+        onAdd(symbol).then(() => setState(""), () => setState("failed"));
+      }}
+      className={cn("ml-1 px-1 font-semibold text-positive hover:bg-positive hover:text-background", state === "failed" && "text-destructive")}
+    >
+      {state === "adding" ? "…" : state === "failed" ? "!" : "+"}
+    </button>
+  );
+}
+
+/** Instruments that are not in the watchlist, in grey. */
+function Others({ item, most, onAdd }: { item: Headline; most: number; onAdd: Props["onAdd"] }) {
+  const more = item.others.length - most;
+  return (
+    <>
+      {item.others.slice(0, most).map((symbol, n) => (
+        <span key={symbol} className="ml-3 whitespace-nowrap text-muted-foreground">
+          <span title={`${item.other_names[n]}. Not in your watchlist`}>{symbol}</span>
+          <Add symbol={symbol} name={item.other_names[n]!} onAdd={onAdd} />
+        </span>
+      ))}
+      {more > 0 && ` +${more}`}
+    </>
+  );
+}
+
+/** What the news is about, and what it only moves. */
+function parted({ symbols, direct }: Headline) {
+  return { about: symbols.filter((_, n) => direct[n]), moved: symbols.filter((_, n) => !direct[n]) };
 }
 
 type ListProps = {
@@ -150,9 +344,12 @@ type ListProps = {
   open: number | null;
   onOpen: (id: number) => void;
   filtered: boolean;
+  /** Also shows what the news only moves. */
+  moves: boolean;
+  onAdd: Props["onAdd"];
 };
 
-function List({ feed: { items, ended, error, more }, open, onOpen, filtered }: ListProps) {
+function List({ feed: { items, ended, error, more }, open, onOpen, filtered, moves, onAdd }: ListProps) {
   const now = useNow();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -168,7 +365,7 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered }: L
     const next = event.key === "ArrowDown" ? row?.nextElementSibling : row?.previousElementSibling;
     if (!next) return;
     event.preventDefault();
-    const button = next.querySelector("button");
+    const button = next.querySelector<HTMLButtonElement>("button[data-headline]");
     button?.focus();
     if (open !== null) button?.click(); // the details follow while they are open
   }
@@ -189,7 +386,7 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered }: L
       <ul>
         {items?.map((item) => (
           <li key={item.id}>
-            <Row item={item} now={now} active={item.id === open} onOpen={() => onOpen(item.id)} />
+            <Row item={item} now={now} active={item.id === open} moves={moves} onAdd={onAdd} onOpen={() => onOpen(item.id)} />
           </li>
         ))}
       </ul>
@@ -198,40 +395,60 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered }: L
   );
 }
 
+const LESS = {
+  article: "The whole article is here",
+  summary: "Only a short summary is here. The website does not let programs read its articles",
+  headline: "Only the headline is here. The website does not let programs read its articles",
+};
 const SHOWN = 4; // instruments in a row of the list
 
-function Row({ item, now, active, onOpen }: { item: Headline; now: number; active: boolean; onOpen: () => void }) {
-  const more = item.symbols.length - SHOWN;
+type RowProps = { item: Headline; now: number; active: boolean; onOpen: () => void } & Pick<ListProps, "moves" | "onAdd">;
+
+function Row({ item, now, active, moves, onAdd, onOpen }: RowProps) {
+  const { about, moved } = parted(item);
+  const also = moves || !about.length ? moved : [];
+  const more = about.length - SHOWN;
   return (
-    <button
-      type="button"
-      aria-current={active || undefined}
+    // The headline is the button for the keyboard. The mouse can click anywhere in the row.
+    <div
       onClick={onOpen}
-      className={cn("block w-full border-b border-l-2 border-l-transparent px-3 py-2 text-left hover:bg-muted", active && "border-l-primary bg-muted")}
+      className={cn("cursor-pointer border-b border-l-2 border-l-transparent px-3 py-2 hover:bg-muted", active && "border-l-primary bg-muted")}
     >
-      <span className="flex items-baseline gap-3 text-muted-foreground">
-        <span className="flex w-24 shrink-0 items-center gap-2 whitespace-nowrap">{ago(item.published_at, now)}</span>
-        <span className="truncate">{item.publisher}</span>
-        <span className="ml-auto shrink-0">
-          {item.symbols.slice(0, SHOWN).map((symbol) => (
+      <div className="flex flex-wrap items-baseline gap-x-3 text-muted-foreground">
+        <span className="w-24 shrink-0 whitespace-nowrap">{ago(item.published_at, now)}</span>
+        <span className="min-w-0 flex-1 basis-24 truncate">
+          {item.publisher}
+          {item.told_by > 0 && <span title="Other websites have the same story. Open it to see them"> · +{item.told_by} {item.told_by === 1 ? "source" : "sources"}</span>}
+          {item.text !== "article" && <span title={LESS[item.text]}> · {item.text === "summary" ? "summary" : "headline only"}</span>}
+        </span>
+        {item.saved && <span role="img" aria-label="Saved" className="self-center"><Star full /></span>}
+        <span className="ml-auto max-w-full text-right">
+          {about.slice(0, SHOWN).map((symbol) => (
             <span key={symbol} className="ml-3"><MoodSymbol item={item} symbol={symbol} /></span>
           ))}
-          {!item.symbols.length && item.crypto && <>Crypto <Mood item={item} /></>}
           {more > 0 && ` +${more}`}
+          {also.length > 0 && <span className="ml-3 italic" title="Not about these instruments, but it moves their price">moves</span>}
+          {also.slice(0, SHOWN).map((symbol) => (
+            <span key={symbol} className="ml-2"><MoodSymbol item={item} symbol={symbol} /></span>
+          ))}
+          {also.length > SHOWN && ` +${also.length - SHOWN}`}
+          <Others item={item} most={about.length ? 2 : SHOWN} onAdd={onAdd} />
+          {item.crypto && !item.symbols.length && !item.others.length && <span className="ml-3">Crypto <Mood item={item} /></span>}
+          {item.general && <span className="ml-3">General <Mood item={item} /></span>}
         </span>
-      </span>
-      <span className="mt-0.5 flex items-baseline gap-2">
+      </div>
+      <button type="button" data-headline aria-current={active || undefined} className="mt-0.5 flex w-full items-baseline gap-2 text-left">
         {item.urgent && <Flash />}
         <span className={cn(!item.read && "font-semibold", item.read && "text-muted-foreground")}>{item.title}</span>
         {!item.read && <span role="img" aria-label="Not opened yet" className="ml-auto size-1.5 shrink-0 self-center rounded-full bg-primary" />}
-      </span>
-    </button>
+      </button>
+    </div>
   );
 }
 
-type DetailsProps = { id: number; onClose: () => void } & Pick<Props, "instruments" | "live" | "timezone">;
+type DetailsProps = { id: number; onClose: () => void } & Pick<Props, "instruments" | "live" | "timezone" | "onAdd">;
 
-function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
+function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsProps) {
   const [story, setStory] = useState<Story | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -248,8 +465,9 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
     return () => {
       stale = true;
     };
-  }, [id]);
+  }, [id, instruments.length, live?.news]);
   const time = readingTime(story?.body ?? null);
+  const { about, moved } = story ? parted(story) : { about: [], moved: [] };
   return (
     <article aria-label="News item" className="@container min-w-0 flex-1 overflow-y-auto p-5">
       <button type="button" aria-label="Close" title="Close" onClick={onClose} className="float-right -mt-2 px-2 text-xl hover:text-primary">
@@ -262,27 +480,64 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
           {/* The letters grow with the width of the article. */}
           <div className="mt-4 text-[clamp(1rem,0.5rem+1cqw,1.6rem)]">
           <p className="flex items-center gap-3 text-muted-foreground">
-            {story.publisher}
+            <span>
+              {story.publisher}
+              {story.found_through && `, found through ${story.found_through}`}
+            </span>
             {story.urgent && (
               <span className="flex items-center gap-1.5 border border-[#ff8533] px-1.5 font-semibold text-[#ff8533]">
                 <Flash /> URGENT
               </span>
             )}
+            <WhatIsHere story={story} />
           </p>
-          <h1 className="mt-2 text-[1.5em] leading-snug font-semibold">{story.title}</h1>
+          <h1 className="mt-2 text-[1.5em] leading-snug font-semibold"><Marked text={story.title} marks={story.marks.filter((m) => m.paragraph === -1)} /></h1>
           <p className="mt-2 text-muted-foreground">
             {[formatTime(story.published_at, timezone), timezone, story.author && `by ${story.author}`, time].filter(Boolean).join(" · ")}
           </p>
-          {story.symbols.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {story.symbols.map((symbol) => <Chip key={symbol} {...{ symbol, instruments, live, timezone }} />)}
+          <Saving story={story} onError={setError} />
+          {about.length + story.others.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {about.map((symbol) => <Chip key={symbol} {...{ symbol, instruments, live, timezone }} />)}
+              {story.others.map((symbol, n) => (
+                <span key={symbol} title={`${story.other_names[n]}. Not in your watchlist`} className="rounded-full border border-dashed border-input px-3 py-0.5 text-muted-foreground">
+                  <Named symbol={symbol} watched={false}>{symbol}</Named>
+                  <Add symbol={symbol} name={story.other_names[n]!} onAdd={onAdd} />
+                </span>
+              ))}
             </div>
           )}
+          {moved.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-muted-foreground">It moves</span>
+              {moved.map((symbol) => <Chip key={symbol} {...{ symbol, instruments, live, timezone }} />)}
+            </div>
+          )}
+          {story.general && <p className="mt-3 text-muted-foreground">General news: it names no instrument of IC Markets.</p>}
           <Sentiment story={story} />
+          <Record name={story.publisher} records={story.site} />
+          <Record name={story.author} records={story.by} />
           <Why key={story.id} story={story} onWritten={setStory} />
+          {story.facts.length > 0 && (
+            <section aria-label="Key numbers" className="mt-5 border p-3">
+              <h2 className="text-muted-foreground">Key numbers</h2>
+              <ul className="mt-1 list-disc space-y-1 pl-5">{story.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
+            </section>
+          )}
+          {story.text_from && story.body && (
+            <p className="mt-5 text-muted-foreground">This website does not let programs read its articles. The text below is from {story.text_from}, which has the same story.</p>
+          )}
           <div className="mt-5 space-y-3 leading-relaxed">
-            {story.body?.split(/\n{2,}/).map((part, n) => <p key={n} className="whitespace-pre-line">{part}</p>)}
-            {!story.body && <p className="text-muted-foreground">This source gives only the headline. The full text is on its website.</p>}
+            {story.body?.split(/\n{2,}/).filter(Boolean).map((part, n) => (
+              <p key={n} className="whitespace-pre-line"><Marked text={part} marks={story.marks.filter((m) => m.paragraph === n)} /></p>
+            ))}
+            {story.text !== "article" && !story.readable && (
+              <p className="text-muted-foreground">
+                {isPart(story)
+                  ? `${PART}. There may be more.`
+                  : `${story.body ? "This is only a summary." : "Only the headline is here."} The full text is on the website: it does not let programs read it.`}
+              </p>
+            )}
           </div>
           {story.url && (
             <div className="mt-6 flex gap-2 text-base">
@@ -295,10 +550,124 @@ function Details({ id, instruments, live, timezone, onClose }: DetailsProps) {
               </Button>
             </div>
           )}
+          {story.tellers.length > 0 && (
+            <section aria-label="The same story on other websites" className="mt-6 border-t pt-3 text-base">
+              <h2 className="text-muted-foreground">The same story on other websites</h2>
+              <ul className="mt-2 space-y-1">
+                {story.tellers.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      disabled={!t.url}
+                      title={`${formatTime(t.published_at, timezone)}. ${t.url ? "Opens the website" : "Without a link"}`}
+                      onClick={() => openLink(t.url!).catch((e) => setError(String(e)))}
+                      className="grid w-full grid-cols-[10rem_minmax(0,1fr)] gap-3 text-left hover:text-primary"
+                    >
+                      <span className="truncate text-muted-foreground">{t.publisher}</span>
+                      <span className="truncate">{t.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           </div>
         </>
       )}
     </article>
+  );
+}
+
+const PART = "The website shows the whole article only to its subscribers";
+/** More than a summary, but the website says that it is not all. */
+const isPart = (story: Story) => story.text === "summary" && story.body!.length > 1000;
+
+/** Whether the models and you can read all of it here. */
+function WhatIsHere({ story }: { story: Story }) {
+  if (story.readable && story.text !== "article") return <span role="status">Reading the full text…</span>;
+  if (isPart(story)) return <span title={PART} className="border border-input px-1.5 text-[0.85em]">Part of the text</span>;
+  const [label, tone] = { article: ["Full text", "text-positive"], summary: ["Summary only", ""], headline: ["Headline only", ""] }[story.text] as [string, string];
+  return <span title={LESS[story.text]} className={cn("border border-input px-1.5 text-[0.85em]", tone)}>{label}</span>;
+}
+
+/** A text with the names of instruments that can be clicked. */
+function Marked({ text, marks }: { text: string; marks: Mark[] }) {
+  let at = 0;
+  return (
+    <>
+      {marks.map((m) => {
+        const before = text.slice(at, m.start);
+        at = m.end;
+        return <Fragment key={m.start}>{before}<Named symbol={m.symbol} watched={m.watched}>{text.slice(m.start, m.end)}</Named></Fragment>;
+      })}
+      {text.slice(at)}
+    </>
+  );
+}
+
+const TYPING = 800; // milliseconds without a key before a note is saved
+
+/** Keeps the item for later, with a note. */
+function Saving({ story, onError }: { story: Story; onError: (message: string) => void }) {
+  const [saved, setSaved] = useState(story.saved);
+  const [note, setNote] = useState(story.note ?? "");
+  const [state, setState] = useState("");
+  const kept = useRef(story.note ?? "");
+  const { id } = story;
+  const keep = useRef<(saved: boolean, note: string) => void>(() => undefined);
+  keep.current = (on, text) => {
+    kept.current = text;
+    api.keepNews(id, on, text || null).then(() => setState(on && text ? "Saved" : ""), (e: Error) => onError(e.message));
+  };
+  useEffect(() => {
+    if (!saved || note === kept.current) return;
+    const timer = window.setTimeout(() => keep.current(true, note), TYPING);
+    return () => clearTimeout(timer);
+  }, [saved, note]);
+  return (
+    <div className="mt-3 text-base">
+      <button
+        type="button"
+        aria-pressed={saved}
+        onClick={() => {
+          setSaved(!saved);
+          keep.current(!saved, note);
+        }}
+        className={cn("flex h-8 items-center gap-2 border border-input px-3 hover:border-primary", saved && "border-primary text-primary")}
+      >
+        <Star full={saved} /> {saved ? "Saved" : "Save for later"}
+      </button>
+      {saved && (
+        <label className="mt-2 block">
+          <span className="text-muted-foreground">Your note {state && <span role="status">· {state}</span>}</span>
+          <textarea
+            value={note}
+            maxLength={4000}
+            rows={2}
+            onChange={(e) => {
+              setState("");
+              setNote(e.target.value);
+            }}
+            onBlur={() => note !== kept.current && keep.current(true, note)}
+            className="mt-1 block w-full resize-y border border-input bg-card px-2 py-1 focus:border-primary"
+          />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** How often clear ratings of this website's or author's news came true. */
+function Record({ name, records }: { name: string | null; records: RatingRecord[] }) {
+  const day = records.find((r) => r.after === "day") ?? records[0];
+  if (!name || !day) return null;
+  return (
+    <p className="mt-1 text-muted-foreground">
+      <span title="Of its news that was rated clearly good or bad: how often the price went that way. News about the same price at the same time counts once">
+        {name}: the price followed {day.right} of {day.calls} ratings after {day.after === "day" ? "a day" : "an hour"}.
+      </span>{" "}
+      {verdict(day)}.
+    </p>
   );
 }
 
@@ -319,7 +688,9 @@ function Why({ story, onWritten }: { story: Story; onWritten: (story: Story) => 
   const [busy, setBusy] = useState(false);
   const [tries, setTries] = useState(0);
   const gaveUp = tries >= MOST;
-  const missing = !story.comment && story.rating_model !== null && hasEffect(story);
+  // A comment that was written from the headline is written again when the whole text is here.
+  const outdated = Boolean(story.comment) && story.text === "article" && story.comment_source !== "article";
+  const missing = (!story.comment || outdated) && story.rating_model !== null && hasEffect(story);
   const { id } = story;
   useEffect(() => {
     if (!missing || gaveUp) return;
@@ -346,6 +717,7 @@ function Why({ story, onWritten }: { story: Story; onWritten: (story: Story) => 
         <>
           <p lang="ur" dir="rtl" className="font-urdu">{mixed(story.comment)}</p>
           <p className="mt-2 text-base text-muted-foreground"><Read source={story.comment_source} /> <WrittenBy item={story} /></p>
+          {missing && !gaveUp && <p role="status" className="text-base text-muted-foreground">It is being written again from the whole article.</p>}
         </>
       ) : (
         <p role="status" className="text-muted-foreground">

@@ -14,10 +14,11 @@ import httpx
 from pydantic import BaseModel
 
 from . import credentials, news_sources, news_tags
+from .article_page import FEWEST
 from .credentials import PROVIDERS
 from .database import Database, DatabaseUnavailable
 from .news_sources import SOURCES, Item, Pages, Source, SourceFailed
-from .news_tags import Known
+from .news_tags import Known, Tag
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +29,9 @@ REMEMBERED = 20_000  # items that are known to be stored
 AT_ONCE = 3  # instruments in one question to Google, which allows few of them
 MOST_PAGES = 200
 CRYPTO_DAYS = "google:crypto"  # days of crypto news that Google was asked about
+MOST_NEW = 100  # items that are counted as new
+FULL_TEXT = {s.id for s in SOURCES if s.full_text}
+SUMMARY = 200  # letters that say more than a headline
 CRYPTO_ID = 0  # in place of an instrument, because crypto news is kept without one
 COMPANY_SECONDS = 300  # between two questions about one company
 COMPANY_DAYS = 7  # that are loaded for a company that was added
@@ -57,7 +61,8 @@ class Headline(BaseModel):
     sentiment: float | None
     ingested_at: datetime
     impact: float | None  # from 0 to 1: whether it moves whole markets
-    symbols: list[str]  # the instruments it is about, the most important first
+    symbols: list[str]  # the instruments of the watchlist it is about, the most important first
+    direct: list[bool]  # for each of them: False when the news only moves its price
     moods: list[float | None]  # the sentiment for each of them, from -1 to +1
     comment: str | None  # why it moves the prices, in Urdu
     comment_source: Literal["article", "summary", "headline"] | None  # what was read for it
@@ -65,11 +70,50 @@ class Headline(BaseModel):
     comment_from: str | None  # another website with the same story, for which it was written
     rating_model: str | None
     comments: list[str | None]  # the same in one sentence for each of the symbols
+    others: list[str]  # instruments of the broker that are not in the watchlist
+    other_names: list[str]
+    general: bool  # it is about none of the broker's instruments
+    told_by: int  # how many other websites have the same story
+    text: Literal["article", "summary", "headline"]  # what is known of it
+    rated_from: Literal["article", "summary", "headline"] | None
+    saved: bool
+
+
+class Teller(BaseModel):
+    """Another website with the same story."""
+
+    id: int
+    published_at: datetime
+    title: str
+    publisher: str | None
+    url: str | None
 
 
 class Story(Headline):
     body: str | None
     author: str | None
+    found_through: str | None  # such as Yahoo, which only links to the website
+    text_from: str | None  # another website with the same story, whose text this is
+    readable: bool  # its page was not tried yet
+    note: str | None  # of the user
+    tellers: list[Teller]
+
+
+# What "All news" can be limited to, with the asset classes that belong to it.
+KINDS: dict[str, list[str]] = {
+    "shares": ["stock", "fund"],
+    "currencies": ["fx"],
+    "metals": ["metal"],
+    "energy": ["energy"],
+    "indices": ["index"],
+    "others": ["rate", "other"],  # bonds and farm goods
+    "crypto": [],
+    "general": [],
+    "known": [],  # everything that is not general
+}
+Kind = Literal[
+    "shares", "currencies", "metals", "energy", "indices", "others", "crypto", "general", "known"
+]
 
 
 def title_key(title: str, published_at: datetime) -> str:
@@ -381,16 +425,18 @@ class News:
             return None  # a search result that has nothing to do with the instruments
         key = title_key(item.title, item.published_at)
         old = await db.fetchrow(
-            "SELECT id, body, source_api, sentiment, crypto FROM news"
+            "SELECT id, body, source_api, sentiment, crypto, whole FROM news"
             " WHERE content_hash = $1 OR url = $2 ORDER BY (content_hash = $1) DESC LIMIT 1",
             key,
             item.url,
         )
+        whole = source in FULL_TEXT and len(item.body or "") >= FEWEST
         if old is None:
             news_id = await db.fetchval(
                 "INSERT INTO news (published_at, title, body, url, publisher, author,"
-                " source_api, content_hash, sentiment, urgent, raw, crypto)"
-                " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+                " source_api, content_hash, sentiment, urgent, raw, crypto, whole, fetched_at)"
+                " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,"
+                " CASE WHEN $13 THEN now() END) RETURNING id",
                 item.published_at,
                 item.title,
                 item.body,
@@ -403,30 +449,34 @@ class News:
                 news_tags.is_urgent(item.title, source),
                 item.raw or None,
                 crypto,
+                whole,
             )
         else:
             # The same story from a better source: one with more text, or not only a search result.
             news_id = old["id"]
-            longer = len(item.body or "") > len(old["body"] or "")
+            longer = len(item.body or "") > len(old["body"] or "") and (whole or not old["whole"])
             rated = old["sentiment"] is None and item.sentiment is not None
             direct = old["source_api"] == "google" and source != "google"  # a link that opens
             if not longer and not rated and not direct and (old["crypto"] or not crypto):
                 if item.tickers:  # this source knows better which company it is about
-                    await _save_tags(db, news_id, tags)
+                    await save_tags(db, news_id, tags)
                 return None
             await db.execute(
                 "UPDATE news SET body = CASE WHEN $2 THEN $3 ELSE body END,"
-                " sentiment = coalesce(sentiment, $4), crypto = crypto OR $5 WHERE id = $1",
+                " sentiment = coalesce(sentiment, $4), crypto = crypto OR $5,"
+                " whole = whole OR ($2 AND $6) WHERE id = $1",
                 news_id,
                 longer,
                 item.body,
                 item.sentiment,
                 crypto,
+                whole,
             )
             if direct:
                 await db.execute(
                     "UPDATE news SET url = $2, publisher = $3, author = $4, source_api = $5,"
-                    " commented_at = NULL, comment_of = NULL"  # now the whole article can be read
+                    " commented_at = NULL, comment_of = NULL,"  # now the article can be read
+                    " fetched_at = CASE WHEN whole THEN now() END"
                     " WHERE id = $1 AND NOT EXISTS (SELECT FROM news WHERE url = $2)",
                     news_id,
                     item.url,
@@ -434,7 +484,7 @@ class News:
                     item.author,
                     source,
                 )
-        await _save_tags(db, news_id, tags)
+        await save_tags(db, news_id, tags)
         return "new" if old is None else "better"
 
     async def _tag_loop(self) -> None:
@@ -461,7 +511,7 @@ class News:
         )
         for news_id, title, body, source, crypto in stories:
             if tags := news_tags.tag(title, body, set(), added, source, crypto):
-                await _save_tags(db, news_id, tags)
+                await save_tags(db, news_id, tags)
             await asyncio.sleep(0)  # prices go on meanwhile
         await db.execute(
             "UPDATE instruments SET news_tagged_at = now() WHERE id = ANY($1::smallint[])",
@@ -477,14 +527,15 @@ def _known(row: asyncpg.Record) -> Known:
     return Known(**{**row, "news_names": tuple(row["news_names"])})
 
 
-async def _save_tags(
-    db: asyncpg.Pool | asyncpg.Connection, news_id: int, tags: dict[int, float]
+async def save_tags(
+    db: asyncpg.Pool | asyncpg.Connection, news_id: int, tags: dict[int, Tag]
 ) -> None:
     await db.executemany(
-        "INSERT INTO news_instruments (news_id, instrument_id, relevance) VALUES ($1, $2, $3)"
-        " ON CONFLICT (news_id, instrument_id) DO UPDATE"
-        " SET relevance = greatest(news_instruments.relevance, excluded.relevance)",
-        [(news_id, instrument, relevance) for instrument, relevance in tags.items()],
+        "INSERT INTO news_instruments (news_id, instrument_id, relevance, direct)"
+        " VALUES ($1, $2, $3, $4) ON CONFLICT (news_id, instrument_id) DO UPDATE"
+        " SET relevance = greatest(news_instruments.relevance, excluded.relevance),"
+        " direct = news_instruments.direct OR excluded.direct",
+        [(news_id, instrument, *tag) for instrument, tag in tags.items()],
     )
 
 
@@ -519,63 +570,156 @@ async def set_search_names(pool: asyncpg.Pool, symbol: str, names: list[str]) ->
 
 
 # ---------------------------------------------------------------- reading
+WATCHED = (
+    " FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
+    " WHERE t.news_id = n.id AND i.in_watchlist"
+)
+IN_ORDER = " ORDER BY t.direct DESC, t.relevance DESC, i.sort_order"
+# The broker can have the instrument in the watchlist under another name.
+OTHERS = (
+    " FROM news_links l JOIN news_symbols s USING (symbol) WHERE l.news_id = n.id"
+    " AND NOT EXISTS (SELECT FROM instruments i WHERE i.in_watchlist"
+    "   AND (i.symbol = ANY(s.same) OR i.broker_symbol = ANY(s.same)))"
+    " ORDER BY l.place"
+)
+GENERAL = (
+    "(n.linked_at IS NOT NULL AND NOT n.crypto"
+    " AND NOT EXISTS (SELECT FROM news_links l WHERE l.news_id = n.id)"
+    " AND NOT EXISTS (SELECT" + WATCHED + "))"
+)
 COLUMNS = (
-    "n.id, n.published_at, n.title, n.publisher, n.source_api AS source, n.url, n.urgent,"
+    "n.id, n.published_at, n.title, n.publisher, n.source_api AS source, n.url, n.urgent,"  # noqa: S608
     " n.read_at IS NOT NULL AS read, n.sentiment, n.crypto, n.ingested_at,"
     " n.impact, n.comment, n.comment_source, n.comment_model, n.rating_model,"
     " (SELECT coalesce(o.publisher, o.title) FROM news o WHERE o.id = n.comment_of)"
     "  AS comment_from,"
-    " ARRAY(SELECT i.symbol FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
-    "  WHERE t.news_id = n.id AND i.in_watchlist"
-    "  ORDER BY t.relevance DESC, i.sort_order) AS symbols,"
-    " ARRAY(SELECT t.sentiment FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
-    "  WHERE t.news_id = n.id AND i.in_watchlist"
-    "  ORDER BY t.relevance DESC, i.sort_order) AS moods,"
-    " ARRAY(SELECT t.comment FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
-    "  WHERE t.news_id = n.id AND i.in_watchlist"
-    "  ORDER BY t.relevance DESC, i.sort_order) AS comments"
+    f" ARRAY(SELECT i.symbol{WATCHED}{IN_ORDER}) AS symbols,"
+    f" ARRAY(SELECT t.direct{WATCHED}{IN_ORDER}) AS direct,"
+    f" ARRAY(SELECT t.sentiment{WATCHED}{IN_ORDER}) AS moods,"
+    f" ARRAY(SELECT t.comment{WATCHED}{IN_ORDER}) AS comments,"
+    f" ARRAY(SELECT s.symbol{OTHERS}) AS others,"
+    f" ARRAY(SELECT s.name{OTHERS}) AS other_names,"
+    f" {GENERAL} AS general,"
+    " (SELECT count(*)::int FROM news o WHERE o.id <> n.id"
+    "  AND (o.id = n.story OR o.story = coalesce(n.story, n.id))) AS told_by,"
+    f" CASE WHEN n.whole OR n.text_of IS NOT NULL THEN 'article'"
+    f" WHEN length(n.body) >= {SUMMARY} THEN 'summary' ELSE 'headline' END AS text,"
+    " n.rated_from, n.saved_at IS NOT NULL AS saved"
 )
+# The article of an item, or else that of another website with the same story.
+TEXT = (
+    "CASE WHEN n.whole OR n.text_of IS NULL THEN n.body"
+    " ELSE (SELECT o.body FROM news o WHERE o.id = n.text_of) END"
+)
+WHOLE = "(n.whole OR n.text_of IS NOT NULL)"
+
+
+class Filter(BaseModel):
+    watchlist: bool = False
+    symbol: str | None = None  # of the watchlist
+    moves: bool = True  # also news that only moves an instrument of the watchlist
+    about: str | None = None  # any instrument, by the broker's name
+    kind: Kind | None = None
+    source: str | None = None
+    urgent: bool = False
+    crypto: bool = False
+    full_text: bool = False  # the whole article is here
+    saved: bool = False  # by the user
+    search: str = ""
+
+    def sql(self, n: str, first: int) -> tuple[str, list]:
+        """The conditions for the item `n`, and what belongs to the numbers from `first` on."""
+        found, values = ["true"], []
+
+        def add(condition: str, *given: object) -> None:
+            numbers = [f"${first + len(values) + k}" for k in range(len(given))]
+            values.extend(given)
+            found.append(condition.format(*numbers))
+
+        tagged = (
+            "EXISTS (SELECT FROM news_instruments t JOIN instruments i ON i.id = t.instrument_id"
+            f" WHERE t.news_id = {n}.id AND " + ("" if self.moves else "t.direct AND ")
+        )
+        links = (
+            "EXISTS (SELECT FROM news_links l JOIN news_symbols s USING (symbol)"
+            f" WHERE l.news_id = {n}.id AND "
+        )
+        if self.symbol:
+            add(tagged + "i.symbol = {})", self.symbol)
+        if self.watchlist:
+            add(tagged + "i.in_watchlist)")
+        if self.about:
+            add(links + "{} = ANY(s.same))", self.about)
+        if self.kind in ("general", "known"):
+            general = GENERAL.replace("n.", f"{n}.")
+            add(general if self.kind == "general" else f"NOT {general}")
+        elif self.kind == "crypto":
+            add(f"{n}.crypto")
+        elif self.kind:
+            add(
+                f"({links}s.asset_class = ANY({{0}}::text[])) OR EXISTS (SELECT FROM"
+                " news_instruments t JOIN instruments i ON i.id = t.instrument_id WHERE"
+                f" t.news_id = {n}.id AND t.direct AND i.in_watchlist"
+                " AND i.asset_class = ANY({0}::text[])))",
+                KINDS[self.kind],
+            )
+        if self.source:
+            add(f"{n}.source_api = {{}}", self.source)
+        if self.urgent:
+            add(f"{n}.urgent")
+        if self.crypto:
+            add(f"{n}.crypto")
+        if self.full_text:
+            add(WHOLE.replace("n.", f"{n}."))
+        if self.saved:
+            add(f"{n}.saved_at IS NOT NULL")
+        if text := self.search.strip():
+            add(
+                f"(strpos(lower({n}.title), lower({{0}})) > 0"
+                f" OR strpos(lower({n}.publisher), lower({{0}})) > 0)",
+                text,
+            )
+        return " AND ".join(found), values
+
+    def once(self) -> tuple[str, list]:
+        """The same, but of each story only the first item that fits. The numbers start at 1."""
+        item, values = self.sql("n", 1)
+        first, more = self.sql("f", 1 + len(values))
+        same = (
+            f"(n.story IS NULL OR NOT EXISTS (SELECT FROM news f WHERE f.id = n.story AND {first}))"
+        )
+        return f"{item} AND {same}", [*values, *more]
 
 
 async def headlines(
-    pool: asyncpg.Pool,
-    *,
-    watchlist: bool = False,
-    symbol: str | None = None,
-    source: str | None = None,
-    urgent: bool = False,
-    crypto: bool = False,
-    search: str = "",
-    before: int | None = None,
-    limit: int = 50,
+    pool: asyncpg.Pool, wanted: Filter | None = None, *, before: int | None = None, limit: int = 50
 ) -> list[Headline]:
     """The newest first. `before` is the last item of the page before."""
+    fits, values = (wanted or Filter()).once()
+    page, most = len(values) + 1, len(values) + 2
     rows = await pool.fetch(
-        f"SELECT {COLUMNS} FROM news n WHERE"  # noqa: S608 - only our own column names
-        " ($1::text IS NULL OR EXISTS (SELECT FROM news_instruments t"
-        "   JOIN instruments i ON i.id = t.instrument_id"
-        "   WHERE t.news_id = n.id AND i.symbol = $1))"
-        " AND (NOT $2 OR EXISTS (SELECT FROM news_instruments t"
-        "   JOIN instruments i ON i.id = t.instrument_id"
-        "   WHERE t.news_id = n.id AND i.in_watchlist))"
-        " AND ($3::text IS NULL OR n.source_api = $3)"
-        " AND (NOT $4 OR n.urgent)"
-        " AND ($5 = '' OR strpos(lower(n.title), lower($5)) > 0"
-        "   OR strpos(lower(n.publisher), lower($5)) > 0)"
-        " AND ($6::bigint IS NULL OR (n.published_at, n.id) <"
-        "   (SELECT published_at, id FROM news WHERE id = $6))"
-        " AND (NOT $8 OR n.crypto)"
-        " ORDER BY n.published_at DESC, n.id DESC LIMIT $7",
-        symbol,
-        watchlist,
-        source,
-        urgent,
-        search.strip(),
+        f"SELECT {COLUMNS} FROM news n WHERE {fits}"  # noqa: S608 - only our own words
+        f" AND (${page}::bigint IS NULL OR (n.published_at, n.id) <"
+        f"   (SELECT published_at, id FROM news WHERE id = ${page}))"
+        f" ORDER BY n.published_at DESC, n.id DESC LIMIT ${most}",
+        *values,
         before,
         limit,
-        crypto,
     )
     return [Headline(**r) for r in rows]
+
+
+async def count_new(pool: asyncpg.Pool, wanted: Filter, since: datetime) -> int:
+    """Items that came after `since` and were not opened, up to MOST_NEW."""
+    fits, values = wanted.once()
+    time = len(values) + 1
+    return await pool.fetchval(
+        f"SELECT count(*)::int FROM (SELECT FROM news n WHERE {fits}"  # noqa: S608
+        f" AND n.ingested_at > ${time} AND n.published_at > ${time} - interval '1 day'"
+        f" AND n.read_at IS NULL LIMIT {MOST_NEW}) x",
+        *values,
+        since,
+    )
 
 
 async def headlines_by_id(pool: asyncpg.Pool, ids: list[int]) -> list[Headline]:
@@ -589,11 +733,32 @@ async def headlines_by_id(pool: asyncpg.Pool, ids: list[int]) -> list[Headline]:
 
 async def story(pool: asyncpg.Pool, news_id: int) -> Story | None:
     row = await pool.fetchrow(
-        f"SELECT {COLUMNS}, n.body, n.author"  # noqa: S608
-        " FROM news n WHERE n.id = $1",
+        f"SELECT {COLUMNS}, {TEXT} AS body, n.author, n.found_through, n.note,"  # noqa: S608
+        " n.fetched_at IS NULL AS readable, coalesce(n.story, n.id) AS first,"
+        " CASE WHEN NOT n.whole THEN (SELECT coalesce(o.publisher, o.title) FROM news o"
+        "  WHERE o.id = n.text_of) END AS text_from FROM news n WHERE n.id = $1",
         news_id,
     )
-    return Story(**row) if row else None
+    if row is None:
+        return None
+    tellers = await pool.fetch(
+        "SELECT id, published_at, title, publisher, url FROM news"
+        " WHERE id <> $1 AND (id = $2 OR story = $2) ORDER BY published_at, id LIMIT 30",
+        news_id,
+        row["first"],
+    )
+    return Story(**row, tellers=[Teller(**t) for t in tellers])
+
+
+async def keep(pool: asyncpg.Pool, news_id: int, *, saved: bool, note: str | None) -> None:
+    """Saves an item for later, with a note of the user, which is never deleted by itself."""
+    await pool.execute(
+        "UPDATE news SET saved_at = CASE WHEN $2 THEN coalesce(saved_at, now()) END,"
+        " note = CASE WHEN $2 THEN nullif(trim($3), '') ELSE note END WHERE id = $1",
+        news_id,
+        saved,
+        note,
+    )
 
 
 async def mark_read(pool: asyncpg.Pool, news_id: int) -> None:

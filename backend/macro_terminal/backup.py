@@ -11,6 +11,7 @@ To restore: `uv run python -m macro_terminal.restore`.
 """
 
 import asyncio
+import contextlib
 import ctypes
 import logging
 import os
@@ -51,6 +52,21 @@ class Cloud(BaseModel):
     name: str
     installed: bool  # its program is on this laptop
     folder: str | None  # None until the user has signed in there
+
+
+class BackupFile(BaseModel):
+    name: str
+    made_at: datetime
+    bytes: int
+    before_update: bool  # made by itself before a new version changed the tables
+
+
+class BackupFolder(BaseModel):
+    folder: str
+    files: list[BackupFile]  # the newest first
+    running: bool
+    doing: str
+    error: str
 
 
 def _google_drive() -> Path | None:
@@ -189,12 +205,52 @@ class Backup(Job):
         self._home = home
         self._find_clouds = find_clouds
         self.cloud: CloudId | None = None  # from the settings
+        self.on_saved: Callable[[str], None] | None = None  # after one that nobody asked for
+        self._by_hand = False
 
     async def work(self) -> dict[str, Any]:
+        by_hand, self._by_hand = self._by_hand, False
         now = datetime.now(UTC)
         db = self._database.pool
         migrations = await db.fetchval("SELECT count(*) FROM schema_migrations")
-        return await asyncio.to_thread(self._save, now, migrations)
+        result = await asyncio.to_thread(self._save, now, migrations)
+        if self.on_saved and not by_hand:
+            self.on_saved(result["message"])
+        return result
+
+    def run_now(self) -> None:
+        if not self.running:  # a second click does not make a second copy
+            self._by_hand = True
+            super().run_now()
+
+    def look(self) -> BackupFolder:
+        """What is in the folder on this laptop."""
+        found = []
+        for kind in ("full", "before-update"):
+            for file in files(self._home, kind):
+                with contextlib.suppress(OSError):  # it was just removed
+                    of = file.stat()
+                    made = datetime.fromtimestamp(of.st_mtime, UTC)
+                    found.append(
+                        BackupFile(
+                            name=file.name,
+                            made_at=made,
+                            bytes=of.st_size,
+                            before_update=kind != "full",
+                        )
+                    )
+        found.sort(key=lambda f: f.made_at, reverse=True)
+        return BackupFolder(
+            folder=str(self._home),
+            files=found,
+            running=self.running or self._by_hand,
+            doing=self.doing,
+            error=self.error,
+        )
+
+    def open_folder(self) -> None:
+        self._home.mkdir(parents=True, exist_ok=True)
+        os.startfile(self._home)  # noqa: S606 - our own folder, in the Explorer of Windows
 
     def after(self, last: datetime) -> datetime:
         """The first Sunday noon after the last copy. It is made up for if the app was closed."""

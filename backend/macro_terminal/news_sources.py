@@ -7,7 +7,7 @@ Checked on 2026-12-24:
 - The free plan of Marketaux allows 100 requests a day, with 3 items each. Finnhub allows 60 a
   minute.
 - Tried on 25 December 2026, but not used: Yahoo Finance and The Motley Fool do not allow programs,
-  and the articles of CNBC, MarketWatch, BBC and RTTNews cannot be opened for the comments.
+  and the articles of CNBC, MarketWatch, BBC and RTTNews could not be opened by the AI model.
 - MarketWatch's old feed stopped in June 2025. Stocktwits asks for a robot check, so it is not used.
 """
 
@@ -133,9 +133,11 @@ def read_feed(content: bytes, publisher: str, now: datetime) -> list[Item]:
     items = []
     for entry in (e for e in root.iter() if _name(e) == "item"):
         parts: dict[str, str] = {}
-        categories = []
+        categories, raw = [], {}
         for child in entry:
             text = (child.text or "").strip()
+            if _name(child) == "source" and child.get("url"):
+                raw["site"] = child.get("url")
             if _name(child) == "category":
                 categories.append(text)
             elif text:
@@ -160,7 +162,7 @@ def read_feed(content: bytes, publisher: str, now: datetime) -> list[Item]:
                 author=None if by_reuters or author == publisher else author,
                 body=body,
                 tickers=frozenset(c.upper() for c in categories if re.fullmatch(r"[a-z.]{1,6}", c)),
-                raw={"categories": categories} if categories else {},
+                raw=raw | ({"categories": categories} if categories else {}),
             )
         )
     return items
@@ -229,7 +231,7 @@ async def google(client: httpx.AsyncClient, query: str, period: str) -> list[Ite
         # The headline ends with the publisher, and the text only repeats it.
         title = item.title.removesuffix(f" - {item.publisher}").removesuffix(" By Investing.com")
         publisher = item.publisher.removeprefix("www.")
-        items.append(Item(title, item.url, item.published_at, publisher))
+        items.append(Item(title, item.url, item.published_at, publisher, raw=item.raw))
     return items
 
 
@@ -270,6 +272,14 @@ async def finnhub_company(
     return _finnhub_items(_json(response), tickers=frozenset({ticker}))
 
 
+def _repaired(summary: str | None) -> str | None:
+    """Finnhub's summaries lost their line ends, and some have a space inside of a number."""
+    if not summary:
+        return summary
+    summary = re.sub(r"^(Key (?:Takeaways|Points|Highlights))[:\s]*(?=[A-Z0-9])", r"\1: ", summary)
+    return re.sub(r"(?<=\d\.) (?=\d+(?:%| ?(?:trillion|billion|million)\b))", "", summary)
+
+
 def _finnhub_items(
     answer: object, *, crypto: bool = False, tickers: frozenset[str] = frozenset()
 ) -> list[Item]:
@@ -286,7 +296,7 @@ def _finnhub_items(
                     url=url,
                     published_at=datetime.fromtimestamp(a["datetime"], UTC),
                     publisher="investingLive" if publisher == "Forexlive" else publisher,
-                    body=plain_text(a.get("summary")),
+                    body=_repaired(plain_text(a.get("summary"))),
                     tickers=tickers,
                     crypto=crypto,
                     raw={"id": a.get("id"), "category": a.get("category")},

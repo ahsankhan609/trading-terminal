@@ -12,11 +12,12 @@ function textOf([first, ...rest]: Headline[]) {
     .filter(({ mood }) => Math.abs(mood) >= CLEAR)
     .slice(0, 4)
     .map(({ symbol, mood }) => `${symbol} ${mood > 0 ? "▲" : "▼"} ${signed(mood)}`);
+  if (!moods.length && first!.others.length) moods.push(`${first!.others.slice(0, 4).join("   ")}   not in your watchlist`);
   const more = rest.length && `${rest.length} more urgent ${rest.length === 1 ? "item" : "items"}`;
   return { title: first!.title, lines: [moods.join("   "), [first!.publisher, more].filter(Boolean).join(" · ")].filter(Boolean) };
 }
 
-/** `about` says what a click opens: "news:12", "event:v34", "macro:fed", "calendar" or "tasks". */
+/** `about` says what a click opens: "news:12", "event:v34", "macro:fed", "calendar", "backup" or "tasks". */
 const show = (title: string, lines: string[], sound: boolean, about: string) =>
   invoke("show_alert", { title, lines, sound, about });
 
@@ -49,7 +50,7 @@ export function useAlerts(live: Live | null, sound: boolean, onTasks: () => void
   useEffect(() => {
     if (!notices || !isTauri()) return;
     api.takeNotices()
-      .then((all) => Promise.all(all.map(({ title, message }) => show(title, [message, "A click shows the tasks."], sound, "tasks"))))
+      .then((all) => Promise.all(all.map(({ title, message, about }) => show(title, [message, about === "backup" ? "A click opens its folder." : "A click shows the tasks."], sound, about))))
       .catch(failed);
   }, [notices]);
 
@@ -58,6 +59,7 @@ export function useAlerts(live: Live | null, sound: boolean, onTasks: () => void
     const stop = listen<string>("alert-clicked", ({ payload }) => {
       const [kind, id] = payload.split(":");
       if (kind === "news") return void openNews(id ? Number(id) : null, "");
+      if (kind === "backup") return void api.openBackups().catch(failed);
       if (kind === "tasks") onTasks();
       else if (kind === "macro") onMacro(id ?? "");
       else if (!id) onEvent({ event: null });

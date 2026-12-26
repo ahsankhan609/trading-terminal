@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NewsFeed } from "@/components/NewsFeed";
 import { api, type Instrument, onOtherWindow, type Settings, useLive } from "@/lib/api";
 import { askedNews, onAskedNews } from "@/lib/news";
@@ -10,6 +10,7 @@ export function NewsWindow() {
   const live = useLive(asked?.symbol ?? "");
   const [known, setKnown] = useState<{ instruments: Instrument[]; settings: Settings } | null>(null);
   const [error, setError] = useState("");
+  const reload = useRef<() => Promise<void>>(async () => undefined);
   useEffect(() => onAskedNews(() => setAsked(askedNews())), []);
   useEffect(() => {
     let timer: number;
@@ -28,6 +29,7 @@ export function NewsWindow() {
         timer = window.setTimeout(load, 1000);
       }
     }
+    reload.current = load;
     void load();
     const ignore = onOtherWindow(() => void load());
     return () => {
@@ -46,6 +48,10 @@ export function NewsWindow() {
       live={live}
       timezone={settings.timezone ?? systemTimezone}
       off={settings.news_off}
+      onAdd={async (symbol) => {
+        await api.addInstrument({ symbol, source: "icmarkets" });
+        await reload.current();
+      }}
       onOff={async (news_off) => setKnown({ instruments, settings: await api.saveSettings({ news_off }) })}
     />
   );

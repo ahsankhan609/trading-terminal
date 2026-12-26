@@ -13,7 +13,7 @@ import time
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import asyncpg
 from pydantic import BaseModel
@@ -98,6 +98,12 @@ Source = Literal["icmarkets", "yahoo"]
 OLDER_HISTORY = ".YAHOO"
 
 
+LOOK_AGAIN = 1.5  # seconds that a price of something outside the watchlist is good for
+LOOK_TIMEOUT = 25.0
+LOOK_DAYS = 270  # daily candles: a year, and a little more
+LOOK_ENDS = 180.0  # seconds after the last look
+
+
 class SourceStatus(BaseModel):
     state: Literal["connecting", "ok", "downloading", "busy", "closed", "error"]
     message: str
@@ -136,6 +142,17 @@ class Offered(BaseModel):
     price_decimals: int
     added_as: str | None = None  # our name for it, if it is in the watchlist
     loaded: int | None = None  # how much of its history is here already, in percent
+
+
+class Look(NamedTuple):
+    """An instrument that somebody looks at without having it in the watchlist. Not stored."""
+
+    time: datetime | None
+    bid: float | None
+    ask: float | None
+    change_pct: float | None
+    days: list[Candle]
+    minutes: list[Candle]  # of a quarter of an hour
 
 
 class UnknownSymbol(Exception):
@@ -395,6 +412,7 @@ class Broker:
         self.name = name
         self.clock = clock
         self.quote_link, self.history_link = link, link.another()
+        self.look_link = link.another()  # only connected while somebody looks at something else
         self.program = program
         self.status = SourceStatus(state="connecting", message="Connecting.")
         self.unselected: set[str] = set()  # not yet in MT5's Market Watch
@@ -413,6 +431,7 @@ class Broker:
     async def stop(self) -> None:
         await self.quote_link.stop()
         await self.history_link.stop()
+        await self.look_link.stop()
 
 
 class Prices:
@@ -440,6 +459,10 @@ class Prices:
         self._focus: dict[object, str] = {}  # each open window and its instrument
         self._loaders: dict[Source, Loader] = {}
         self._adding = asyncio.Lock()
+        self._looking = asyncio.Lock()
+        self._looks: dict[str, tuple[float, Look]] = {}  # when each was asked for, and the answer
+        self._looked_at = 0.0
+        self._put_there: set[str] = set()  # in MT5's Market Watch, to look at them
         self.paused = False
         self.low_space = False
         self.first: str | None = None  # the instrument that the user wants to be loaded first
@@ -514,6 +537,7 @@ class Prices:
                     group.create_task(self._forever(self._history_loop, broker))
                 group.create_task(self._forever(self._yahoo_loop))
                 group.create_task(self._forever(self._closes_loop))
+                group.create_task(self._forever(self._forget_loop))
         finally:
             for broker in self._brokers.values():
                 await broker.stop()
@@ -719,6 +743,11 @@ class Prices:
         return [s.model_copy(update={"added_as": added_as(s)}) for _, s in ranked[:limit]]
 
     @property
+    def offered(self) -> list[Offered]:
+        """What the main broker has. Empty until it has been connected once."""
+        return [s for s in self._offered if s.source == self._main.id]
+
+    @property
     def can_search(self) -> bool:
         """False until the main broker has been connected once."""
         return self._can_search
@@ -760,6 +789,67 @@ class Prices:
         await self._loaders[source].add(db, self._follow(row))
         await self._loaders["yahoo"].add(db, await self._older_history(row["symbol"]))
         return row["symbol"]
+
+    # ------------------------------------------------------------ what is not in the watchlist
+    async def look(self, symbol: str) -> Look:
+        """The price and candles of any instrument of the main broker."""
+        async with self._looking:  # one question at a time
+            self._looked_at = time.monotonic()
+            at, old = self._looks.get(symbol, (0.0, None))
+            if old and time.monotonic() - at < LOOK_AGAIN:
+                return old
+            link, clock = self._main.look_link, self._main.clock
+            if not link.connected:
+                await link.connect()
+            seconds, bid, ask, change, added = await link.call("look", symbol, timeout=LOOK_TIMEOUT)
+            if added:
+                self._put_there.add(symbol)
+            now = utc_to_server(datetime.now(UTC), clock) + 24 * 3600
+
+            async def candles(timeframe: str, had: list[Candle], count: int) -> list[Candle]:
+                """All at first, and then only what can have changed."""
+                for attempt in range(3):  # MT5 says "nothing" while it is downloading
+                    if attempt:
+                        await asyncio.sleep(1)
+                    most = 3 if had else count
+                    rows = await link.call(
+                        "candles_before", symbol, timeframe, now, most, timeout=LOOK_TIMEOUT
+                    )
+                    if rows:
+                        break
+                new = [Candle(server_to_utc(r[0], clock), *r[1:]) for r in rows]
+                return [c for c in had if not new or c.ts < new[0].ts] + new
+
+            look = Look(
+                server_to_utc(seconds, clock) if seconds else None,
+                bid or None,
+                ask or None,
+                change if seconds else None,
+                await candles("1d", old.days if old else [], LOOK_DAYS),
+                await candles("15m", old.minutes if old else [], 100),
+            )
+            self._looks[symbol] = time.monotonic(), look
+            return look
+
+    async def _forget_loop(self) -> None:
+        while True:
+            await asyncio.sleep(10)
+            if self._looks and time.monotonic() - self._looked_at > LOOK_ENDS:
+                await self.stop_looking()
+
+    async def stop_looking(self) -> None:
+        """Takes out of Market Watch what was only put there to look at it."""
+        async with self._looking:
+            link = self._main.look_link
+            gone = self._put_there - self._names[self._main.id].keys() - DXY_POWERS.keys()
+            self._looks.clear()
+            self._put_there.clear()
+            try:
+                if link.connected and gone:
+                    await link.call("forget", sorted(gone), timeout=LOOK_TIMEOUT)
+            except (Mt5Unavailable, Mt5RequestFailed) as exc:
+                log.info("Market Watch was not tidied: %s", exc)
+            await link.stop()
 
     async def remove(self, name: str) -> None:
         """Take an instrument out of the watchlist. Its candles stay in the database."""

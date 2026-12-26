@@ -263,6 +263,9 @@ def code_version() -> str:
     return f"{commit} with changes" if code == 0 and changes else commit
 
 
+OWN_PROGRAMS = ("macro-terminal", "python", "msedgewebview2")
+
+
 class Usage:
     """How much of the laptop the app uses."""
 
@@ -284,8 +287,10 @@ class Usage:
         after = {}
         for p in psutil.process_iter(["pid", "name", "cpu_times", "memory_info", "create_time"]):
             info = p.info
-            group = names.get((info["name"] or "").lower())
-            if info["pid"] in ours and group != "metatrader":
+            name = (info["name"] or "").lower()
+            group = names.get(name)
+            # A website that was opened is a child too, in the user's own browser.
+            if info["pid"] in ours and name.startswith(OWN_PROGRAMS):
                 group = "backend_and_window"
             if group is None or info["cpu_times"] is None or info["memory_info"] is None:
                 continue

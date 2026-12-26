@@ -59,6 +59,7 @@ async def stored(database, *titles):
     now = datetime.now(UTC)
     items = [Item(t, f"https://a.com/{n}", now, "A", body="Text.") for n, t in enumerate(titles)]
     assert await collector.store("fxstreet", items) == len(titles)
+    await database.pool.execute("UPDATE news SET fetched_at = now()")  # there is no page to read
     return collector
 
 
@@ -160,6 +161,7 @@ async def test_jev_takes_over_while_google_is_away(database, key, answer, wait):
         await rater._collector.store(
             "fxstreet", [Item("Gold jumps", "https://a.com/9", datetime.now(UTC), "A")]
         )
+        await database.pool.execute("UPDATE news SET fetched_at = now()")
         await rater.step(client)
         assert seen == ["google", "jev", "jev"]
 
@@ -189,9 +191,9 @@ async def test_an_instrument_that_comes_later_is_rated_too(database, key):
         await rater.step(client)
         await news.set_search_names(database.pool, "GOLD", ["Barrick"])
         await collector.tag_added()
-        assert (await news.headlines(database.pool, symbol="GOLD"))[0].moods == [None]
+        assert (await news.headlines(database.pool, news.Filter(symbol="GOLD")))[0].moods == [None]
         await rater.step(client)
-    assert (await news.headlines(database.pool, symbol="GOLD"))[0].moods == [0.5]
+    assert (await news.headlines(database.pool, news.Filter(symbol="GOLD")))[0].moods == [0.5]
 
 
 async def test_an_item_that_cannot_be_rated_is_left_out(database, key):
@@ -259,12 +261,12 @@ async def test_the_model_decides_what_is_urgent(database, key):
         answers = dict.fromkeys(names, {"score": 2, "noul": found})
         return httpx.Response(200, json={"answers": answers})
 
-    assert {h.title for h in await news.headlines(database.pool, urgent=True)} == {
+    assert {h.title for h in await news.headlines(database.pool, news.Filter(urgent=True))} == {
         "BREAKING: Gold falls",
     }
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         await Rater(database, collector).step(client)
-    urgent = await news.headlines(database.pool, urgent=True)
+    urgent = await news.headlines(database.pool, news.Filter(urgent=True))
     assert [h.title for h in urgent] == ["Fed raises rates"]
 
 
@@ -288,3 +290,17 @@ async def test_urgent_news_is_shown_once(database):
     later.on = True
     await database.pool.execute("UPDATE news SET published_at = now() - interval '1 hour'")
     assert await later.take() == []  # too old
+
+
+async def test_other_news_needs_a_very_high_impact_for_an_alert(database):
+    await stored(database, "BREAKING: Airport is closed", "BREAKING: War starts", "BREAKING: Gold")
+    await database.pool.execute(
+        "UPDATE news SET rated_at = now(), impact = CASE WHEN title LIKE '%War%' THEN 0.8"
+        " ELSE 0.6 END"
+    )
+    waiting = Alerts(database)
+    waiting.others = False
+    await waiting.look()
+    assert waiting.waiting == 1  # only gold
+    waiting.others = True
+    assert {h.title for h in await waiting.take()} == {"BREAKING: War starts", "BREAKING: Gold"}

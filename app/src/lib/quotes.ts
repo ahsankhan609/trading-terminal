@@ -32,11 +32,11 @@ export const SOURCE_TEXT = {
   calculated: "calculated from six currency pairs",
 };
 
-export const formatPrice = (value: number, i: Instrument) =>
+export const formatPrice = (value: number, i: Pick<Instrument, "price_decimals">) =>
   value.toLocaleString("en-US", { minimumFractionDigits: i.price_decimals, maximumFractionDigits: i.price_decimals });
 export const sign = (value: number) => (value >= 0 ? "+" : "−");
 export const formatPercent = (value: number) => `${sign(value)}${Math.abs(value).toFixed(2)}%`;
-export const formatPoints = (value: number, i: Instrument) => sign(value) + formatPrice(Math.abs(value), i);
+export const formatPoints = (value: number, i: Pick<Instrument, "price_decimals">) => sign(value) + formatPrice(Math.abs(value), i);
 export const changeTone = (value: number) => (value >= 0 ? "text-positive" : "text-destructive");
 
 export type Change = { points: number; percent: number };

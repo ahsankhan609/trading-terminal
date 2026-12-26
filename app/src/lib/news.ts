@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Headline, type NewsFilter } from "@/lib/api";
+import { api, type Headline, type NewNews, type NewsFilter } from "@/lib/api";
 
 const PAGE = 50;
 const ASKED = "news:open";
@@ -31,7 +31,7 @@ const newestFirst = (a: Headline, b: Headline) => b.published_at.localeCompare(a
  * The newest news first. New items come on top when `version` changes, and `more` adds older ones.
  * Without a filter object that stays the same, it would start again every time.
  */
-export function useNews(filter: NewsFilter, version: number | undefined, limit = PAGE) {
+export function useNews(filter: NewsFilter, version: unknown, limit = PAGE) {
   const key = JSON.stringify(filter);
   const [state, setState] = useState<{ key: string; items: Headline[]; ended: boolean } | null>(null);
   const [error, setError] = useState("");
@@ -113,4 +113,39 @@ export function ago(iso: string, now: number) {
 export function readingTime(text: string | null) {
   const words = text?.split(/\s+/).length ?? 0;
   return words < 100 ? null : `${Math.ceil(words / 220)} min read`;
+}
+
+export type Tab = keyof NewNews;
+const SEEN = "news:seen";
+
+function lastSeen(): Record<Tab, string> {
+  const now = new Date().toISOString();
+  try {
+    return { watchlist: now, all: now, crypto: now, ...JSON.parse(localStorage.getItem(SEEN) ?? "{}") };
+  } catch {
+    return { watchlist: now, all: now, crypto: now };
+  }
+}
+
+/** How many items came to each tab since it was last open. The open one has none. */
+export function useNewNews(open: Tab, moves: boolean, version: unknown) {
+  const [found, setFound] = useState<NewNews | null>(null);
+  useEffect(() => {
+    let stale = false;
+    function look() {
+      const seen = lastSeen();
+      if (!document.hidden) {
+        seen[open] = new Date().toISOString();
+        localStorage.setItem(SEEN, JSON.stringify(seen));
+      }
+      api.newNews(seen, moves).then((counts) => !stale && setFound(counts), () => undefined);
+    }
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      stale = true;
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [open, moves, version]);
+  return found && { ...found, [open]: 0 };
 }

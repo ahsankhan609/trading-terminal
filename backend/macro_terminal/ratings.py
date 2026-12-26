@@ -95,9 +95,9 @@ class RatingCheck(Job):
 
 
 class Record(BaseModel):
-    """How often one model was right."""
+    """How often one model, website or author was right."""
 
-    model: str
+    model: str  # or the name of the website or author
     after: Literal["hour", "day"]
     calls: int
     days: int  # different ones
@@ -107,20 +107,26 @@ class Record(BaseModel):
     few: bool
 
 
-async def records(db: asyncpg.Pool) -> list[Record]:
-    """Items about the same instrument in the same hour, or day, are one call and not many.
+async def records(db: asyncpg.Pool, by: str = "m.model", only: str | None = None) -> list[Record]:
+    """`by` is what the ratings belong to, a column. `only` is one of its values.
+
+    Items about the same instrument in the same hour, or day, are one call and not many.
 
     They share one move of the price, and would make luck look like skill.
     """
     found = []
     for after in ("hour", "day"):
         rows = await db.fetch(
-            "SELECT model, instrument_id, date_trunc($2, published_at) AS span,"  # noqa: S608
-            f" avg(rating) AS rating, avg(after_{after} / price - 1) * 100 AS move"
-            f" FROM news_moves WHERE abs(rating) >= $1 AND after_{after} IS NOT NULL"
+            f"SELECT {by} AS model, m.instrument_id,"  # noqa: S608
+            " date_trunc($2, m.published_at) AS span,"
+            f" avg(m.rating) AS rating, avg(m.after_{after} / m.price - 1) * 100 AS move"
+            " FROM news_moves m JOIN news n ON n.id = m.news_id"
+            f" WHERE abs(m.rating) >= $1 AND m.after_{after} IS NOT NULL"
+            f" AND {by} IS NOT NULL AND ($3::text IS NULL OR {by} = $3)"
             " GROUP BY 1, 2, 3",
             CLEAR,
             after,
+            only,
         )
         calls: dict[str, list[tuple[date, float]]] = defaultdict(list)
         for row in rows:

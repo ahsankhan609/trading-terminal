@@ -89,7 +89,11 @@ async def rated(database, moods, age=timedelta(), url=GOOGLE, source="fxstreet",
             title,
             mood,
         )
-        await database.pool.execute("UPDATE news SET rated_at = now() WHERE title = $1", title)
+        await database.pool.execute(
+            "UPDATE news SET rated_at = now(), fetched_at = now(),"
+            " rated_from = CASE WHEN whole THEN 'article' ELSE 'headline' END WHERE title = $1",
+            title,
+        )
     return collector
 
 
@@ -299,6 +303,9 @@ async def test_a_direct_link_replaces_the_one_of_google_news(database, key):
         item = Item("Gold falls", "https://nasdaq.com/1", datetime.now(UTC), "Nasdaq")
         await collector.store("nasdaq", [item])
         await commenter.step(client)
+        assert asked == [], "its page is tried first"
+        await database.pool.execute("UPDATE news SET fetched_at = now()")
+        await commenter.step(client)
     assert asked == ["https://nasdaq.com/1"]
     assert await sources(database) == ["article"]
 
@@ -418,3 +425,17 @@ async def test_a_limit_that_says_how_long():
         with pytest.raises(LimitReached) as error:
             await ask(client, MODELS[LIGHT[0]], "secret-key", [])
     assert error.value.wait == 9
+
+
+async def test_news_outside_the_watchlist_is_explained_only_when_it_is_opened(database, key):
+    collector = await rated(database, {"Broadcom beats": 0.7})
+    await database.pool.execute("UPDATE news SET sentiment = 0.7, urgent = true")
+    commenter, seen = Commenter(database, collector), []
+    news_id = await database.pool.fetchval("SELECT id FROM news")
+    async with answering(seen) as client:
+        await commenter.step(client)
+        await TopCommenter(database, collector).step(client)
+        assert not seen
+        await database.pool.execute("UPDATE news SET urgent = false")
+        await commenter.now(client, news_id)
+    assert seen == [["Broadcom beats"]]

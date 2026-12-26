@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Frames, Looks } from "@/chart/settings";
 import { askForChart, type Content } from "@/chart/tabs";
 import type { Shape, Tool } from "@/chart/tools";
+import { askForInstrument, type Which } from "@/lib/instrument";
 import { askForNews } from "@/lib/news";
 
 export type Health = {
@@ -33,6 +34,8 @@ export type Settings = {
   news_off: string[];
   /** Windows shows urgent news. */
   alerts: boolean;
+  /** Also very important news outside the watchlist. */
+  alert_others: boolean;
   alert_sound: boolean;
   /** And 15 minutes before an important event, its result, and what the day brings. */
   alert_soon: boolean;
@@ -42,6 +45,7 @@ export type Settings = {
   alert_macro: boolean;
   /** Windows says when a background task has stopped for long. */
   alert_problems: boolean;
+  alert_backup: boolean;
   /** For each job the models that the user chose. */
   ai_models: Record<string, string[]>;
   paused_tasks: string[];
@@ -97,6 +101,14 @@ export type TaskHistory = {
   problems: { task: string; message: string; started_at: string; ended_at: string | null }[];
 };
 
+export type BackupFolder = {
+  folder: string;
+  /** The newest first. */
+  files: { name: string; made_at: string; bytes: number; before_update: boolean }[];
+  running: boolean;
+  doing: string;
+  error: string;
+};
 export type Cloud = { id: "google" | "onedrive" | "dropbox"; name: string; installed: boolean; folder: string | null };
 /** Taking a newer version of this program from GitHub. */
 export type ProgramUpdate = { state: "none" | "working" | "done" | "failed"; message: string };
@@ -253,7 +265,10 @@ export type Headline = {
   sentiment: number | null;
   /** From 0 to 1: whether it moves whole markets. */
   impact: number | null;
+  /** Instruments of the watchlist, those that it is directly about first. */
   symbols: string[];
+  /** For each of the symbols: false when the news only moves its price. */
+  direct: boolean[];
   /** The sentiment for each of the symbols. */
   moods: (number | null)[];
   /** Why it moves the prices, in Urdu, and in one sentence for each of the symbols. */
@@ -267,11 +282,118 @@ export type Headline = {
   comments: (string | null)[];
   /** When it arrived here. */
   ingested_at: string;
+  /** Instruments of IC Markets that are not in the watchlist. */
+  others: string[];
+  other_names: string[];
+  /** It is about none of the instruments of IC Markets. */
+  general: boolean;
+  /** How many other websites have the same story. */
+  told_by: number;
+  /** What is known of it. */
+  text: Reading;
+  /** What the model had read when it rated it. */
+  rated_from: Reading | null;
+  /** By the user, for later. */
+  saved: boolean;
 };
 
-export type Story = Headline & { body: string | null; author: string | null };
+export type Reading = "article" | "summary" | "headline";
 
-export type NewsFilter = { watchlist?: boolean; crypto?: boolean; symbol?: string; source?: string; urgent?: boolean; search?: string };
+/** Another website with the same story. */
+export type Teller = Pick<Headline, "id" | "published_at" | "title" | "publisher" | "url">;
+/** The name of an instrument in one paragraph; −1 is the headline. */
+export type Mark = { paragraph: number; start: number; end: number; symbol: string; name: string; watched: boolean };
+export type Story = Headline & {
+  body: string | null;
+  author: string | null;
+  /** Such as Yahoo, which only links to the website. */
+  found_through: string | null;
+  /** Another website with the same story, whose text this is. */
+  text_from: string | null;
+  /** Its page was not read yet. */
+  readable: boolean;
+  note: string | null;
+  tellers: Teller[];
+  marks: Mark[];
+  /** The sentences with the most important numbers. */
+  facts: string[];
+  /** How often ratings of this website's and this author's news came true. */
+  site: RatingRecord[];
+  by: RatingRecord[];
+};
+
+export type NextEarnings = { day: string; when: string; estimate: number | null };
+
+/** An instrument, also one outside the watchlist, with its price now. */
+export type InstrumentCard = {
+  symbol: string;
+  offered_as: string | null;
+  name: string;
+  asset_class: string;
+  price_decimals: number;
+  watched: boolean;
+  price: number | null;
+  ask: number | null;
+  points: number | null;
+  percent: number | null;
+  time: string | null;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  volume: number | null;
+  year_low: number | null;
+  year_high: number | null;
+  today: Bar[];
+  /** The average of the ratings of 7 days, and how many there were. */
+  mood: number | null;
+  news: number;
+  next_earnings: NextEarnings | null;
+};
+export type MoodDay = { day: string; mood: number | null; news: number };
+export type InstrumentPage = { days: Bar[]; moods: MoodDay[]; coming: CalendarEvent[] };
+export type CompanyFigures = {
+  company: string;
+  industry: string;
+  currency: string;
+  market_value: number | null;
+  pe: number | null;
+  forward_pe: number | null;
+  earnings_per_share: number | null;
+  gross_margin: number | null;
+  net_margin: number | null;
+  sales_growth: number | null;
+  dividend: number | null;
+  beta: number | null;
+  buy: number;
+  hold: number;
+  sell: number;
+  last_actual: number | null;
+  last_estimate: number | null;
+  last_quarter: string;
+  next_earnings: NextEarnings | null;
+  taken_at: string;
+};
+
+export type NewsFilter = {
+  watchlist?: boolean;
+  crypto?: boolean;
+  symbol?: string;
+  /** False: only news that is directly about the watchlist or the symbol. */
+  moves?: boolean;
+  /** Any instrument, by its name at IC Markets. */
+  about?: string;
+  kind?: string;
+  source?: string;
+  urgent?: boolean;
+  /** Only news with its whole text. */
+  full_text?: boolean;
+  saved?: boolean;
+  search?: string;
+};
+
+/** An instrument outside the watchlist with much more news than usual. */
+export type Talked = { symbol: string; name: string; asset_class: string; today: number; usual: number; mood: number | null };
+export type NewNews = { watchlist: number; all: number; crypto: number };
 
 /** The names by which news about an instrument is found: those we know, and those the user added. */
 export type NewsNames = { found_by: string[]; own: string[] };
@@ -447,13 +569,15 @@ export function onOtherWindow(run: () => void) {
 const textOf = (query: ProfileQuery) => Object.fromEntries(Object.entries(query).map(([key, value]) => [key, String(value)]));
 const isoOf = (time: number) => new Date(time * 1000).toISOString();
 
+const queryOf = ({ symbol, watched }: Which) => new URLSearchParams({ symbol, watched: String(watched) });
+
 export const api = {
   health: () => request<Health>("GET", "/health"),
   startup: () => request<StartupStep[]>("GET", "/startup"),
   retryStartup: () => request<null>("POST", "/startup/retry"),
   instruments: () => request<Instrument[]>("GET", "/instruments"),
   searchSymbols: (search: string) => request<Offered[]>("GET", `/symbols?search=${encodeURIComponent(search)}`),
-  addInstrument: ({ symbol, source }: Offered) => 
+  addInstrument: ({ symbol, source }: Pick<Offered, "symbol" | "source">) =>
     request<{ symbol: string }>("POST", "/instruments", { symbol, source }).then(announce),
   removeInstrument: (symbol: string) => 
     request<null>("DELETE", `/instruments/${encodeURIComponent(symbol)}`).then(announce),
@@ -471,8 +595,10 @@ export const api = {
   },
   logReport: () => request<{ text: string }>("GET", "/log/report"),
   noteError: (message: string, details: string) => request<null>("POST", "/log", { message, details }),
-  takeNotices: () => request<{ title: string; message: string }[]>("POST", "/tasks/notices"),
+  takeNotices: () => request<{ title: string; message: string; about: "tasks" | "backup" }[]>("POST", "/tasks/notices"),
   clouds: () => request<Cloud[]>("GET", "/clouds"),
+  backups: () => request<BackupFolder>("GET", "/backups"),
+  openBackups: () => request<null>("POST", "/backups/open"),
   openGoogleDrive: () => request<null>("POST", "/clouds/google/open"),
   programUpdate: () => request<ProgramUpdate>("GET", "/updates/program"),
   updateProgram: () => request<null>("POST", "/updates/program"),
@@ -522,12 +648,21 @@ export const api = {
   news: (filter: NewsFilter, limit: number, before?: number) => {
     const query = new URLSearchParams({ limit: String(limit) });
     for (const [key, value] of Object.entries({ ...filter, before })) if (value) query.set(key, String(value));
+    if (filter.moves === false) query.set("moves", "false");
     return request<Headline[]>("GET", `/news?${query}`);
   },
+  /** How much came to each tab since the time it was looked at. */
+  newNews: (seen: Record<keyof NewNews, string>, moves: boolean) =>
+    request<NewNews>("GET", `/news/new?${new URLSearchParams({ watchlist: seen.watchlist, everything: seen.all, crypto: seen.crypto, moves: String(moves) })}`),
+  mostTalked: () => request<Talked[]>("GET", "/news/talked"),
   story: (id: number) => request<Story>("GET", `/news/${id}`),
   /** For an item without a comment. It takes some seconds. */
   explainNews: (id: number) => request<Story>("POST", `/news/${id}/comment`, undefined, 180),
   markRead: (id: number) => request<null>("POST", `/news/${id}/read`),
+  keepNews: (id: number, saved: boolean, note: string | null) => request<null>("PUT", `/news/${id}/saved`, { saved, note }),
+  instrumentCard: (which: Which) => request<InstrumentCard>("GET", `/instrument?${queryOf(which)}`),
+  instrumentPage: (which: Which) => request<InstrumentPage>("GET", `/instrument/page?${queryOf(which)}`),
+  companyFigures: (which: Which) => request<CompanyFigures | null>("GET", `/instrument/figures?${queryOf(which)}`),
   newsNames: (symbol: string) => request<NewsNames>("GET", `/news/names?symbol=${encodeURIComponent(symbol)}`),
   saveNewsNames: (symbol: string, names: string[]) => request<NewsNames>("PUT", "/news/names", { symbol, names }),
   takeAlerts: () => request<Headline[]>("POST", "/news/alerts"),
@@ -581,6 +716,13 @@ export async function openNews(id: number | null, symbol: string) {
   askForNews({ id, symbol });
   if (isTauri()) await invoke("open_news");
   else window.open("/?news", "news");
+}
+
+/** Show the window with one instrument. */
+export async function openInstrument(which: Which) {
+  askForInstrument(which);
+  if (isTauri()) await invoke("open_instrument");
+  else window.open("/?instrument", "instrument");
 }
 
 /** The object from before when nothing in it changed, so that its chart does not have to look again. */

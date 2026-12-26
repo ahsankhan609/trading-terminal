@@ -9,7 +9,7 @@ import { systemTimezone, timezones } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Log } from "@/screens/Log";
 import { Models } from "@/screens/Models";
-import { BackupPlace, StartWithWindows, Versions } from "@/screens/System";
+import { BackupFiles, BackupPlace, StartWithWindows, Versions } from "@/screens/System";
 import { Tasks } from "@/screens/Tasks";
 
 export const TABS = [
@@ -263,6 +263,16 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
             <input type="checkbox" checked={settings.alerts} onChange={(e) => save({ alerts: e.target.checked })} className="size-4 accent-primary" />
             Let Windows show urgent news, such as a central bank decision
           </label>
+          <label className="mt-2 flex items-center gap-3">
+            <input
+              type="checkbox"
+              checked={settings.alerts && settings.alert_others}
+              disabled={!settings.alerts}
+              onChange={(e) => save({ alert_others: e.target.checked })}
+              className="size-4 accent-primary"
+            />
+            Also very important news that is not about your watchlist, such as the start of a war
+          </label>
           <p className="mt-3 max-w-[70ch] text-muted-foreground">A click on it opens the news. There is at most one a minute.</p>
         </Section>
 
@@ -364,6 +374,7 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
           </p>
         </Section>
         <Section title="Backup">
+          <BackupFiles timezone={settings.timezone ?? systemTimezone} remind={settings.alert_backup} onRemind={(alert_backup) => save({ alert_backup })} onError={setError} />
           <BackupPlace chosen={settings.backup_cloud} onChoose={(backup_cloud) => save({ backup_cloud })} onError={setError} />
         </Section>
         <Section title="Versions">

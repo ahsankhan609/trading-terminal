@@ -140,6 +140,9 @@ def test_usage_of_this_laptop():
     assert values["memory_mb"]["backend_and_window"] > 0
     assert values["disk_free_gb"] > 0
     assert "of one core" in logbook._in_words(values)
+    # The user's browser is a child of the app when a website was opened from it.
+    assert "msedgewebview2.exe".startswith(logbook.OWN_PROGRAMS)
+    assert not "msedge.exe".startswith(logbook.OWN_PROGRAMS)
 
 
 # ------------------------------------------------------------------ the API

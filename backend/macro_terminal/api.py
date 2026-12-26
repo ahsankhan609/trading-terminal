@@ -46,6 +46,7 @@ from . import (
     alerts,
     analyst,
     analyst_facts,
+    articles,
     charts,
     comments,
     credentials,
@@ -53,15 +54,18 @@ from . import (
     events,
     history,
     indicators,
+    instrument_page,
     layouts,
     logbook,
     macro,
     macro_report,
     mt5,
     news,
+    news_links,
     preparation,
     rates,
     ratings,
+    reading,
     relations,
     sentiment,
     startup,
@@ -70,7 +74,7 @@ from . import (
     volume,
 )
 from .ai_use import Busy, LimitReached, Refused
-from .backup import Backup, Cloud, clouds, google_program
+from .backup import Backup, BackupFolder, Cloud, clouds, google_program
 from .calendar import Calendar, folder_of
 from .calendar_alerts import Alert, CalendarAlerts
 from .calendar_sources import CalendarSources
@@ -279,6 +283,8 @@ def create_app(
     yahoo = Yahoo()
     prices = Prices(database, brokers, yahoo)
     collector = news.News(database)
+    reader = articles.Reader(database, collector)
+    linker = news_links.Linker(database, collector, lambda: prices.offered)
     rater = sentiment.Rater(database, collector)
     commenter = comments.Commenter(database, collector)
     later_commenter = comments.LaterCommenter(database, collector)
@@ -294,6 +300,7 @@ def create_app(
     macro_sources = MacroSources(database, yahoo)
     macro_alerts, reporter = MacroAlerts(database, macro_sources), macro_report.Reporter()
     explaining = analyst.Analyst()
+    opened: set[asyncio.Task] = set()  # articles that are read because somebody opened them
     if config.docker:
         database.before_changes = backup.before_update
     work = tasks.Tasks(
@@ -304,10 +311,17 @@ def create_app(
         [calendar_sources, macro_sources, company_figures, rating_check, backup, updates],
     )
 
+    def tell_about_backup(message: str) -> None:
+        notice = tasks.Notice(
+            title="Your weekly backup is ready", message=f"{message}.", about="backup"
+        )
+        work.tell(notice)
+
     def use(saved: AppSettings) -> None:
         prices.paused = saved.history_paused
         ai_models.PLAN.chosen = saved.ai_models
         collector.off, urgent.on = set(saved.news_off), saved.alerts
+        urgent.others = saved.alert_others
         calendar_alerts.soon = saved.alert_soon
         calendar_alerts.results = saved.alert_results
         calendar_alerts.morning = saved.alert_morning
@@ -315,6 +329,7 @@ def create_app(
         calendar_alerts.timezone = saved.timezone or "UTC"
         work.set_paused(set(saved.paused_tasks))
         work.alerts, backup.cloud = saved.alert_problems, saved.backup_cloud
+        backup.on_saved = tell_about_backup if saved.alert_backup else None
 
     expected_token = config.api_token.get_secret_value().encode()
 
@@ -353,6 +368,8 @@ def create_app(
                 await asyncio.sleep(0.5)
         async with asyncio.TaskGroup() as group:
             group.create_task(collector.run())
+            group.create_task(linker.run())
+            group.create_task(reader.run())
             group.create_task(rater.run())
             group.create_task(commenter.run())
             group.create_task(later_commenter.run())
@@ -506,6 +523,38 @@ def create_app(
     async def remove_instrument(symbol: str) -> None:
         await prices.remove(symbol)
 
+    @contextlib.asynccontextmanager
+    async def looking() -> AsyncIterator[None]:
+        try:
+            yield
+        except instrument_page.Unknown:
+            raise HTTPException(404, "This instrument was not found.") from None
+        except mt5.Mt5Unavailable as exc:
+            raise HTTPException(503, str(exc)) from None
+        except mt5.Mt5RequestFailed:
+            raise HTTPException(503, "MetaTrader 5 has no price for it now.") from None
+
+    @app.get("/instrument")
+    async def instrument_card(symbol: str, watched: bool = True) -> instrument_page.Card:
+        """Without `watched`, `symbol` is the broker's name: its GOLD is a share."""
+        async with looking():
+            return await instrument_page.card(database.pool, prices, symbol, watched=watched)
+
+    @app.get("/instrument/page")
+    async def small_page(symbol: str, watched: bool = True) -> instrument_page.Page:
+        async with looking():
+            return await instrument_page.page(database.pool, prices, symbol, watched=watched)
+
+    @app.get("/instrument/figures")
+    async def figures_of(
+        symbol: str, watched: bool = True
+    ) -> instrument_page.CompanyFigures | None:
+        try:
+            async with looking():
+                return await instrument_page.company(database.pool, prices, symbol, watched=watched)
+        except httpx.HTTPError:  # its text can have the address with the key
+            raise HTTPException(503, "Finnhub does not answer now.") from None
+
     @app.get("/history")
     async def price_history(symbol: str) -> list[SeriesHistory]:
         return [SeriesHistory(**r) for r in await history.overview(database.pool, [symbol])]
@@ -627,28 +676,54 @@ def create_app(
     async def list_news(
         watchlist: bool = False,
         symbol: str | None = None,
+        moves: bool = True,
+        about: str | None = None,
+        kind: news.Kind | None = None,
         source: str | None = None,
         urgent: bool = False,
         crypto: bool = False,
+        full_text: bool = False,
+        saved: bool = False,
         search: Annotated[str, Query(max_length=100)] = "",
         before: int | None = None,
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
     ) -> list[news.Headline]:
-        return await news.headlines(
-            database.pool,
+        wanted = news.Filter(
             watchlist=watchlist,
             symbol=symbol,
+            moves=moves,
+            about=about,
+            kind=kind,
             source=source,
             urgent=urgent,
             crypto=crypto,
+            full_text=full_text,
+            saved=saved,
             search=search,
-            before=before,
-            limit=limit,
         )
+        return await news.headlines(database.pool, wanted, before=before, limit=limit)
+
+    @app.get("/news/new")
+    async def new_news(
+        watchlist: AwareDatetime, everything: AwareDatetime, crypto: AwareDatetime, moves: bool
+    ) -> dict[str, int]:
+        """How much came to each tab since it was looked at. `moves` is about the watchlist."""
+        pool = database.pool
+        return {
+            "watchlist": await news.count_new(
+                pool, news.Filter(watchlist=True, moves=moves), watchlist
+            ),
+            "all": await news.count_new(pool, news.Filter(), everything),
+            "crypto": await news.count_new(pool, news.Filter(crypto=True), crypto),
+        }
+
+    @app.get("/news/talked")
+    async def most_talked() -> list[news_links.Talked]:
+        return await news_links.most_talked(database.pool)
 
     @app.get("/news/sources")
     async def news_sources() -> list[news.SourceStatus]:
-        return [*collector.status(), rater.status(), commenter.status()]
+        return [*collector.status(), await reader.status(), rater.status(), commenter.status()]
 
     @app.get("/news/names")
     async def news_names(symbol: str) -> news.SearchNames:
@@ -671,10 +746,27 @@ def create_app(
         return await urgent.take()
 
     @app.get("/news/{news_id}")
-    async def news_story(news_id: int) -> news.Story:
-        if (story := await news.story(database.pool, news_id)) is None:
+    async def news_story(news_id: int) -> reading.Article:
+        if (found := await reading.article(database.pool, linker.index, news_id)) is None:
             raise HTTPException(404, "This news item was not found.")
-        return story
+        if found.readable and config.news:
+            task = asyncio.create_task(read_now(news_id))
+            opened.add(task)
+            task.add_done_callback(opened.discard)
+        return found
+
+    async def read_now(news_id: int) -> None:
+        with contextlib.suppress(DatabaseUnavailable, asyncpg.PostgresError, httpx.HTTPError):
+            await reader.now(news_id)
+
+    @app.put("/news/{news_id}/saved")
+    async def keep_news(
+        news_id: int,
+        saved: Annotated[bool, Body()],
+        note: Annotated[str | None, Body(max_length=4000)] = None,
+    ) -> None:
+        await news.keep(database.pool, news_id, saved=saved, note=note)
+        collector.version += 1
 
     @app.post("/news/{news_id}/read")
     async def news_read(news_id: int) -> None:
@@ -682,9 +774,10 @@ def create_app(
         collector.version += 1  # the other windows show it as read too
 
     @app.post("/news/{news_id}/comment")
-    async def explain_news(news_id: int) -> news.Story:
-        """For an item without a comment, when somebody opens it."""
+    async def explain_news(news_id: int) -> reading.Article:
+        """When somebody opens an item without a comment, or with one from only its headline."""
         await news_story(news_id)
+        await read_now(news_id)
         await google_key()
         try:
             async with httpx.AsyncClient() as client:
@@ -1023,6 +1116,14 @@ def create_app(
     def update_program(background: BackgroundTasks) -> None:
         """Takes minutes. A second click does nothing."""
         background.add_task(github.update)
+
+    @app.get("/backups")
+    def backup_folder() -> BackupFolder:
+        return backup.look()
+
+    @app.post("/backups/open")
+    def open_backup_folder() -> None:
+        backup.open_folder()
 
     @app.get("/clouds")
     def list_clouds() -> list[Cloud]:
