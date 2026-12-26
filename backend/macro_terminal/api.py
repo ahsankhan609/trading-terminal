@@ -48,6 +48,7 @@ from . import (
     analyst_facts,
     articles,
     charts,
+    closing,
     comments,
     credentials,
     drawings,
@@ -68,6 +69,7 @@ from . import (
     reading,
     relations,
     sentiment,
+    start_screen,
     startup,
     tasks,
     unfinished,
@@ -1179,4 +1181,6 @@ def create_app(
     def check_broker(broker_id: str) -> TestResult:
         return broker_status(broker_id, log_in=False)
 
+    closing.add_routes(app, brokers, database)
+    start_screen.add_routes(app)
     return app

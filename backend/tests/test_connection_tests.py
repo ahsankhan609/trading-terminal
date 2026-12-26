@@ -19,6 +19,9 @@ KEYS = {"api_key": "SECRET"}
         ("opencode_zen", 503, False),
         ("google_ai", 200, True),
         ("google_ai", 400, False),
+        ("unsplash", 200, True),
+        ("unsplash", 401, False),
+        ("unsplash", 403, False),
     ],
 )
 async def test_status_mapping_never_leaks_the_key(provider, status, ok):

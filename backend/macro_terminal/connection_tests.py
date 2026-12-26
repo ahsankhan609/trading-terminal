@@ -55,12 +55,20 @@ async def _google_ai(client: httpx.AsyncClient, keys: dict[str, str]) -> httpx.R
     )
 
 
+async def _unsplash(client: httpx.AsyncClient, keys: dict[str, str]) -> httpx.Response:
+    return await client.get(
+        "https://api.unsplash.com/stats/total",
+        headers={"Authorization": f"Client-ID {keys['api_key']}"},
+    )
+
+
 REQUESTS = {
     "fred": _fred,
     "marketaux": _marketaux,
     "finnhub": _finnhub,
     "opencode_zen": _opencode_zen,
     "google_ai": _google_ai,
+    "unsplash": _unsplash,
 }
 
 
@@ -83,6 +91,8 @@ async def run_test(
     status = response.status_code
     if status == 200:
         return TestResult(ok=True, message="Connected.")
+    if status == 403 and provider_id == "unsplash":  # its way of saying "too many requests"
+        return TestResult(ok=False, message="Request limit reached. Try again later.")
     # FRED and Google can report a bad key as 400, not 401.
     if status in (401, 403) or (provider_id in ("fred", "google_ai") and status == 400):
         return REJECTED
