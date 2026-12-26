@@ -29,6 +29,8 @@ REMEMBERED = 20_000  # items that are known to be stored
 AT_ONCE = 3  # instruments in one question to Google, which allows few of them
 MOST_PAGES = 200
 CRYPTO_DAYS = "google:crypto"  # days of crypto news that Google was asked about
+SEEN = "google:seen"  # until when nothing of the watchlist is missing
+SLEPT = timedelta(hours=2)  # without a question to Google. It is asked about the last 3 hours
 MOST_NEW = 100  # items that are counted as new
 FULL_TEXT = {s.id for s in SOURCES if s.full_text}
 SUMMARY = 200  # letters that say more than a headline
@@ -122,6 +124,14 @@ def title_key(title: str, published_at: datetime) -> str:
     return hashlib.sha256(f"{published_at:%Y-%m-%d} {words}".encode()).hexdigest()
 
 
+def _query(group: list[Known]) -> str:
+    """What Google is asked about these instruments."""
+    asked = (
+        news_tags.CRYPTO_QUERY if i.id == CRYPTO_ID else news_tags.google_query(i) for i in group
+    )
+    return " OR ".join(q for q in asked if q)
+
+
 def _item_key(source: str, item: Item) -> str:
     about = " ".join(sorted(item.tickers))
     return hashlib.sha256(f"{source} {item.url} {item.title} {about}".encode()).hexdigest()
@@ -138,6 +148,12 @@ class News:
         self._turn = 0  # of the instruments that Google is asked about
         self._asked: set[int] = set()
         self._older_next = False  # Google is asked about new and about older news in turn
+        self._asked_at: datetime | None = None  # the last question to Google that was answered
+        self._missed: list[date] | None = None  # days without the app. None until they are known
+        self._missed_turn = 0
+        self._began = datetime.now(UTC)
+        self._away = 0  # days since the app was at work before
+        self._woke = asyncio.Event()  # the laptop slept, or was off
         self._companies: dict[str, float] = {}  # when each one was asked about
         self.off: set[str] = set()  # sources that are switched off in the settings
         self.version = 0  # goes up when there is something new to show
@@ -168,7 +184,7 @@ class News:
         """How many of the sources with older news are complete."""
         wanted = [s.id for s in self._sources if isinstance(s.read, Pages) and s.id not in self.off]
         if any(s.read is None for s in self._sources) and "google" not in self.off:
-            wanted.append(CRYPTO_DAYS)
+            wanted += [CRYPTO_DAYS, SEEN]
         done = await self._database.pool.fetchval(
             "SELECT count(*) FROM news_history WHERE done AND source = ANY($1::text[])", wanted
         )
@@ -195,7 +211,7 @@ class News:
             for source in self._sources:
                 group.create_task(self._loop(source, client))
                 if isinstance(source.read, Pages):
-                    group.create_task(self._older_loop(source, source.read, client))
+                    group.create_task(self._older_always(source, source.read, client))
 
     async def _loop(self, source: Source, client: httpx.AsyncClient) -> None:
         failures = 0
@@ -251,8 +267,16 @@ class News:
 
     async def _ask_google(self, client: httpx.AsyncClient) -> list[Item]:
         """A few instruments at a time, so that all have their turn every few minutes."""
-        if self._older_next and not self.older_paused and await self._ask_for_older_crypto(client):
+        now = datetime.now(UTC)
+        if self._missed is None or (self._asked_at and now - self._asked_at > SLEPT):
+            await self._look_back(now)
+        if (
+            self._older_next
+            and not self.older_paused
+            and (await self._ask_for_missed(client) or await self._ask_for_older_crypto(client))
+        ):
             self._older_next = False
+            self._asked_at = datetime.now(UTC)
             return []
         self._older_next = True
         crypto = Known(CRYPTO_ID, "", "", "crypto")
@@ -262,16 +286,16 @@ class News:
         new = [i for i in instruments if i.id not in self._asked][:AT_ONCE]
         start = self._turn * AT_ONCE
         group = new or instruments[start : start + AT_ONCE]
-        query = " OR ".join(
-            q
-            for i in group
-            if (q := news_tags.CRYPTO_QUERY if i is crypto else news_tags.google_query(i))
-        )
+        query = _query(group)
         period = "when:1d" if new else "when:3h"
         items = await news_sources.google(client, query, period) if query else []
         self._asked.update(i.id for i in group)
+        self._asked_at = datetime.now(UTC)
         if not new:
-            self._turn = 0 if start + AT_ONCE >= len(instruments) else self._turn + 1
+            last = start + AT_ONCE >= len(instruments)
+            self._turn = 0 if last else self._turn + 1
+            if last and not self._missed:  # all of them had their turn
+                await self._set_history(SEEN, now, done=True)
         return [i for i in items if not news_tags.is_junk(i.title)]
 
     # ------------------------------------------------------ news by company
@@ -301,7 +325,7 @@ class News:
             new = ticker not in self._companies
             self._companies[ticker] = now
             items = await news_sources.finnhub_company(
-                client, key, ticker, COMPANY_DAYS if new else 1
+                client, key, ticker, max(COMPANY_DAYS, self._away) if new else 1
             )
             # It also lists stories in which the company is not named at all.
             await self.store(
@@ -310,6 +334,60 @@ class News:
             return  # the next company in the next round
 
     # ---------------------------------------------------------- older news
+    async def _look_back(self, now: datetime) -> None:
+        """Finds the days on which the app was not there, at its start and after a long sleep."""
+        row = await self._history(SEEN)
+        since = row["back_to"] if row else None
+        if since is None:  # from before this was written down
+            since = await self._database.pool.fetchval(
+                "SELECT max(ingested_at) FROM news WHERE source_api = 'google'"
+            )
+        since = max(since or now, now - OLDEST + timedelta(days=1))
+        # The last 24 hours are asked for anyway, when an instrument has its first turn.
+        yesterday = (now - timedelta(days=1)).date()
+        self._away = (now.date() - since.date()).days
+        self._missed = [
+            yesterday - timedelta(days=n) for n in range((yesterday - since.date()).days + 1)
+        ]
+        self._missed_turn, self._began = 0, now
+        self._asked.clear()
+        self._companies.clear()
+        if self._asked_at:  # it was at work before
+            woke, self._woke = self._woke, asyncio.Event()
+            woke.set()
+        if self._missed:
+            log.info("news of %d missed days are loaded", len(self._missed))
+        await self._set_history(SEEN, since, done=not self._missed)
+
+    async def _ask_for_missed(self, client: httpx.AsyncClient) -> bool:
+        """One day of a few instruments, the newest day first. False when no day is missing."""
+        if not self._missed:
+            return False
+        groups = self._groups([Known(CRYPTO_ID, "", "", "crypto"), *await self.watched()])
+        if self._missed_turn < len(groups) and (query := _query(groups[self._missed_turn])):
+            day = self._missed[0]
+            items = await news_sources.google(
+                client, query, f"after:{day} before:{day + timedelta(days=1)}"
+            )
+            await self.store("google", [i for i in items if not news_tags.is_junk(i.title)])
+        self._missed_turn += 1
+        if self._missed_turn >= len(groups):
+            self._missed.pop(0)
+            self._missed_turn = 0
+            if not self._missed:  # only now, so that a restart meanwhile begins again
+                await self._set_history(SEEN, self._began, done=True)
+        return True
+
+    @staticmethod
+    def _groups(instruments: list[Known]) -> list[list[Known]]:
+        return [instruments[n : n + AT_ONCE] for n in range(0, len(instruments), AT_ONCE)]
+
+    async def _older_always(self, source: Source, pages: Pages, client: httpx.AsyncClient) -> None:
+        while True:
+            woke = self._woke
+            await self._older_loop(source, pages, client)
+            await woke.wait()
+
     async def _ask_for_older_crypto(self, client: httpx.AsyncClient) -> bool:
         """One more day back. False when all days are there."""
         row = await self._history(CRYPTO_DAYS)

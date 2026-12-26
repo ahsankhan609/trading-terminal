@@ -1,7 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { pageOf } from "./lib/address";
 import { api, BackendUnreachable } from "./lib/api";
+import { startChoices } from "./lib/choices";
 import { startLook } from "./lib/look";
 import { ChartWindow } from "./screens/ChartWindow";
 import { InstrumentWindow } from "./screens/InstrumentWindow";
@@ -20,10 +22,14 @@ window.addEventListener("error", (event) => note(event.error ?? event.message));
 window.addEventListener("unhandledrejection", (event) => note(event.reason));
 
 startLook();
-const page = new URLSearchParams(location.search);
+const page = pageOf(location);
 
+await startChoices();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {page.has("charts") ? <ChartWindow /> : page.has("news") ? <NewsWindow /> : page.has("instrument") ? <InstrumentWindow /> : <App />}
+    {page.kind === "chart" ? <ChartWindow symbol={page.symbol} />
+      : page.kind === "news" ? <NewsWindow asked={page.asked} />
+      : page.kind === "instrument" ? <InstrumentWindow which={page.which} />
+      : <App first={page} />}
   </StrictMode>,
 );

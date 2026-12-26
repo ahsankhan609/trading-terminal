@@ -9,6 +9,7 @@ from conftest import TOKEN
 from macro_terminal import credentials, logbook
 from macro_terminal.api import create_app
 from macro_terminal.credentials import PROVIDERS
+from macro_terminal.laptop import OWN_PROGRAMS, Laptop
 from macro_terminal.logbook import Cleaner, Logbook
 
 AUTH = {"X-MT-Token": TOKEN}
@@ -136,13 +137,13 @@ async def test_filters_and_pages(database):
 
 
 def test_usage_of_this_laptop():
-    values = logbook.Usage().now()
+    values = Laptop().usage()
     assert values["memory_mb"]["backend_and_window"] > 0
     assert values["disk_free_gb"] > 0
     assert "of one core" in logbook._in_words(values)
     # The user's browser is a child of the app when a website was opened from it.
-    assert "msedgewebview2.exe".startswith(logbook.OWN_PROGRAMS)
-    assert not "msedge.exe".startswith(logbook.OWN_PROGRAMS)
+    assert "msedgewebview2.exe".startswith(OWN_PROGRAMS)
+    assert not "msedge.exe".startswith(OWN_PROGRAMS)
 
 
 # ------------------------------------------------------------------ the API

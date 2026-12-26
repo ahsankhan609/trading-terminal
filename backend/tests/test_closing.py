@@ -14,15 +14,27 @@ class Program:
     def __init__(self, opened: bool) -> None:
         self.opened = opened
         self.closed = 0
+        self.connected = self.used = True
+
+    def give_up(self) -> None:
+        self.used = False
+
+    async def stop(self) -> None:
+        self.connected = self.used
 
     def close(self) -> None:
+        assert not self.connected, "a connection would open it again"
         self.closed += 1
 
 
 def make(state: str = "connected", opened: bool = False):
     app, program = FastAPI(), Program(opened)
     database = SimpleNamespace(status=SimpleNamespace(state=state))
-    closing.add_routes(app, [SimpleNamespace(program=program)], database)
+    closing.add_routes(
+        app,
+        [SimpleNamespace(program=program, give_up=program.give_up, stop=program.stop)],
+        database,
+    )
     release = asyncio.Event()
 
     @app.put("/slow")

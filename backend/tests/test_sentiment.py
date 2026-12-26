@@ -273,17 +273,13 @@ async def test_the_model_decides_what_is_urgent(database, key):
 async def test_urgent_news_is_shown_once(database):
     await stored(database, "BREAKING: Gold falls", "BREAKING: Fed raises rates", "Gold rises")
     waiting = Alerts(database)
-    await waiting.look()
-    assert waiting.waiting == 0  # the model can still say that it is not urgent
+    assert await waiting.take() == []  # the model can still say that it is not urgent
     await database.pool.execute("UPDATE news SET rated_at = now()")
-    await waiting.look()
-    assert waiting.waiting == 2
     assert len(await waiting.take()) == 2
     assert await waiting.take() == []
 
     await database.pool.execute("UPDATE news SET alerted_at = NULL")
-    await waiting.look()
-    assert waiting.waiting == 0  # not again so soon
+    assert await waiting.take() == []  # not again so soon
     later = Alerts(database)
     later.on = False
     assert await later.take() == []
@@ -298,9 +294,9 @@ async def test_other_news_needs_a_very_high_impact_for_an_alert(database):
         "UPDATE news SET rated_at = now(), impact = CASE WHEN title LIKE '%War%' THEN 0.8"
         " ELSE 0.6 END"
     )
-    waiting = Alerts(database)
-    waiting.others = False
-    await waiting.look()
-    assert waiting.waiting == 1  # only gold
-    waiting.others = True
-    assert {h.title for h in await waiting.take()} == {"BREAKING: War starts", "BREAKING: Gold"}
+    watched = Alerts(database)
+    watched.others = False
+    assert {h.title for h in await watched.take()} == {"BREAKING: Gold"}
+    await database.pool.execute("UPDATE news SET alerted_at = NULL")
+    all_news = Alerts(database)
+    assert {h.title for h in await all_news.take()} == {"BREAKING: War starts", "BREAKING: Gold"}

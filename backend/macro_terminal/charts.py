@@ -25,6 +25,10 @@ DAY_ENDS = {"rate": time(15)}
 # has candles goes first, and the next one continues where that ends.
 OLDER_SOURCES = {".MQ": "MetaQuotes", ".YAHOO": "Yahoo Finance"}
 
+# How much longer candles take than their number says: markets close at night and at weekends.
+CLOSED = 1.6
+LONG_WEEKEND = timedelta(days=10)
+
 
 class Bar(NamedTuple):
     time: int  # seconds since 1970
@@ -83,13 +87,41 @@ async def _fetch(
             parts[-1] = await _brought_up_to_date(db, id, base, parts[-1])
         built = _put_together(parts, int(step(timeframe).total_seconds()))
         return built[1:] if len(parts) >= asked else built  # the first one may miss a part
+    if timeframe not in STEPS:
+        return await _read(db, id, timeframe, None, before, limit)
+    # The table has a part for every quarter since 1970, and the database takes long to plan a
+    # question about all of them. So it is asked about the time that should be enough first.
+    since = (before or datetime.now(UTC)) - STEPS[timeframe] * limit * CLOSED - LONG_WEEKEND
+    first = await db.fetchval(
+        "SELECT first_candle FROM history WHERE instrument_id = $1 AND timeframe = $2 AND complete",
+        id,
+        timeframe,
+    )
+    if first and first >= since:
+        return await _read(db, id, timeframe, first, before, limit)
+    rows = await _read(db, id, timeframe, since, before, limit)
+    if len(rows) >= limit:
+        return rows
+    return await _read(db, id, timeframe, first, since, limit - len(rows)) + rows
+
+
+async def _read(
+    db: asyncpg.Pool,
+    id: int,
+    timeframe: Timeframe,
+    since: datetime | None,
+    before: datetime | None,
+    limit: int,
+) -> list[Bar]:
     table = VIEWS.get(timeframe, "candles")
     only = f"AND timeframe = '{timeframe}'" if timeframe in STEPS else ""
     rows = await db.fetch(
         "SELECT ts, bid_open, bid_high, bid_low, bid_close, volume"  # noqa: S608
         f" FROM {table} WHERE instrument_id = $1 {only}"
-        " AND ts < coalesce($2, 'infinity'::timestamptz) ORDER BY ts DESC LIMIT $3",
+        " AND ts >= coalesce($2, '-infinity'::timestamptz)"
+        " AND ts < coalesce($3, 'infinity'::timestamptz) ORDER BY ts DESC LIMIT $4",
         id,
+        since,
         before,
         limit,
     )
@@ -179,9 +211,10 @@ async def _brought_up_to_date(db: asyncpg.Pool, id: int, timeframe: Timeframe, b
     since, step = datetime.fromtimestamp(bar.time, UTC), STEPS.get(timeframe, STEPS["1d"])
     if timeframe == "1mo":  # it is built from the daily candles, so only the newest day is behind
         since = await db.fetchval(
-            "SELECT ts FROM candles WHERE instrument_id = $1 AND timeframe = '1d'"
+            "SELECT ts FROM candles WHERE instrument_id = $1 AND timeframe = '1d' AND ts >= $2"
             " ORDER BY ts DESC LIMIT 1",
             id,
+            since - timedelta(days=2),  # the month has at least one
         )
     new = await db.fetchrow(
         "SELECT max(bid_high) AS high, min(bid_low) AS low, last(bid_close, ts) AS close,"

@@ -1,5 +1,5 @@
 import { FocusIcon, FOCUS_KEYS } from "@/components/Focus";
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { panel } from "@/components/panel";
 import { SymbolList, useSymbolSearch } from "@/components/SymbolSearch";
 import { api, type Instrument, type Offered } from "@/lib/api";
@@ -14,12 +14,13 @@ type Props = {
   onFocusMode: () => void;
   /** In focus mode it lies over the screen, and only while it is typed into. */
   over: boolean;
+  bell: ReactNode;
 };
 
 const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
 
 /** Opens a screen or an instrument. An instrument that is not in the watchlist yet is added to it. */
-export function CommandBar({ instruments, onScreen, onInstrument, onAdd, onFocusMode, over }: Props) {
+export function CommandBar({ instruments, onScreen, onInstrument, onAdd, onFocusMode, over, bell }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -143,10 +144,13 @@ export function CommandBar({ instruments, onScreen, onInstrument, onAdd, onFocus
       </div>
       <span role="status" className="truncate text-destructive">{error}</span>
       {!over && (
-        <button type="button" title={`Focus mode (${FOCUS_KEYS})`} onClick={onFocusMode} className="bar-button ml-auto text-muted-foreground hover:text-foreground">
-          <FocusIcon />
-          Focus
-        </button>
+        <div className="ml-auto flex items-center gap-1">
+          {bell}
+          <button type="button" title={`Focus mode (${FOCUS_KEYS})`} onClick={onFocusMode} className="bar-button text-muted-foreground hover:text-foreground">
+            <FocusIcon />
+            Focus
+          </button>
+        </div>
       )}
     </form>
   );

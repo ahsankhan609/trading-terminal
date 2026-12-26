@@ -13,10 +13,13 @@ from pathlib import Path
 
 import psutil
 
+from .config import Config
+
 log = logging.getLogger(__name__)
 
 CONTAINER = "macro-terminal-db"
-DESKTOP = Path(os.environ["ProgramFiles"]) / "Docker" / "Docker" / "Docker Desktop.exe"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # only on Windows
+DESKTOP = Path(os.environ.get("ProgramFiles", "")) / "Docker" / "Docker" / "Docker Desktop.exe"
 PROCESSES = {"docker desktop.exe", "com.docker.backend.exe"}
 INSTALLER = "docker desktop installer"
 ENGINE_TAKES = 240.0  # seconds: 25 is normal, but not when Windows itself has just started
@@ -44,12 +47,29 @@ def run(arguments: list[str], timeout: float) -> tuple[int, str]:
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=NO_WINDOW,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 1, type(exc).__name__
     return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def database_tool(
+    config: Config, arguments: list[str], *, stdin: bool = False
+) -> tuple[list[str], dict[str, str]]:
+    """How to run a program of PostgreSQL: the arguments and the environment.
+
+    On Windows those in the container of the database are used, in Docker those beside the app.
+    """
+    if not config.helper:
+        return ["docker", "exec", *(["-i"] if stdin else []), CONTAINER, *arguments], {**os.environ}
+    return arguments, {
+        **os.environ,
+        "PGHOST": config.db_host,
+        "PGPORT": str(config.db_port),
+        "PGPASSWORD": config.db_password.get_secret_value(),
+    }
 
 
 def _names() -> list[str]:
@@ -74,14 +94,14 @@ class DockerHost:
         self._started_docker = False
         self._started_database = False
 
-    def ensure(self, say: Say) -> None:
-        """Returns when the database is running. Raises DockerProblem when that is not possible."""
+    def ensure(self, say: Say, *, database: bool = True) -> None:
+        """Returns when Docker and the database run. Raises DockerProblem if that is impossible."""
         with self._lock:
             if self._closing.is_set():
                 return
             if not self._engine_answers():
                 self._start_engine(say)
-            if not self._closing.is_set():
+            if database and not self._closing.is_set():
                 self._start_database(say)
 
     def stop(self) -> None:

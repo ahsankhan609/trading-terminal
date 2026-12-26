@@ -9,7 +9,7 @@ services:
     environment:
       POSTGRES_USER: macro
       POSTGRES_DB: macro_terminal
-      POSTGRES_PASSWORD: ${MT_DB_PASSWORD:?Run scripts/setup.ps1 first}
+      POSTGRES_PASSWORD: ${MT_DB_PASSWORD:?Open Start Macro Terminal.cmd first}
       TIMESCALEDB_TELEMETRY: "off"
       # Read once, when the database is first created: tune for 4 GB, not the whole laptop.
       TS_TUNE_MEMORY: 4GB
@@ -27,5 +27,52 @@ services:
       timeout: 3s
       retries: 30
 
+  app:
+    build:
+      context: .
+      args:
+        MT_CODE: ${MT_CODE:-unknown}
+    image: macro-terminal-app
+    container_name: macro-terminal-app
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MT_DB_HOST: db
+      MT_DB_PORT: "5432"
+      MT_DB_NAME: ${MT_DB_NAME:-macro_terminal}
+      MT_DB_PASSWORD: ${MT_DB_PASSWORD:?Open Start Macro Terminal.cmd first}
+      MT_API_HOST: 0.0.0.0
+      MT_API_PORT: "8420"
+      MT_PAGES: /app/pages
+      # MetaTrader 5, the saved keys and the cloud folders, through backend/macro_terminal/helper.py.
+      MT_HELPER: host.docker.internal:${MT_HELPER_PORT:-8766}
+      MT_HELPER_TOKEN: ${MT_HELPER_TOKEN:?Open Start Macro Terminal.cmd first}
+      MT_DOCKER: "1"
+      MT_BACKUPS: /backups
+      MT_LOG_FOLDER: /data
+    ports:
+      # Loopback only: nobody else on the network can open the app.
+      - "127.0.0.1:${MT_WEB_PORT:-8420}:8420"
+    volumes:
+      - app-data:/data
+      - ${MT_BACKUP_FOLDER:-${USERPROFILE:-${HOME}}/Macro Terminal backups}:/backups
+    # It needs no rights in the system: a bad package could then do little.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: [CMD, .venv/bin/python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8420/', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+
 volumes:
   db-data:
+  app-data:

@@ -97,7 +97,6 @@ async def test_the_checklist_answers_while_the_database_is_down(client):
 
 async def test_the_task_routes(client):
     assert (await client.get("/tasks", headers=AUTH)).json() == []  # nothing was looked at yet
-    assert (await client.post("/tasks/notices", headers=AUTH)).json() == []
     assert (await client.post("/tasks/unknown/run", headers=AUTH)).status_code == 404
     # Whether a task is paused is kept in the database, which is down here.
     r = await client.put("/tasks/news/paused", headers=AUTH, json=True)

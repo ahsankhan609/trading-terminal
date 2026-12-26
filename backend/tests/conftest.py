@@ -45,6 +45,12 @@ def memory_keyring():
 
 
 @pytest.fixture(autouse=True)
+def no_metatrader(monkeypatch, tmp_path):
+    """Tests must never open the real MetaTrader 5."""
+    monkeypatch.setenv("MT_ICMARKETS_TERMINAL", str(tmp_path / "no-terminal64.exe"))
+
+
+@pytest.fixture(autouse=True)
 def rested_models():
     """No test finds a model at its limit because of the tests before it."""
     ai_use.USE.__init__()

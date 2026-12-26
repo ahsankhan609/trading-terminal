@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Bell, Toasts } from "@/components/Bell";
 import { Closing, useClosing } from "@/components/Closing";
 import { CommandBar } from "@/components/CommandBar";
 import { LeaveFocus, useFocusMode } from "@/components/Focus";
@@ -11,7 +12,8 @@ import { useStartFacts } from "@/lib/facts";
 import { useScenery } from "@/lib/scenery";
 import { applyLook } from "@/lib/look";
 import { saveDrawings } from "@/chart/useDrawings";
-import { useAlerts } from "@/lib/alerts";
+import { useAlerts, useOpenAlert } from "@/lib/alerts";
+import { onBack, type Page, screenPath, show } from "@/lib/address";
 import { useAway } from "@/lib/away";
 import { type AskedEvent, onAskedEvent } from "@/lib/calendar";
 import { SCREENS, type ScreenId } from "@/lib/screens";
@@ -22,7 +24,7 @@ import { Macro } from "@/screens/Macro";
 import { Markets } from "@/screens/Markets";
 import { NewsFeed } from "@/components/NewsFeed";
 import { Planned } from "@/screens/Planned";
-import { Settings, type Tab } from "@/screens/Settings";
+import { Settings, type Tab, TABS } from "@/screens/Settings";
 import { Startup } from "@/screens/Startup";
 
 const STARTING: Health = {
@@ -65,11 +67,13 @@ function useHealth() {
   return health;
 }
 
-export default function App() {
+const settingsTab = (part: string): Tab => TABS.find((t) => t.id === part)?.id ?? "tasks";
+
+export default function App({ first }: { first: Extract<Page, { kind: "main" }> }) {
   const health = useHealth();
   const quitting = useClosing();
   const [focus, toggleFocus] = useFocusMode();
-  const [screen, setScreen] = useState<ScreenId>("markets");
+  const [screen, setScreen] = useState<ScreenId>(first.screen);
   const [selected, setSelected] = useState(() => localStorage.getItem(LAST_INSTRUMENT) ?? "GOLD");
   const shown = useShown();
   const live = useLive(shown ? selected : HIDDEN);
@@ -84,7 +88,7 @@ export default function App() {
   const [started, setStarted] = useState(false);
   const start = useCallback(() => setStarted(true), []);
   const backendFailed = health.state === "error" && !health.docker;
-  const [tab, setTab] = useState<Tab>("tasks");
+  const [tab, setTab] = useState(() => settingsTab(first.screen === "settings" ? first.part : ""));
   const showTasks = useCallback(() => {
     setTab("tasks");
     setScreen("settings");
@@ -99,12 +103,25 @@ export default function App() {
   useEffect(() => {
     if (connected) void saveDrawings();
   }, [connected]);
-  const [part, setPart] = useState("overview");
+  const [part, setPart] = useState((first.screen === "macro" && first.part) || "overview");
   const showMacro = useCallback((next: string) => {
     setPart(next || "overview");
     setScreen("macro");
   }, []);
-  useAlerts(live, settings?.alert_sound ?? true, showTasks, showEvent, showMacro);
+  useEffect(() => {
+    const now = SCREENS.find((s) => s.id === screen)!;
+    document.title = screen === "markets" ? "Macro Terminal" : `${now.name} · Macro Terminal`;
+    show(screenPath(screen, screen === "macro" && part !== "overview" ? part : screen === "settings" ? tab : ""));
+  }, [screen, part, tab]);
+  useEffect(() => onBack((page) => {
+    if (page.kind !== "main") return;
+    setScreen(page.screen);
+    if (page.screen === "macro") setPart(page.part || "overview");
+    if (page.screen === "settings") setTab(settingsTab(page.part));
+  }), []);
+  const showNews = useCallback(() => setScreen("news"), []);
+  const openAlert = useOpenAlert({ onTasks: showTasks, onNews: showNews, onEvent: showEvent, onMacro: showMacro });
+  const alerts = useAlerts(live, settings?.alert_sound ?? true, openAlert);
 
   useEffect(() => {
     if (!connected) return;
@@ -184,6 +201,7 @@ export default function App() {
             setScreen("markets");
           }}
           onAdd={add}
+          bell={<Bell newest={live?.bell ?? 0} unseen={live?.unseen ?? 0} timezone={settings?.timezone ?? systemTimezone} onOpen={openAlert} />}
         />
         </div>
         <main className={cn("relative min-h-0 flex-1", focus && "py-2")}>
@@ -261,6 +279,7 @@ export default function App() {
             />
           )}
         </main>
+        <Toasts notes={alerts.toasts} onOpen={openAlert} onClose={alerts.close} />
         {focus && <LeaveFocus onClick={toggleFocus} />}
         {!focus && <StatusBar health={health} live={live} instruments={instruments} timezone={settings?.timezone ?? systemTimezone} onTasks={showTasks} />}
       </div>

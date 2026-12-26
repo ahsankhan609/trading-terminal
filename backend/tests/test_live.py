@@ -119,6 +119,20 @@ async def test_a_refused_login_is_not_tried_again(link, monkeypatch):
     assert asked == ["icmarkets", "", ""]
 
 
+async def test_mt5_is_not_used_again_when_the_app_ends(link):
+    """It still runs for some seconds, and connecting to it would open it again."""
+    broker = icmarkets(link)
+    await link.connect()
+    connecting = asyncio.create_task(broker.history_link.connect())
+    await asyncio.sleep(0)
+    broker.give_up()
+    await broker.stop()
+    for ended in (connecting, link.connect(), broker.look_link.connect()):
+        with pytest.raises(Mt5Unavailable):
+            await ended
+    assert not any(li.connected for li in (link, broker.history_link, broker.look_link))
+
+
 async def test_a_closed_mt5_is_not_opened(link, running):
     running["open"] = False
     with pytest.raises(Mt5Unavailable) as caught:

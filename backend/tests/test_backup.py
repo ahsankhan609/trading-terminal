@@ -1,15 +1,19 @@
-import os
-import uuid
+import asyncio
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
 
 from macro_terminal import backup as module
-from macro_terminal.backup import FOLDER, GUIDE, Backup, Cloud, files, guide, tidy
+from macro_terminal.backup import Backup
+from macro_terminal.backup_file import DATA, GUIDE, check, contents_of, guide
+from macro_terminal.clouds import FOLDER, Cloud, files, tidy
+from macro_terminal.config import Config
 from macro_terminal.database import migrate
 from macro_terminal.jobs import JobFailed
-from macro_terminal.restore import RestoreFailed, restore
+from macro_terminal.laptop import Laptop
+from macro_terminal.restore import Restore, RestoreFailed, load, newest
 
 NOW = datetime(2026, 12, 25, 12, tzinfo=UTC)
 
@@ -45,13 +49,35 @@ def test_it_is_due_on_sundays_at_noon(offline_config, last, due):
     assert found == datetime.fromisoformat(due).astimezone()
 
 
+def test_noon_is_in_the_time_zone_of_the_settings(offline_config):
+    job = Backup(None, offline_config)
+    job.timezone = "Asia/Karachi"
+    sunday = datetime(2026, 12, 27, 7, tzinfo=UTC)  # 12:00 there
+    assert job.after(sunday - timedelta(minutes=1)) == sunday
+    assert job.after(sunday) == sunday + timedelta(days=7)
+
+
 def cloud(folder):
-    return lambda: [Cloud(id="google", name="Google Drive", installed=True, folder=folder)]
+    class Fake(Laptop):
+        def __init__(self):
+            super().__init__()
+            self.opened = []
+
+        def clouds(self):
+            return [Cloud(id="google", name="Google Drive", installed=True, folder=folder)]
+
+        def open_folder(self, folder):
+            self.opened.append(folder)
+
+    return Fake()
 
 
 @pytest.fixture
 def saved(monkeypatch):
-    monkeypatch.setattr(module, "save_full", lambda *given: given[-1].write_bytes(b"data"))
+    async def save(_config, target):
+        target.write_bytes(b"data")  # noqa: ASYNC240
+
+    monkeypatch.setattr(module, "save", save)
 
 
 def test_the_last_two_are_kept_here_and_in_the_cloud(tmp_path, offline_config, saved):
@@ -65,12 +91,11 @@ def test_the_last_two_are_kept_here_and_in_the_cloud(tmp_path, offline_config, s
     kept = [f.name for f in files(home, "full")]
     assert len(kept) == 2 == len(set(kept))
     assert [f.name for f in files(drive / FOLDER, "full")] == kept
-    assert (drive / FOLDER / GUIDE).exists()
 
 
-async def test_the_folder_and_who_is_told(database, offline_config, tmp_path, saved, monkeypatch):
-    home, told, opened = tmp_path / "home", [], []
-    job = Backup(database, offline_config, home, cloud(None))
+async def test_the_folder_and_who_is_told(database, offline_config, tmp_path, saved):
+    home, told, laptop = tmp_path / "home", [], cloud(None)
+    job = Backup(database, offline_config, home, laptop)
     job.on_saved = told.append
     assert (job.look().folder, job.look().files) == (str(home), [])
     job.run_now()
@@ -86,9 +111,8 @@ async def test_the_folder_and_who_is_told(database, offline_config, tmp_path, sa
     touch(home, "macro-terminal-before-update-2026-12-01_1200.dump", "holiday.jpg")
     assert [f.before_update for f in job.look().files].count(True) == 1
     assert "holiday.jpg" not in [f.name for f in job.look().files]
-    monkeypatch.setattr(module.os, "startfile", opened.append)
     job.open_folder()
-    assert opened == [home]
+    assert laptop.opened == [home]
 
 
 def test_not_signed_in(tmp_path, offline_config, saved):
@@ -107,8 +131,8 @@ def test_no_space(tmp_path, offline_config, saved, monkeypatch):
 
 def test_the_guide_has_the_steps_and_no_keys(memory_keyring):
     text = guide()
-    assert "git clone https://github.com/" in text
-    assert r".\scripts\setup.ps1" in text
+    assert "https://github.com/" in text
+    assert "Bring back a backup" in text
     assert "FRED: https://" in text
 
 
@@ -128,8 +152,35 @@ async def test_a_copy_is_made_before_new_tables_and_not_for_a_new_database(datab
     assert called == [1]
 
 
-async def test_backup_and_restore(database, db_config, tmp_path):
-    """The real thing: a copy, another one after changes, and the newest into a new database."""
+@pytest.fixture
+async def admin(db_config):
+    """Removes what a backup that was brought back leaves beside the throwaway database."""
+    conn = await asyncpg.connect(
+        host=db_config.db_host,
+        port=db_config.db_port,
+        user=db_config.db_user,
+        password=db_config.db_password.get_secret_value(),
+        database="postgres",
+    )
+    yield conn
+    for row in await conn.fetch("SELECT datname FROM pg_database"):
+        if row["datname"].startswith((f"{db_config.db_name}_before_", f"{db_config.db_name}_new")):
+            await conn.execute(f'DROP DATABASE "{row["datname"]}" WITH (FORCE)')
+    await conn.close()
+
+
+async def connect(config: Config):
+    return await asyncpg.connect(
+        host=config.db_host,
+        port=config.db_port,
+        user=config.db_user,
+        password=config.db_password.get_secret_value(),
+        database=config.db_name,
+    )
+
+
+async def test_backup_and_restore(database, db_config, tmp_path, admin):
+    """The real thing: a copy, more news, the copy instead of it, and back again."""
     db = database.pool
     candle = (
         "INSERT INTO candles (instrument_id, timeframe, source, ts, bid_open, bid_high, bid_low,"
@@ -142,44 +193,100 @@ async def test_backup_and_restore(database, db_config, tmp_path):
     )
     hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     await db.execute(candle, hour - timedelta(days=400), 1.0)
+    await db.execute(candle, hour, 4.0)
     await db.execute(story, "first")
-    job = Backup(database, db_config, tmp_path)
+    config = db_config.model_copy(update={"backups": tmp_path})
+    job = Backup(database, config)
     await job.once()
     assert not job.error, job.error
-    [older] = files(tmp_path, "full")
-    older.rename(tmp_path / "macro-terminal-full-2026-01-01_1200.dump")
+    [listed] = job.look().files
+    assert listed.contents.rows["candles"] == 2
+    assert (listed.contents.rows["news"], listed.contents.newest_price) == (1, hour)
+    [file] = files(tmp_path, "full")
+    assert job.file(file.name) == newest(tmp_path) == file
+    assert job.file("../.env") is None
+    with zipfile.ZipFile(file) as zipped:
+        assert "Bring back a backup" in zipped.read(GUIDE).decode()
 
-    await db.execute(candle, hour, 4.0)
     await db.execute(story, "second")
-    await db.execute(
-        "INSERT INTO app_log (at, run, level, area, message) VALUES (now(), 'r', 'info', 'a', 'm')"
-    )
-    job.before_update()
-    [newest] = files(tmp_path, "before-update")
+    restarts = []
+    restore = Restore(config, lambda: restarts.append(1))
+    assert restore.claim()
+    assert not restore.claim(), "one at a time"
+    await asyncio.to_thread(restore.begin, file)
+    status = await restore.status()
+    assert (status.state, status.message, status.kept) == ("ready", "", [])
+    assert status.contents.rows["news"] == 1
+    assert await db.fetchval("SELECT count(*) FROM news") == 2, "nothing has changed yet"
 
-    name = f"mt_test_restore_{os.getpid()}_{uuid.uuid4().hex[:8]}"
-    login = {
-        "host": db_config.db_host,
-        "port": db_config.db_port,
-        "user": db_config.db_user,
-        "password": db_config.db_password.get_secret_value(),
-    }
-    try:
-        assert restore(tmp_path, name, db_config.db_user) == newest
-        restored = await asyncpg.connect(database=name, **login)
+    async def titles():
+        conn = await connect(config)
         try:
-            closes = await restored.fetch("SELECT bid_close FROM candles ORDER BY ts")
-            assert [c["bid_close"] for c in closes] == [1.0, 4.0]
-            titles = await restored.fetch("SELECT title FROM news ORDER BY id")
-            assert [t["title"] for t in titles] == ["first", "second"]
-            assert await restored.fetchval("SELECT count(*) FROM app_log") == 1
-            await restored.execute(story, "third")  # new rows get a free number
-            await restored.fetchval("SELECT count(*) FROM candles_2h")
+            await conn.fetchval("SELECT count(*) FROM candles_2h")
+            return [r["title"] for r in await conn.fetch("SELECT title FROM news ORDER BY id")]
         finally:
-            await restored.close()
-        with pytest.raises(RestoreFailed, match="exists already"):
-            restore(tmp_path, name, db_config.db_user)
-    finally:
-        admin = await asyncpg.connect(database="postgres", **login)
-        await admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-        await admin.close()
+            await conn.close()
+
+    assert await restore.use()
+    assert restarts == [1]
+    assert await titles() == ["first"]
+    conn = await connect(config)
+    await conn.execute(story, "third")  # new rows get a free number
+    await conn.close()
+
+    [kept] = (await restore.status()).kept
+    assert datetime.now(UTC) - kept.until < timedelta(minutes=1)
+    assert not await restore.delete("postgres")
+    assert not await restore.go_back("postgres")
+    assert await restore.go_back(kept.name)
+    assert await titles() == ["first", "second"]
+    [other] = (await restore.status()).kept
+    assert await restore.delete(other.name)
+    assert (await restore.status()).kept == []
+
+
+async def test_a_file_that_lost_something_is_not_used(database, db_config, tmp_path, admin):
+    config = db_config.model_copy(update={"backups": tmp_path})
+    await Backup(database, config).once()
+    [file] = files(tmp_path, "full")
+    contents = contents_of(file)
+
+    def changed(name, **parts):
+        with zipfile.ZipFile(file) as old, zipfile.ZipFile(tmp_path / name, "w") as new:
+            for part in old.namelist():
+                new.writestr(part, parts.get(part.split(".")[0], old.read(part)))
+        return tmp_path / name
+
+    contents.rows["news"] += 1
+    less = changed("less.zip", contents=contents.model_dump_json())
+    with pytest.raises(RestoreFailed, match="not complete"):
+        await load(less, f"{config.db_name}_new", config)
+
+    data = bytearray(zipfile.ZipFile(file).read(DATA))
+    cut = changed("cut.zip", database=bytes(data[: len(data) // 2]))
+    with pytest.raises(JobFailed, match="read again"):
+        check(config, cut)
+    raw = bytearray(file.read_bytes())  # noqa: ASYNC240
+    raw[len(raw) // 2] ^= 0xFF  # one wrong bit from a bad download
+    (tmp_path / "bad.zip").write_bytes(raw)
+    (tmp_path / "photo.zip").write_bytes(b"GIF89a")
+    restore = Restore(config, lambda: None)
+    for name in ("cut.zip", "bad.zip", "photo.zip"):
+        assert restore.claim()
+        await asyncio.to_thread(restore.begin, tmp_path / name)
+        assert (await restore.status()).state == "failed", name
+    left = await admin.fetchval(
+        "SELECT count(*) FROM pg_database WHERE datname = $1", f"{config.db_name}_new"
+    )
+    assert left == 0
+    assert await database.pool.fetchval("SELECT count(*) FROM schema_migrations") > 0
+
+
+async def test_a_backup_of_a_newer_version_waits_for_the_update(
+    database, db_config, tmp_path, admin
+):
+    await database.pool.execute("INSERT INTO schema_migrations VALUES ('9999_later.sql', 'x')")
+    config = db_config.model_copy(update={"backups": tmp_path})
+    await Backup(database, config).once()
+    with pytest.raises(RestoreFailed, match="newer version"):
+        await load(newest(tmp_path), f"{config.db_name}_new", config)

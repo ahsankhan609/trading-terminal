@@ -3,17 +3,15 @@
 The main window takes the alerts from here and shows them, as it does with urgent news.
 """
 
-import asyncio
 import math
 from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-import asyncpg
 from pydantic import BaseModel
 
 from . import agenda
-from .database import Database, DatabaseUnavailable
+from .database import Database
 from .events import Event, between, details
 
 SECONDS = 5.0
@@ -59,21 +57,10 @@ class CalendarAlerts:
         self._seen: dict[datetime, datetime] = {}  # when the first result of a minute was there
         self.timezone = "UTC"
         self.soon = self.results = self.morning = True
-        self.waiting = 0
-
-    async def run(self) -> None:
-        """Run until cancelled."""
-        while True:
-            try:
-                self.waiting = len(await self._due())
-            except DatabaseUnavailable, asyncpg.PostgresError, asyncpg.InterfaceError, OSError:
-                self.waiting = 0
-            await asyncio.sleep(SECONDS)
 
     async def take(self) -> list[Alert]:
         """The ones to show now. Each is given only once."""
         due = await self._due()
-        self.waiting = 0
         if not due:
             return []
         alerts = [await build() for _, build in due]

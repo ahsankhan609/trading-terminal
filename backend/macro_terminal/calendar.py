@@ -13,6 +13,7 @@ import asyncio
 import csv
 import logging
 import os
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -21,6 +22,7 @@ import asyncpg
 
 from .candles import ICMARKETS_CLOCK, ServerClock, utc_to_server
 from .database import Database
+from .far import HelperMissing
 from .jobs import DATABASE_ERRORS
 
 log = logging.getLogger(__name__)
@@ -137,7 +139,9 @@ class Calendar:
         database: Database,
         folder: Path | None,
         clock: ServerClock = ICMARKETS_CLOCK,
+        bring: Callable[[], Path | None] | None = None,
     ) -> None:
+        self._bring = bring  # in Docker: copies the files from Windows, and says where they are
         self._database = database
         self._folder = folder
         self._clock = clock
@@ -153,6 +157,8 @@ class Calendar:
                 problem = await self.look()
             except PermissionError, FileNotFoundError:  # it is being replaced at this moment
                 problem = self.problem
+            except HelperMissing as exc:
+                problem = str(exc)
             except DATABASE_ERRORS:
                 # At the start it is only not there yet.
                 waiting = self._database.status.state == "connecting"
@@ -167,7 +173,7 @@ class Calendar:
 
     async def look(self) -> str:
         """Load what is new. Returns what is wrong, or nothing."""
-        folder = self._folder
+        folder = await asyncio.to_thread(self._bring) if self._bring else self._folder
         if folder is None or not (folder / "status.tsv").exists():
             return "The calendar service is not in MetaTrader 5 yet."
         status = await asyncio.to_thread(read_status, folder / "status.tsv")

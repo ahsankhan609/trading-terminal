@@ -12,6 +12,7 @@ import {
 import { clockFor } from "@/lib/bars";
 import { countdown, openEvent } from "@/lib/calendar";
 import { askedInstrument, onAskedInstrument, short, useCard, type Which } from "@/lib/instrument";
+import { instrumentPath, onBack, show } from "@/lib/address";
 import { applyLook, CHART_FONT } from "@/lib/look";
 import { ago, useNews, useNow } from "@/lib/news";
 import { formatShort, systemTimezone } from "@/lib/time";
@@ -20,19 +21,29 @@ import { cn } from "@/lib/utils";
 const REFRESH = 60_000; // milliseconds, for what changes slowly
 
 /** One instrument in a window of its own, also one that is not in the watchlist. */
-export function InstrumentWindow() {
-  const [which, setWhich] = useState(askedInstrument);
+export function InstrumentWindow({ which: first }: { which: Which | null }) {
+  const [which, setWhich] = useState(() => first ?? askedInstrument());
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState("");
   useEffect(() => onAskedInstrument(() => setWhich(askedInstrument())), []);
+  useEffect(() => {
+    if (which && settings) show(instrumentPath(which));
+  }, [which, settings]);
+  useEffect(() => onBack((page) => page.kind === "instrument" && setWhich(page.which)), []);
   useEffect(() => {
     let timer: number;
     let stopped = false;
     async function load() {
       try {
-        const found = await api.settings();
+        const [found, list] = await Promise.all([api.settings(), api.instruments()]);
         if (stopped) return;
         applyLook(found);
+        // Somebody can type an address by hand: in small letters, or of something not in the watchlist.
+        setWhich((now) => {
+          if (!now?.watched) return now;
+          const known = list.find((i) => i.symbol.toUpperCase() === now.symbol.toUpperCase());
+          return known ? { symbol: known.symbol, watched: true } : { ...now, watched: false };
+        });
         setSettings(found);
       } catch (e) {
         if (stopped) return;

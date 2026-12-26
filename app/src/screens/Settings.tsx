@@ -8,9 +8,10 @@ import { api, type Broker, type Health, type Provider, type Settings as Settings
 import { photoKeyChanged } from "@/lib/scenery";
 import { systemTimezone, timezones } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { Backup } from "@/components/Backup";
 import { Log } from "@/screens/Log";
 import { Models } from "@/screens/Models";
-import { BackupFiles, BackupPlace, StartWithWindows, Versions } from "@/screens/System";
+import { BackupPlace, StartWithWindows, Versions } from "@/screens/System";
 import { Tasks } from "@/screens/Tasks";
 
 export const TABS = [
@@ -263,7 +264,7 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
         <Section title="Urgent news">
           <label className="flex items-center gap-3">
             <input type="checkbox" checked={settings.alerts} onChange={(e) => save({ alerts: e.target.checked })} className="size-4 accent-primary" />
-            Let Windows show urgent news, such as a central bank decision
+            Show urgent news, such as a central bank decision
           </label>
           <label className="mt-2 flex items-center gap-3">
             <input
@@ -293,7 +294,7 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
         <Section title="Economy">
           <label className="flex items-center gap-3">
             <input type="checkbox" checked={settings.alert_macro} onChange={(e) => save({ alert_macro: e.target.checked })} className="size-4 accent-primary" />
-            Let Windows say when something unusual happens in the economy
+            Tell me when something unusual happens in the economy
           </label>
           <p className="mt-3 max-w-[70ch] text-muted-foreground">
             The chances of the Fed’s next decision change by 10 points in a day, big traders come to an extreme, or fear, credit or
@@ -309,19 +310,19 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
           <Button
             variant="outline"
             className="mt-3"
-            onClick={() => testAlert(settings.alert_sound).catch((e) => setError(`Windows did not show the alert. ${String(e)}`))}
+            onClick={() => testAlert(settings.alert_sound).then((shown) => setError(shown ? "" : "This browser does not allow alerts from the app. Click the icon to the left of the address, then Notifications."), (e) => setError(`The alert was not shown. ${String(e)}`))}
           >
             Show a test alert
           </Button>
           <p className="mt-3 max-w-[70ch] text-muted-foreground">
-            “Do not disturb” in Windows hides all alerts.
+            The browser shows them while a page of the app is open, also behind other programs. “Do not disturb” in Windows hides them. The bell at the top keeps all alerts for 90 days, also those that came while no page was open.
           </p>
         </Section>
 
         <Section title="Background tasks">
           <label className="flex items-center gap-3">
             <input type="checkbox" checked={settings.alert_problems} onChange={(e) => save({ alert_problems: e.target.checked })} className="size-4 accent-primary" />
-            Let Windows say when a task has stopped for long
+            Tell me when a task has stopped for long
           </label>
           <p className="mt-3 max-w-[70ch] text-muted-foreground">
             For live prices that is 10 minutes while the markets are open, and for the others 30 minutes. A free limit that is
@@ -380,15 +381,28 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
 
         {tab === "system" && <>
         <Section title="Start">
-          <StartWithWindows onError={setError} />
-          <p className="mt-3 max-w-[70ch] text-muted-foreground">
-            The app starts Docker, the database and MetaTrader 5 by itself. The X hides the window, and the work goes on. Quit,
-            with a right click on the icon beside the clock, also closes what the app has started.
-          </p>
+          {isTauri() ? <>
+            <StartWithWindows onError={setError} />
+            <p className="mt-3 max-w-[70ch] text-muted-foreground">
+              The app starts Docker, the database and MetaTrader 5 by itself. The X hides the window, and the work goes on. Quit,
+              with a right click on the icon beside the clock, also closes what the app has started.
+            </p>
+          </> : (
+            <p className="max-w-[70ch] text-muted-foreground">
+              “Start Macro Terminal” in the folder of the app starts everything: Docker, the app and MetaTrader 5. Its small window has
+              to stay open, but you can minimise it. Prices and news are then collected all the time, also when this page is closed. To
+              start it together with Windows, put a shortcut to it into the Startup folder: press Windows + R, type shell:startup, press
+              Enter, and drop the shortcut there. Delete the shortcut to stop that.
+            </p>
+          )}
         </Section>
         <Section title="Backup">
-          <BackupFiles timezone={settings.timezone ?? systemTimezone} remind={settings.alert_backup} onRemind={(alert_backup) => save({ alert_backup })} onError={setError} />
+          <Backup timezone={settings.timezone ?? systemTimezone} onError={setError} />
           <BackupPlace chosen={settings.backup_cloud} onChoose={(backup_cloud) => save({ backup_cloud })} onError={setError} />
+          <label className="mt-3 flex items-center gap-3">
+            <input type="checkbox" checked={settings.alert_backup} onChange={(e) => save({ alert_backup: e.target.checked })} className="size-4 accent-primary" />
+            Tell me when the weekly backup is ready to be copied
+          </label>
         </Section>
         <Section title="Versions">
           <Versions health={health} />

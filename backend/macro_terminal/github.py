@@ -51,8 +51,16 @@ def build(root: Path) -> None:
 
 class GitHub:
     def __init__(
-        self, root: Path = PROJECT_ROOT, make: Callable[[Path], None] = build, now: str = ""
+        self,
+        root: Path = PROJECT_ROOT,
+        make: Callable[[Path], None] = build,
+        now: str = "",
+        *,
+        program: Path | None = APP,  # what is built, if it is a file
+        ready: str = "Quit the app beside the clock and open it again.",
     ) -> None:
+        self._program = program
+        self._ready = ready
         self._root = root
         self._make = make
         self._version = now or app_version()
@@ -79,9 +87,7 @@ class GitHub:
             return
         try:
             version = self._update()
-            self._say(
-                "done", f"{version} is ready. Quit the app beside the clock and open it again."
-            )
+            self._say("done", f"{version} is ready. {self._ready}")
         except UpdateFailed as exc:
             self._say("failed", f"{exc}. Nothing was changed.")
         except Exception as exc:
@@ -108,7 +114,7 @@ class GitHub:
         )
         if self._git("merge-base", "HEAD", version) != before:
             raise UpdateFailed("This folder has commits that are not on GitHub yet")
-        app, old = self._root / APP, self._root / OLD_APP
+        app, old = self._root / (self._program or "none"), self._root / OLD_APP
         moved = False
         try:
             self._git("merge", "--quiet", "--ff-only", version)

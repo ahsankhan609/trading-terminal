@@ -16,21 +16,19 @@ import threading
 from pathlib import Path
 from typing import Any, Literal
 
-import MetaTrader5 as mt5
 import psutil
 from pydantic import BaseModel
 
 from . import credentials
 
+if sys.platform == "win32":  # in Docker, helper.py runs these parts on Windows
+    import MetaTrader5 as mt5
+
 CONNECT_TIMEOUT_MS = 15_000
 CHECK_TIMEOUT_SECONDS = 40  # connecting, and once more with the saved login
 CLOSE_TIMEOUT_SECONDS = 20
 CLOSED = "MetaTrader 5 is closed."
-ACCOUNT_TYPES = {
-    mt5.ACCOUNT_TRADE_MODE_DEMO: "demo",
-    mt5.ACCOUNT_TRADE_MODE_CONTEST: "contest",
-    mt5.ACCOUNT_TRADE_MODE_REAL: "real",
-}
+ACCOUNT_TYPES = {0: "demo", 1: "contest", 2: "real"}  # mt5.ACCOUNT_TRADE_MODE_...
 
 
 class Mt5Status(BaseModel):
@@ -168,6 +166,10 @@ class Mt5Program:
                 os.startfile(self.terminal, cwd=self.terminal.parent, show_cmd=7)  # noqa: S606
                 self.opened = True
 
+    def check(self, provider: str, *, log_in: bool) -> Mt5Status:
+        self.open()
+        return check(self.terminal, provider, log_in=log_in)
+
     def close(self) -> None:
         """Ask MT5 to close, and wait while it saves its files. It is never forced to stop."""
         with self._lock:
@@ -181,7 +183,8 @@ class Mt5Program:
                     creationflags=subprocess.CREATE_NO_WINDOW,
                     check=False,
                 )
-            psutil.wait_procs(processes, timeout=CLOSE_TIMEOUT_SECONDS)
+            _, left = psutil.wait_procs(processes, timeout=CLOSE_TIMEOUT_SECONDS)
+            self.opened = bool(left)  # one that is opened later is not ours to close
 
 
 class Mt5Unavailable(Exception):
@@ -206,6 +209,7 @@ class Mt5Link:
         self._provider = provider  # whose saved login to use when MT5 is not logged in
         self._command = command or [sys.executable, "-m", "macro_terminal.mt5_worker"]
         self._child: asyncio.subprocess.Process | None = None
+        self.ended = False  # MT5 needs some seconds to close, and connecting would open it again
 
     def another(self) -> Mt5Link:
         """A second connection to the same MT5."""
@@ -217,19 +221,13 @@ class Mt5Link:
 
     async def connect(self) -> str:
         """Start the worker and connect it. Returns a description of the account."""
-        if not self._terminal.is_file():
-            raise Mt5Unavailable("error", f"MetaTrader 5 was not found at {self._terminal}.")
         # Connecting would open MT5. Only Mt5Program does that, so it knows what to close.
-        if not await asyncio.to_thread(is_running, self._terminal):
+        if self.ended or not await self._is_running():
             raise Mt5Unavailable("closed", CLOSED)
-        self._child = await asyncio.create_subprocess_exec(
-            *self._command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            limit=2**24,  # one answer is one line, and 1,440 candles take about 100 kB
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        self._child = await self._start()
+        if self.ended:  # while the worker was started
+            await self.stop()
+            raise Mt5Unavailable("closed", CLOSED)
         status = Mt5Status.model_validate(
             await self.call(
                 "connect", str(self._terminal), self._provider, timeout=CHECK_TIMEOUT_SECONDS
@@ -242,6 +240,21 @@ class Mt5Link:
             state = "closed" if status.message == CLOSED else "error"
             raise Mt5Unavailable(state, status.message)
         return status.message
+
+    async def _is_running(self) -> bool:
+        if not self._terminal.is_file():
+            raise Mt5Unavailable("error", f"MetaTrader 5 was not found at {self._terminal}.")
+        return await asyncio.to_thread(is_running, self._terminal)
+
+    async def _start(self) -> Any:
+        return await asyncio.create_subprocess_exec(
+            *self._command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            limit=2**24,  # one answer is one line, and 1,440 candles take about 100 kB
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
 
     async def call(self, action: str, *arguments: Any, timeout: float) -> Any:  # noqa: ASYNC109
         child = self._child
@@ -268,7 +281,7 @@ class Mt5Link:
             return answer["result"]
         if answer["error"] == "disconnected":
             await self.stop()
-            if not await asyncio.to_thread(is_running, self._terminal):
+            if not await self._is_running():
                 raise Mt5Unavailable("closed", CLOSED)
             raise Mt5Unavailable("error", "MT5 has no connection to its broker.")
         raise Mt5RequestFailed(answer["error"])

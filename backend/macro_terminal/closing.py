@@ -29,7 +29,7 @@ def add_routes(app: FastAPI, brokers: list[Broker], database: Database) -> None:
 
     @app.middleware("http")
     async def count_changes(request: Request, call_next: RequestResponseEndpoint) -> Response:
-        if request.method in ("GET", "OPTIONS") or request.url.path.startswith("/closing/"):
+        if request.method in ("GET", "OPTIONS") or "/closing/" in request.url.path:
             return await call_next(request)
         one = object()
         writing.add(one)
@@ -56,9 +56,11 @@ def add_routes(app: FastAPI, brokers: list[Broker], database: Database) -> None:
     @app.post("/closing/metatrader")
     async def close_metatrader() -> Saved:
         """Only one that the app opened itself. The quotes do not open it again."""
-        ours = [b.program for b in brokers if b.program and b.program.opened]
+        ours = [b for b in brokers if b.program and b.program.opened]
         if not ours:
             return Saved(ok=True, message="It was not opened by the app, so it stays open.")
-        for program in ours:
-            await asyncio.to_thread(program.close)
+        for broker in ours:
+            broker.give_up()
+            await broker.stop()
+            await asyncio.to_thread(broker.program.close)
         return Saved(ok=True, message="Closed.")

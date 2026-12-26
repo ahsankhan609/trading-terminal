@@ -3,11 +3,13 @@
 import asyncio
 import contextlib
 import hmac
-import os
+import secrets
+import tempfile
 import time
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 from zoneinfo import available_timezones
 
@@ -27,7 +29,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.requests import HTTPConnection
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import (
     AfterValidator,
     AwareDatetime,
@@ -36,6 +38,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
 )
+from starlette.applications import Starlette
 from starlette.middleware.base import RequestResponseEndpoint
 
 from . import __doc__ as description
@@ -48,6 +51,7 @@ from . import (
     analyst_facts,
     articles,
     charts,
+    choices,
     closing,
     comments,
     credentials,
@@ -76,23 +80,38 @@ from . import (
     volume,
 )
 from .ai_use import Busy, LimitReached, Refused
-from .backup import Backup, BackupFolder, Cloud, clouds, google_program
+from .backup import Backup, BackupFolder
+from .bell import Bell, Note, Notification, of_alert, of_news, of_notice
 from .calendar import Calendar, folder_of
-from .calendar_alerts import Alert, CalendarAlerts
+from .calendar_alerts import CalendarAlerts
 from .calendar_sources import CalendarSources
 from .candles import ICMARKETS_CLOCK
+from .clouds import Cloud
 from .config import Config, app_version
 from .connection_tests import TestResult, run_test
 from .credentials import PROVIDERS, Provider
 from .database import Database, DatabaseStatus, DatabaseUnavailable
 from .docker_host import DockerHost
+from .far import (
+    CalendarFiles,
+    Far,
+    FarGitHub,
+    FarLaptop,
+    FarLink,
+    FarProgram,
+    HelperFailed,
+    HelperMissing,
+)
 from .figures import Figures
 from .github import GitHub, UpdateStatus
 from .indicators import INDICATORS, Indicator, Series
+from .laptop import Laptop
 from .logbook import SLOW, Entry, Logbook
 from .macro_alerts import MacroAlerts
 from .macro_sources import MacroSources
+from .pages import pages
 from .prices import HIDDEN, HIDDEN_SECONDS, Broker, Offered, Prices, Source, UnknownSymbol
+from .restore import Restore, RestoreStatus, end_program
 from .settings import AppSettings, load_settings, save_settings
 from .study import Study
 from .updates import Updates
@@ -172,10 +191,12 @@ def _what(request: Request) -> str:
 
 
 # These come from the windows by themselves.
+TICKET_SECONDS = 300
+GROWS = 8  # a backup is about 6 times as large as a database
+SPACE_LEFT = 2**30
 UNNOTED = {
-    "POST /tasks/notices",
-    "POST /news/alerts",
-    "POST /calendar/alerts",
+    "PUT /choices",
+    "POST /bell/seen",
     "POST /log",
     "PUT /drawings",  # with every line that is moved
 }
@@ -192,7 +213,10 @@ def _enabled_provider(provider_id: str) -> Provider:
     return provider
 
 
-def brokers_for(config: Config) -> list[Broker]:
+def brokers_for(config: Config, far: Far | None = None) -> list[Broker]:
+    if far:
+        link, program = FarLink(far, "icmarkets"), FarProgram(far)
+        return [Broker("icmarkets", "IC Markets", ICMARKETS_CLOCK, link, program)]
     terminal = config.icmarkets_terminal
     return [
         Broker(
@@ -279,12 +303,15 @@ def create_app(
     brokers: list[Broker] | None = None,
     host: DockerHost | None = None,
     book: Logbook | None = None,
-) -> FastAPI:
+    far: Far | None = None,
+) -> Starlette:
+    laptop = FarLaptop(far, config.backups) if far else Laptop()
     database = Database(config, host)
-    brokers = brokers or brokers_for(config)
+    brokers = brokers or brokers_for(config, far)
     book = book or Logbook()
     yahoo = Yahoo()
-    prices = Prices(database, brokers, yahoo)
+    book.laptop = laptop
+    prices = Prices(database, brokers, yahoo, laptop)
     collector = news.News(database)
     reader = articles.Reader(database, collector)
     linker = news_links.Linker(database, collector, lambda: prices.offered)
@@ -294,16 +321,23 @@ def create_app(
     top_commenter = comments.TopCommenter(database, collector)
     rating_check = ratings.RatingCheck(database)
     urgent = alerts.Alerts(database)
-    github = GitHub()
-    backup, updates = Backup(database, config), Updates(database, github)
+    github = FarGitHub(far) if far else GitHub()
+    backup, updates = Backup(database, config, laptop=laptop), Updates(database, github, laptop)
     company_figures = Figures(database, collector)
-    calendar = Calendar(database, folder_of(config.icmarkets_terminal) if config.prices else None)
+    if far:
+        files = CalendarFiles(far, Path(tempfile.gettempdir()) / "calendar")
+        calendar = Calendar(database, None, bring=files.bring)
+    else:
+        folder = folder_of(config.icmarkets_terminal) if config.prices else None
+        calendar = Calendar(database, folder)
     calendar_sources = CalendarSources(database)
     calendar_alerts = CalendarAlerts(database)
     macro_sources = MacroSources(database, yahoo)
     macro_alerts, reporter = MacroAlerts(database, macro_sources), macro_report.Reporter()
     explaining = analyst.Analyst()
     study_prices = Study(database, yahoo, prices)
+    restore = Restore(config, end_program)
+    tickets: dict[str, tuple[Path, float]] = {}  # file, and until when
     opened: set[asyncio.Task] = set()  # articles that are read because somebody opened them
     if config.docker:
         database.before_changes = backup.before_update
@@ -323,6 +357,22 @@ def create_app(
         ],
     )
 
+    async def news_notes() -> list[Note]:
+        return of_news(await urgent.take())
+
+    async def other_notes() -> list[Note]:
+        ready = [*reporter.ready, *explaining.ready]
+        reporter.ready, explaining.ready = [], []
+        return [*map(of_alert, ready), *map(of_notice, work.take_notices())]
+
+    async def calendar_notes() -> list[Note]:
+        return [of_alert(alert) for alert in await calendar_alerts.take()]
+
+    async def macro_notes() -> list[Note]:
+        return [of_alert(alert) for alert in await macro_alerts.take()]
+
+    bell = Bell(database, [other_notes, news_notes, calendar_notes, macro_notes])
+
     def tell_about_backup(message: str) -> None:
         notice = tasks.Notice(
             title="Your weekly backup is ready", message=f"{message}.", about="backup"
@@ -340,6 +390,7 @@ def create_app(
         macro_alerts.on = saved.alert_macro
         calendar_alerts.timezone = saved.timezone or "UTC"
         work.set_paused(set(saved.paused_tasks))
+        backup.timezone = saved.timezone
         work.alerts, backup.cloud = saved.alert_problems, saved.backup_cloud
         backup.on_saved = tell_about_backup if saved.alert_backup else None
 
@@ -389,12 +440,11 @@ def create_app(
             group.create_task(go_on_with_reports())
             group.create_task(rating_check.run())
             group.create_task(ai_use.USE.run(database))
-            group.create_task(urgent.run())
+            group.create_task(bell.run())
             group.create_task(work.run())
             group.create_task(company_figures.run())
             group.create_task(study_prices.run())
             group.create_task(calendar_sources.run())
-            group.create_task(calendar_alerts.run())
             group.create_task(macro_sources.run())
             group.create_task(macro_alerts.run())
             if config.docker:  # only one copy of the backend may save the database
@@ -415,8 +465,7 @@ def create_app(
         program = next((b.program for b in brokers if b.id == broker_id), None)
         if program is None:
             raise HTTPException(404, "Unknown broker.")
-        program.open()
-        status = mt5.check(program.terminal, broker_id, log_in=log_in)
+        status = program.check(broker_id, log_in=log_in)
         return TestResult(ok=status.ok, message=status.message)
 
     def require_token(connection: HTTPConnection) -> None:
@@ -467,6 +516,11 @@ def create_app(
         elif took > SLOW:
             book.note("info", "app", f"Slow: {_what(request)}", details)
         return response
+
+    @app.exception_handler(HelperMissing)
+    @app.exception_handler(HelperFailed)
+    async def no_help(_: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=503)
 
     @app.exception_handler(DatabaseUnavailable)
     async def database_unavailable(_: Request, exc: DatabaseUnavailable) -> JSONResponse:
@@ -753,11 +807,6 @@ def create_app(
         await news.set_search_names(database.pool, symbol, list(dict.fromkeys(names)))
         return await news_names(symbol)
 
-    @app.post("/news/alerts")
-    async def take_alerts() -> list[news.Headline]:
-        """The main window shows these. Each one is given only once."""
-        return await urgent.take()
-
     @app.get("/news/{news_id}")
     async def news_story(news_id: int) -> reading.Article:
         if (found := await reading.article(database.pool, linker.index, news_id)) is None:
@@ -816,13 +865,6 @@ def create_app(
     @app.get("/calendar/marks")
     async def chart_marks(symbol: str, start: AwareDatetime) -> list[events.Event]:
         return await agenda.marks(database.pool, await instrument_of(symbol), start)
-
-    @app.post("/calendar/alerts")
-    async def take_calendar_alerts() -> list[Alert]:
-        """The main window shows these. Each one is given only once."""
-        ready = [*reporter.ready, *explaining.ready]
-        reporter.ready, explaining.ready = [], []
-        return [*await calendar_alerts.take(), *await macro_alerts.take(), *ready]
 
     @app.get("/calendar/{event_id}")
     async def event_details(event_id: str) -> events.Details:
@@ -997,16 +1039,11 @@ def create_app(
                 if version != prices.version or now - checked > STATUS_SECONDS:
                     version, checked = prices.version, now
                     snapshot = prices.snapshot()
-                    snapshot.news, snapshot.alerts = collector.version, urgent.waiting
+                    snapshot.news = collector.version
                     snapshot.calendar = calendar.version + calendar_sources.version
-                    snapshot.calendar_alerts = (
-                        calendar_alerts.waiting
-                        + macro_alerts.waiting
-                        + len(reporter.ready)
-                        + len(explaining.ready)
-                    )
+                    snapshot.bell, snapshot.unseen = bell.newest, bell.unseen
                     snapshot.macro = macro_sources.version
-                    snapshot.notices, snapshot.work = work.waiting, work.summary
+                    snapshot.work = work.summary
                     snapshot.problem = any(t.state == "error" for t in work.list)
                     message = snapshot.model_dump_json()
                     if message != sent:
@@ -1088,10 +1125,13 @@ def create_app(
             raise HTTPException(422, "Unknown time zone.")
         return await work.history(timezone)
 
-    @app.post("/tasks/notices")
-    async def take_notices() -> list[tasks.Notice]:
-        """The main window lets Windows show them. Each one is given only once."""
-        return work.take_notices()
+    @app.get("/bell")
+    async def list_notifications() -> list[Notification]:
+        return await bell.list()
+
+    @app.post("/bell/seen")
+    async def mark_notifications_seen(last: Annotated[int, Body(embed=True)]) -> None:
+        await bell.mark_seen(last)
 
     @app.post("/tasks/{task_id}/run")
     async def run_task(task_id: str) -> None:
@@ -1138,16 +1178,86 @@ def create_app(
     def open_backup_folder() -> None:
         backup.open_folder()
 
+    @app.post("/backups/{name}/ticket")
+    def ticket_for_backup(name: str) -> str:
+        """A download of the browser cannot send the token, so it gets a path only for this."""
+        if (file := backup.file(name)) is None:
+            raise HTTPException(404, "This backup is not there any more.")
+        now = time.monotonic()
+        for old in [t for t, (_, until) in tickets.items() if until < now]:
+            del tickets[old]
+        ticket = secrets.token_urlsafe(24)
+        tickets[ticket] = file, now + TICKET_SECONDS
+        return f"/backups/file/{ticket}"
+
+    async def send_backup(request: Request) -> Response:
+        file, until = tickets.get(request.path_params["ticket"], (None, 0))
+        if file is None or until < time.monotonic() or not file.is_file():
+            return PlainTextResponse("Press the download button again.", 404)
+        return FileResponse(file, filename=file.name, headers={"Cache-Control": "no-store"})
+
+    app.add_route("/backups/file/{ticket}", send_backup)  # without the token
+
+    @app.get("/restore")
+    async def restore_status() -> RestoreStatus:
+        return await restore.status()
+
+    @app.put("/restore/file", status_code=202)
+    async def bring_back(request: Request, background: BackgroundTasks) -> None:
+        """The body is the file. It is loaded beside the data that is in use."""
+        size = int(request.headers.get("content-length", 0))
+        if await asyncio.to_thread(laptop.disk_free) < size * GROWS + SPACE_LEFT:
+            raise HTTPException(507, "There is too little space on this laptop for this backup.")
+        if not restore.claim():
+            raise HTTPException(409, "A backup is being brought back already.")
+        try:
+            restore.upload.parent.mkdir(parents=True, exist_ok=True)
+            with restore.upload.open("wb") as file:
+                async for piece in request.stream():
+                    await asyncio.to_thread(file.write, piece)
+        except BaseException as exc:
+            restore.give_up()
+            if isinstance(exc, OSError):
+                raise HTTPException(507, "The file could not be saved on this laptop.") from None
+            raise
+        background.add_task(restore.begin, restore.upload)
+
+    @app.post("/restore/use")
+    async def use_backup() -> None:
+        """The app ends in here, and Docker starts it again with the other data."""
+        if not await restore.use():
+            raise HTTPException(409, "There is no backup that is ready.")
+
+    @app.delete("/restore")
+    async def forget_backup() -> None:
+        await restore.cancel()
+
+    @app.post("/restore/kept/{name}/use")
+    async def go_back(name: str) -> None:
+        if not await restore.go_back(name):
+            raise HTTPException(404, "This data is not there any more.")
+
+    @app.delete("/restore/kept/{name}")
+    async def delete_kept(name: str) -> None:
+        if not await restore.delete(name):
+            raise HTTPException(404, "This data is not there any more.")
+
+    @app.get("/choices")
+    async def load_choices() -> choices.Choices:
+        return await choices.load(database.pool)
+
+    @app.put("/choices")
+    async def save_choices(changes: choices.Changes) -> datetime:
+        return await choices.save(database.pool, changes)
+
     @app.get("/clouds")
     def list_clouds() -> list[Cloud]:
-        return clouds()
+        return laptop.clouds()
 
     @app.post("/clouds/google/open")
     def open_google_drive() -> None:
-        """Google's own program, where the user signs in. The app never sees that."""
-        if (program := google_program()) is None:
+        if not laptop.open_google():
             raise HTTPException(404, "Google Drive is not installed on this laptop.")
-        os.startfile(program)  # noqa: S606
 
     # Plain `def` endpoints run in a thread, so Credential Manager never blocks the event loop.
     @app.get("/credentials")
@@ -1194,4 +1304,6 @@ def create_app(
 
     closing.add_routes(app, brokers, database)
     start_screen.add_routes(app)
+    if config.pages:
+        return pages(config.pages, config.api_token.get_secret_value(), app)
     return app

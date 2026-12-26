@@ -277,6 +277,59 @@ async def test_older_crypto_news_is_loaded_day_by_day(database):
     assert asked == []
 
 
+async def test_the_news_of_days_without_the_app_are_loaded(database):
+    asked, fails = [], []
+
+    def answer(request):
+        if fails:
+            return httpx.Response(fails.pop())
+        asked.append(request.url.params["q"])
+        return httpx.Response(200, content=b"<rss/>")
+
+    async def seen():
+        return await database.pool.fetchrow(
+            "SELECT back_to, done FROM news_history WHERE source = $1", news.SEEN
+        )
+
+    now = datetime.now(UTC)
+    count = await database.pool.fetchval("SELECT count(*) FROM instruments WHERE in_watchlist")
+    groups = -(-(count + 1) // news.AT_ONCE)
+    await database.pool.execute(
+        "INSERT INTO news_history VALUES ($1, $2, true)", news.SEEN, now - timedelta(days=7)
+    )
+    async with client(answer) as c:
+        stopped = news.News(database)  # after a week, but it is closed again soon
+        stopped._ask_for_older_crypto = nothing_older
+        for _ in range(6):
+            await stopped._ask_google(c)
+        assert (await seen())["done"] is False
+        assert await stopped.older_progress() == (0, 7)
+
+        asked.clear()
+        collector = news.News(database)
+        collector._ask_for_older_crypto = nothing_older
+        fails.append(503)
+        with pytest.raises(news.SourceFailed):
+            await collector._ask_google(c)
+        for _ in range(20 * groups):
+            await collector._ask_google(c)
+    missed = [q.split("after:")[1] for q in asked if "after:" in q]
+    days = [(now - timedelta(days=n)).date() for n in range(1, 8)]  # the newest first
+    assert missed == [f"{d} before:{d + timedelta(days=1)}" for d in days for _ in range(groups)]
+    assert (await seen())["done"]
+    assert (await seen())["back_to"] >= now
+
+    # A night of sleep: everything has its turn with a whole day again.
+    asked.clear()
+    collector._asked_at -= timedelta(hours=9)
+    woke = collector._woke
+    async with client(answer) as c:
+        for _ in range(groups):
+            await collector._ask_google(c)
+    assert all(q.endswith("when:1d") for q in asked)
+    assert woke.is_set(), "the older pages of the feeds are looked at again too"
+
+
 def page_of_feed(first, hours):
     """Ten items, each this many hours older than the one before."""
     items = b""

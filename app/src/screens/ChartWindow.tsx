@@ -16,6 +16,7 @@ import { TickPrice } from "@/components/TickPrice";
 import { Shapes } from "@/components/Shapes";
 import { api, type Indicator, type Instrument, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
 import { TIMEFRAMES } from "@/lib/bars";
+import { chartPath, onBack, show } from "@/lib/address";
 import { applyLook } from "@/lib/look";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, stateText } from "@/lib/quotes";
 import { formatTime, systemTimezone } from "@/lib/time";
@@ -32,10 +33,16 @@ function useSame<T>(): [T | null, (next: T) => void] {
 }
 
 /** The charts, in a window of their own: tabs with one to four charts each. */
-export function ChartWindow() {
-  const tabs = useTabs();
-  const { shown, changeCell, activate } = tabs;
+export function ChartWindow({ symbol: first }: { symbol: string | null }) {
+  const tabs = useTabs(first);
+  const { shown, changeCell, activate, openChart } = tabs;
   const cell = shown && activeCell(shown);
+  const symbol = cell?.symbol;
+  useEffect(() => {
+    document.title = symbol ? `${symbol} chart · Macro Terminal` : "Charts · Macro Terminal";
+    show(symbol ? chartPath(symbol) : "/chart", "replace");
+  }, [symbol]);
+  useEffect(() => onBack((page) => page.kind === "chart" && page.symbol && openChart(page.symbol)), [openChart]);
   const live = useLive(cell?.symbol ?? "");
   const [instruments, setInstruments] = useSame<Instrument[]>();
   const [settings, setSettings] = useSame<Settings>();
@@ -76,6 +83,13 @@ export function ChartWindow() {
       ignore();
     };
   }, [setInstruments, setSettings, setIndicators]);
+
+  // An address typed by hand can have small letters.
+  const typed = instruments && symbol && !instruments.some((i) => i.symbol === symbol)
+    ? instruments.find((i) => i.symbol.toUpperCase() === symbol.toUpperCase())?.symbol : undefined;
+  useEffect(() => {
+    if (typed && shown && cell) changeCell(shown.key, cell.key, { symbol: typed });
+  }, [typed, shown, cell, changeCell]);
 
   // Tabs that were on screen before keep their place and zoom. The oldest of them are let go.
   const recent = useRef<string[]>([]);

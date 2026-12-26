@@ -17,8 +17,8 @@ export function Waiting({ againAt, doing, onSmall, onStop }: Props) {
       <p className="font-semibold text-primary">{doing ? "It is being written now" : "Waiting for a strong model"}</p>
       <p className="mt-1 text-muted-foreground">
         {doing
-          ? `${doing}. Windows tells you when it is ready.`
-          : `The strong models are busy or have done their work for today. ${againAt ? `The app asks again at ${formatShort(againAt, systemTimezone)}. ` : ""}The report is then written by itself, and Windows tells you. It also goes on after a restart. The small model can write now, but it is simpler and more often wrong.`}
+          ? `${doing}. An alert tells you when it is ready.`
+          : `The strong models are busy or have done their work for today. ${againAt ? `The app asks again at ${formatShort(againAt, systemTimezone)}. ` : ""}The report is then written by itself, and an alert tells you. It also goes on after a restart. The small model can write now, but it is simpler and more often wrong.`}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="outline" onClick={onSmall}>Small model, now</Button>

@@ -1,6 +1,6 @@
 # Macro Terminal
 
-A desktop terminal for following macro-driven markets on Windows 11. It is being built to bring prices, news, the economic calendar, macro data and a personal research library into one keyboard-driven window, with everything stored in a database on your own computer.
+A terminal in your browser for following macro-driven markets on Windows 11. It is being built to bring prices, news, the economic calendar, macro data and a personal research library into one keyboard-driven place, with everything running and stored on your own computer.
 
 ![Macro Terminal showing live prices in the watchlist, and the US 500 with its change today, this week and this month](docs/screenshot.png)
 
@@ -14,7 +14,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 
 ## What works today
 
-- Desktop app with a terminal theme and a command bar: press Ctrl+K, type an instrument (`GOLD`, `Nvidia`) or a screen (`SET`), then Enter
+- A web app that only your computer can open, with a command bar: press Ctrl+K, type an instrument (`GOLD`, `Nvidia`) or a screen (`SET`), then Enter
 - Watchlist of 13 instruments (metals, oil, indices, forex) plus the US dollar index and the US 10-year yield for reference. Search in the command bar, or click "+ Click to add…", to add any of the 9,000 currencies, metals, energies, indices, shares and cryptocurrencies that IC Markets offers
 - Live quotes for all of them, with open, high, low and close of today, the gain or loss of today, this week and this month in points and percent, and a clear mark when a price is late, idle or no longer updating
 - "open chart" next to the instrument opens its price chart with volume in the chart window, in 15 timeframes from 1 minute to 1 month. The newest candle moves with the live price and counts down to its close, and older ones load while scrolling back
@@ -32,16 +32,18 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - News found by the names newspapers use, whatever the symbol is, with room for names of your own
 - Sentiment of each item for each instrument: a stronger dollar is good for `USDJPY` and bad for gold
 - Comments in Urdu that explain why news may move a price: hover over a sentiment
-- Windows notifications with sound for urgent news, such as a central bank decision
+- Notifications with sound for urgent news, such as a central bank decision
 - Economic calendar of nine currencies with results, forecasts, explanations and how prices moved after earlier results, also in the header, on the charts and as notifications
 - A Macro screen: key figures of the American economy, the chances of the next Fed decisions, positions of big traders, a comparison of nine countries, and measured relations between markets
 - Reports by AI models about the economy and the instruments you choose, and about a single figure, result or COT report, with your own questions
 - A choice of which free AI model does which job, with the use of its daily limit
 - Translation of news into over 80 languages, in a window with Google Translate
 - One click starts everything: the app checks its own packages, starts Docker, the database and MetaTrader 5, and shows each step until prices are there. It closes again only what it started
-- It goes on beside the clock when its window is closed, and can start with Windows
+- It goes on when its page is closed, and can start with Windows
 - A list of all background tasks with progress, speed, time left, pause and "Run now", and what they did in the last 7 days. Windows says when one has stopped for long
-- A full backup of the database every Sunday, on this laptop and in Google Drive, OneDrive or Dropbox
+- One button downloads a complete, checked backup as one file, and another brings one back. A copy is also made every Sunday, on this laptop and in Google Drive, OneDrive or Dropbox
+- News of days on which the computer was off is loaded at the next start, for up to 30 days
+- A bell with all alerts of the last 90 days
 - A closed market says why and when it opens again
 - A log of what the app did, with filters and a report to copy, and without private details
 - Newer releases are taken from GitHub with one click
@@ -72,48 +74,36 @@ Indicators of your own, written in Python, come later.
 
 ## Built with
 
-Tauri 2 (Rust) · React, TypeScript and Tailwind CSS · [Lightweight Charts](https://www.tradingview.com/lightweight-charts/) by [TradingView](https://www.tradingview.com/) · Python 3.14 and FastAPI · PostgreSQL 17, TimescaleDB and pgvector in Docker · MetaTrader 5
+React, TypeScript and Tailwind CSS · [Lightweight Charts](https://www.tradingview.com/lightweight-charts/) by [TradingView](https://www.tradingview.com/) · Python 3.14 and FastAPI · PostgreSQL 17, TimescaleDB and pgvector, all in Docker · MetaTrader 5
 
 ## Run it
 
-First time only:
+**[Set it up on a computer, step by step](docs/SET-UP.md)**, written for everybody.
 
-```powershell
-.\scripts\setup.ps1
-```
+In short: install Docker Desktop, uv, Git and the MetaTrader 5 of IC Markets, clone this repository, and double-click `Start Macro Terminal.cmd`. It writes `.env` with random passwords, builds the app in Docker the first time, starts it, and stays open as the connection to MetaTrader 5. The app is then at **http://localhost:8420**, which only this computer can open.
 
-Every day:
+It runs on Windows only, because MetaTrader 5 does.
 
-```powershell
-.\scripts\dev.ps1
-```
+| Address | Shows |
+| --- | --- |
+| `/` | The markets |
+| `/news`, `/calendar`, `/macro`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
+| `/chart/GOLD` | The charts, with gold on top |
+| `/instrument/GOLD` | The page of an instrument. `?broker` is added when it is not in the watchlist |
 
-The first launch compiles the Rust shell and takes several minutes. Later launches take seconds. The app that you build starts Docker Desktop by itself; `dev.ps1` needs it running.
+### What runs where
 
-To build an app you can start from the Start menu:
+| Part | Where | Memory, measured |
+| --- | --- | --- |
+| The app: interface, API, news, models | Docker, container `macro-terminal-app` | About 160 MB |
+| The database | Docker, container `macro-terminal-db` | About 0.4 GB, and up to about 1.5 GB of stored prices kept ready. Linux uses free memory on top of that as a cache and gives it back |
+| The connection to MetaTrader 5, the saved keys, the cloud folders | Windows, `Start Macro Terminal.cmd` | About 60 MB |
 
-```powershell
-pnpm --dir app tauri build
-```
+The limit that Docker shows (half of the memory of the computer) is what it may use at most, not what it uses.
 
-The installer is written to `app\src-tauri\target\release\bundle\nsis`. The installed app still uses the Python backend in this folder, so keep the folder where it is. If you move it, run `setup.ps1` and build again.
+### The desktop app
 
-## Prerequisites
-
-| Tool | Install | What it changes | Undo |
-| --- | --- | --- | --- |
-| WSL2 | `wsl --install` (admin, restart) | Turns on a Windows feature that Docker needs | `wsl --uninstall` |
-| Docker Desktop | `winget install Docker.DockerDesktop` | Runs the database container | `winget uninstall Docker.DockerDesktop` |
-| uv | `winget install astral-sh.uv` | Manages Python 3.14 and its packages | `winget uninstall astral-sh.uv` |
-| Node.js LTS | `winget install OpenJS.NodeJS.LTS` | Builds the interface | `winget uninstall OpenJS.NodeJS.LTS` |
-| pnpm | `npm install -g pnpm` | Installs interface packages | `npm uninstall -g pnpm` |
-| Rust | `winget install Rustlang.Rustup` | Adds `.cargo` and `.rustup` to your user folder | `rustup self uninstall` |
-| C++ Build Tools | See below (admin) | Adds the Microsoft linker that Rust needs, about 5–7 GB | `winget uninstall Microsoft.VisualStudio.2022.BuildTools` |
-| MetaTrader 5 of IC Markets | [Official installer](https://www.icmarkets.com/global/en/forex-trading-platform-metatrader/metatrader-5) (admin) | Supplies prices. Log in inside it. The investor password is enough, and cannot trade | Windows Settings > Apps |
-
-```powershell
-winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
+The Tauri app in `app/src-tauri` still works, but it is not developed any further. It needs Node.js, pnpm, Rust and the C++ Build Tools, `scripts/setup.ps1` once, and `scripts/dev.ps1`. Never run it together with the web app: both would write into the same database.
 
 ## Layout
 
@@ -123,18 +113,18 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 | `app/src-tauri` | Desktop shell in Rust: opens the window and starts the backend |
 | `backend/macro_terminal` | Python backend (FastAPI) |
 | `backend/macro_terminal/migrations` | Database schema, applied automatically at startup |
-| `scripts` | Setup and run scripts |
+| `docs` | The set-up guide and pictures |
+| `scripts` | Scripts of the desktop app |
 
 ## How it fits together
 
-- The shell checks the Python packages against `uv.lock`, installs what is missing, and starts the backend again if it stops.
-- The shell starts the backend on a free local port with a new random token each launch. The backend rejects any request without that token, and it exits by itself when the app closes or crashes.
-- The database listens on `127.0.0.1` only, on port 5434 or the next free one. `setup.ps1` writes the port and a random password into `.env`. It is separate from any other PostgreSQL on this laptop.
-- The charts have a window of their own, which can only talk to the backend. All its charts share one connection for live prices, and a tab that is not on screen loads and draws nothing.
-- The X of the main window only hides it. "Quit", with a right click on the icon beside the clock, or `macro-terminal.exe --quit`, ends the app. Only one copy runs at a time: starting it again shows its window.
-- If the database cannot be reached, the app starts Docker Desktop and the container, and says so if that is not possible. When it ends, it stops both if it had started them and no other container is running.
-- Most prices come from MetaTrader 5. The app opens it at the start and closes it at the end, unless you had opened it yourself. It connects only to the copy in `C:\Program Files\MetaTrader 5 IC Markets Global` (set `MT_ICMARKETS_TERMINAL` in `.env` to change that), and it never places orders.
+- The app in Docker serves the interface and, below `/api`, its API. The page carries a random token, new at each start, and the API rejects every request without it. Other websites cannot read it.
+- The app in Docker has no rights in the system, a read-only file system, and no way to the other files of the computer except the folder of the backups.
+- `Start Macro Terminal.cmd` runs `backend/macro_terminal/helper.py` on Windows. The app asks it for what only Windows can do: MetaTrader 5, the keys in Windows Credential Manager, the calendar files and the cloud folders. It listens on this computer only and answers only with the token in `.env`. The login of the broker never leaves Windows.
+- The database listens on `127.0.0.1` only, on port 5434 or the next free one. `.env` has the port and a random password. It is separate from any other PostgreSQL on the computer.
+- Most prices come from MetaTrader 5. It connects only to the copy in `C:\Program Files\MetaTrader 5 IC Markets Global` (set `MT_ICMARKETS_TERMINAL` in `.env` to change that), and never places orders.
 - An IC Markets login can be saved in Settings for when its MetaTrader 5 is not logged in by itself. It is kept in Windows Credential Manager. A password that can trade is removed again, and a refused login is not tried again by itself.
+- Open charts, their indicators and similar choices are kept in the browser and copied into the database, so another browser and a restored backup show the same.
 - To change the schema, add a new numbered file in `migrations`. Never edit one that has already run: the backend checks and refuses to start with it.
 
 ## Price data and its limits
@@ -172,7 +162,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 - Sentiment and "urgent" come from Gemini Decision 2, a free AI model of Google AI Studio that needs your free API key. While it is not available, Jev takes over, a model that OpenCode Zen offers free for a limited time, with a key of its own. The headline, up to 12,000 letters of the text and the instruments are sent there. Both can be wrong. New items about the watchlist go first, and then the stored ones. Without a key there is no sentiment, and "urgent" comes from rules about words. It can be switched off under "Sources" in the News screen.
 - The comments come from other free models of Google, with the same key, and each one names its model. Only news with a clear effect on the watchlist gets one, new items first, then slowly those of the last 2 days. Older ones are explained when they are opened. Websites with the same story share a comment. They read the whole article, from the database or from its link. Where there is no text, the comment is marked "Only the headline was read". Google may use what is sent to its free models to improve its products. Ratings and comments are kept in the database, so each item is asked about only once. They can be switched off under "Sources" too.
 - "Translate to" sends the headline and text of that item to Google, only when it is clicked.
-- News is collected while the app is running, also when its window is hidden. What was published while it was closed is only found if a source still lists it.
+- News is collected while the app is running, also when its window is hidden. What was published while it was off is looked for at the next start, for up to 30 days: about each instrument in Google News (up to 100 headlines for three instruments a day), in the older pages of the crypto sites, and in Finnhub for American companies. The other feeds list only their newest items, so some of it is not found.
 
 ## Calendar, macro data and their limits
 
@@ -191,28 +181,24 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools --override "--quiet -
 | Database password | `.env` | Never (ignored) |
 | Database | Docker volume `macro-terminal_db-data` | Never |
 | Backups | `Macro Terminal backups` in your user folder, and in the cloud folder you choose in Settings | Never |
-| Log of the app | Database, table `app_log`: 30 days, and problems 90 days. While the database is not there, it waits in the folder of the backend log | Never |
-| Backend log | `%LOCALAPPDATA%\local.macroterminal.app\logs\backend.log` | Never |
+| Log of the app | Database, table `app_log`: 30 days, and problems 90 days. While the database is not there, it waits in the Docker volume `macro-terminal_app-data` | Never |
+| Log of the start window | `data\helper.log` in this folder | Never |
 
 `docker compose down` stops the database and keeps the data. **`docker compose down -v` permanently deletes it.** If you delete `.env`, the generated password no longer matches the existing database, so keep a copy of it with your backups.
 
 ### Backups
 
-Everything in the database is saved every Sunday at noon, or at the next start (about 400 MB). The last 2 copies are kept, with a text file that says how to bring them back. Before a new version changes the tables, one more copy is made on this laptop. The program itself is not in them, because it is here on GitHub. The app never signs in to a cloud: it puts the files into the folder of Google Drive, OneDrive or Dropbox, and their own program uploads them. The files have no password. API keys and logins are not in them.
+Settings > System and backup > **Download a new backup** saves the whole database as it is at that moment, reads the file again from the first to the last byte, and gives it to the browser as one zip (about 430 MB). It has everything: prices, news, ratings, comments, drawings, charts, settings and the log, a list of how many rows each table had, and a text that says how to bring it back. It has no password. API keys and logins are not in it.
 
-Settings, System and backup, shows this folder and opens it, so that you can also drag the newest file to the website of a cloud. "Back up now" makes a copy at once.
+**Bring back a backup** loads such a file into a new database beside the present one, counts every table again, and uses it only when you agree. The data from before is kept until you delete it, and you can go back to it.
 
-To bring the newest backup back:
+A copy is also made every Sunday at noon, or at the next start, in `Macro Terminal backups` in your user folder. The last 2 are kept. With OneDrive, Dropbox or Google Drive for desktop it can also go to their folder. Before a new version changes the tables, one more copy is made.
 
-```powershell
-uv run --project backend --directory backend python -m macro_terminal.restore
-```
-
-It makes a new database and never changes the one in use. At the end it says how to let the app use it. For a backup in the cloud, add its folder to the command.
+Without the page: `uv run --project backend --directory backend python -m macro_terminal.restore FILE`, while the app is stopped.
 
 ### Updates
 
-When a newer release is on GitHub, "Update now" in Settings, System and backup, moves this folder to it and builds the app. It refuses if the folder has changes or commits of its own. If a step fails, everything is put back.
+When a newer release is on GitHub, "Update now" in Settings > System and backup moves this folder to it and builds the app. It refuses if the folder has changes or commits of its own. If a step fails, everything is put back.
 
 ## Tests
 
@@ -222,11 +208,7 @@ uv run --project backend --directory backend pytest
 
 The database must be running. Tests create and drop their own temporary databases and use a fake credential store, so your data and keys are not touched.
 
-To see the interface in a normal browser at http://localhost:1420:
-
-```powershell
-.\scripts\dev-browser.ps1
-```
+To work on the interface with live reload at http://localhost:1420, stop the web app first and run `scripts/dev-browser.ps1`.
 
 ## Data and disclaimer
 

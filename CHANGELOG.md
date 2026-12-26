@@ -18,17 +18,26 @@ A new, soft look, and a start and a close that show what the app is doing.
 - Focus mode (Ctrl+Shift+F): only the screen or the charts.
 - Shapes of what is coming while something loads.
 - Daily prices for the coming predictions: every share of the Nasdaq 100 since 2007, also those that left the index, 21 stock indices, and what moves them, such as yields, the dollar and expected volatility. They are kept apart from the charts and updated each evening by a task of its own.
+- The app as a web page: it runs in Docker, at http://localhost:8420, and only this computer can open it. "Start Macro Terminal" opens a small window on Windows that sets everything up the first time, and connects the app to MetaTrader 5 and to the keys in Windows Credential Manager. The broker login never leaves Windows.
+- An address for each screen, such as `/chart/GOLD` and `/instrument/GOLD`, so that Back, bookmarks and links work.
+- "Download a new backup": one checked file with everything, also the open charts and their indicators.
+- "Bring back a backup": the file is loaded and counted beside the present data, which is kept until you delete it.
+- News of days on which the app was off, or the laptop slept, is looked for at the next start.
+- A [set-up guide](docs/SET-UP.md) for a new computer.
+- A bell with all alerts of the last 90 days, also those that came while no page was open. New ones are shown by the browser, or in the corner of the page if the browser may not.
 
 ### Changed
 
 - Softer colours, rounded panels and soft shadows on every screen, and the Inter font.
 - Blue is the new accent. Amber, orange and green stay in Settings.
 - The app's icon is blue.
+- Charts open faster: the database looks only at the years it needs, and not at every quarter since 1970.
 
 ### Fixed
 
 - The app waits while Docker Desktop updates itself. It opened Docker too early before, and then Docker did not start any more.
 - An article whose website names an unknown text encoding is read. Before, the app tried it again without end.
+- Quit closes MetaTrader 5 for good. When it was slow to close, the app could connect meanwhile and so open it again.
 - New candles are saved again after MetaTrader 5 restarts by itself. Before, only live prices came back, and candles stayed behind until the app was restarted.
 
 ## [0.5.1] - 2026-12-26

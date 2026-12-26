@@ -6,9 +6,9 @@ history is loaded in small steps.
 """
 
 import asyncio
+import contextlib
 import logging
 import math
-import shutil
 import time
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable
@@ -20,9 +20,9 @@ from pydantic import BaseModel
 
 from . import history, hours
 from .candles import STEPS, Candle, ServerClock, server_to_utc, utc_to_server
-from .config import PROJECT_ROOT
 from .database import Database, DatabaseUnavailable
 from .history import Older, Series
+from .laptop import Laptop
 from .mt5 import Mt5Link, Mt5Program, Mt5RequestFailed, Mt5Unavailable
 from .settings import load_settings
 from .yahoo import WINDOW as YAHOO_WINDOW
@@ -173,10 +173,9 @@ class Snapshot(BaseModel):
     history: HistoryStatus
     news: int = 0  # goes up when there is news to show
     calendar: int = 0  # and this for the calendar
-    alerts: int = 0  # urgent news that waits to be shown by Windows
+    bell: int = 0  # the id of the newest alert
+    unseen: int = 0  # how many alerts were not looked at yet
     macro: int = 0  # and for the Macro screen
-    calendar_alerts: int = 0  # the same about the calendar
-    notices: int = 0  # and problems of the background tasks
     work: str = ""  # what goes on in the background, in a few words
     problem: bool = False  # `work` is about something that has stopped
 
@@ -418,6 +417,7 @@ class Broker:
         self.unselected: set[str] = set()  # not yet in MT5's Market Watch
         self.open_until = self.opening_until = 0.0
         self.request_started: float | None = None
+        self.ended = False
 
     def snapshot(self) -> BrokerStatus:
         status, started = self.status, self.request_started
@@ -428,6 +428,12 @@ class Broker:
             )
         return BrokerStatus(id=self.id, name=self.name, **status.model_dump())
 
+    def give_up(self) -> None:
+        """The app is ending: MT5 is not opened or connected any more."""
+        self.ended, self.open_until = True, 0.0
+        for link in (self.quote_link, self.history_link, self.look_link):
+            link.ended = True
+
     async def stop(self) -> None:
         await self.quote_link.stop()
         await self.history_link.stop()
@@ -435,8 +441,15 @@ class Broker:
 
 
 class Prices:
-    def __init__(self, database: Database, brokers: list[Broker], yahoo: Yahoo) -> None:
+    def __init__(
+        self,
+        database: Database,
+        brokers: list[Broker],
+        yahoo: Yahoo,
+        laptop: Laptop | None = None,
+    ) -> None:
         """New instruments come from the first broker."""
+        self._laptop = laptop or Laptop()
         self._database = database
         self._brokers = {b.id: b for b in brokers}
         self._main = brokers[0]
@@ -557,7 +570,9 @@ class Prices:
         while True:
             await self._read_closes()
             await self._look_at_hours()
-            self.low_space = shutil.disk_usage(PROJECT_ROOT).free < KEEP_FREE
+            with contextlib.suppress(OSError):  # the helper on Windows may not answer
+                free = await asyncio.to_thread(self._laptop.disk_free)
+                self.low_space = free < KEEP_FREE
             await asyncio.sleep(CLOSES_SECONDS)
 
     async def _look_at_hours(self) -> None:
@@ -939,6 +954,8 @@ class Prices:
                 log.warning("%s did not give quotes (%s)", broker.name, exc)
                 await asyncio.sleep(5)
             except Mt5Unavailable as exc:
+                if broker.ended:
+                    await asyncio.Event().wait()  # until the app cancels it
                 now = time.monotonic()
                 if exc.state == "closed" and now < broker.open_until and not program.opened:
                     log.info("opening MetaTrader 5 of %s", broker.name)
@@ -1001,6 +1018,8 @@ class Prices:
                 if not worked:
                     await asyncio.sleep(0.5)
             except Mt5Unavailable as exc:
+                if broker.ended:
+                    await asyncio.Event().wait()
                 log.warning("%s, history: %s", broker.name, exc)
                 loader.current = None
                 await asyncio.sleep({"closed": 3, "busy": 30, "error": 10}[exc.state])

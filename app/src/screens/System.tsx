@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { api, type BackupFolder, type Cloud, type Health, type ProgramUpdate, type Settings, type Update } from "@/lib/api";
+import { api, type Cloud, type Health, type ProgramUpdate, type Settings, type Update } from "@/lib/api";
 
 const GET_GOOGLE_DRIVE = "https://www.google.com/drive/download/";
 
@@ -25,75 +25,6 @@ export function StartWithWindows({ onError }: { onError: (message: string) => vo
       <input type="checkbox" checked={on} disabled={!isTauri()} onChange={(e) => void change(e.target.checked)} className="size-4 accent-primary" />
       Start with Windows, hidden beside the clock
     </label>
-  );
-}
-
-const megabytes = (bytes: number) => `${Math.round(bytes / 2 ** 20).toLocaleString("en-US")} MB`;
-
-/** The files on this laptop, to copy them somewhere by hand. */
-export function BackupFiles({ timezone, remind, onRemind, onError }: {
-  timezone: string;
-  remind: boolean;
-  onRemind: (on: boolean) => void;
-  onError: (message: string) => void;
-}) {
-  const [place, setPlace] = useState<BackupFolder | null>(null);
-  const [asked, setAsked] = useState(false);
-  const running = asked || !!place?.running;
-  const look = useCallback(() => api.backups().then((next) => {
-    setPlace(next);
-    if (next.running) setAsked(false);
-  }, () => undefined), []);
-  useEffect(() => {
-    void look();
-    const timer = window.setInterval(() => void look(), running ? 1000 : 4000);
-    return () => clearInterval(timer);
-  }, [look, running]);
-  async function start() {
-    setAsked(true);
-    try {
-      await api.runTask("backup");
-      await look();
-    } catch (e) {
-      onError((e as Error).message);
-    }
-    setAsked(false);
-  }
-  if (!place) return null;
-  return (
-    <div className="mb-6">
-      <p className="mb-2 text-muted-foreground">Folder of the backups on this laptop</p>
-      <p className="mb-3 select-all break-all rounded-md bg-background px-3 py-1.5">{place.folder}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => void api.openBackups().catch((e: Error) => onError(e.message))}>Open folder</Button>
-        <Button variant="outline" disabled={running} onClick={() => void start()}>{running ? "Saving…" : "Back up now"}</Button>
-        <span role="status" className={place.error && !running ? "text-destructive" : "text-muted-foreground"}>
-          {running ? `${place.doing || "Starting"}. This takes about a minute.` : place.error}
-        </span>
-      </div>
-      {place.files.length > 0 ? (
-        <ul aria-label="Backup files" className="mt-3 max-w-[100ch] divide-y border-y">
-          {place.files.map((f, n) => (
-            <li key={f.name} className="flex flex-wrap items-baseline gap-x-4 py-1.5">
-              <span className="min-w-0 flex-1 basis-64 break-all">{f.name}</span>
-              <span className="text-muted-foreground">
-                {new Date(f.made_at).toLocaleString("en-GB", { timeZone: timezone, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-              </span>
-              <span className="w-20 text-right">{megabytes(f.bytes)}</span>
-              <span className={cn("w-32", n === 0 ? "text-positive" : "text-muted-foreground")}>{n === 0 ? "Newest" : f.before_update ? "Before an update" : ""}</span>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="mt-3 text-muted-foreground">There is no backup yet.</p>}
-      <p className="mt-3 max-w-[70ch] text-muted-foreground">
-        To keep a copy in a cloud, drag the newest file from this folder to the website of your cloud, such as Google Drive. You
-        do not have to sign in anywhere in this app for that. The file has no password, so do not share it.
-      </p>
-      <label className="mt-3 flex items-center gap-3">
-        <input type="checkbox" checked={remind} onChange={(e) => onRemind(e.target.checked)} className="size-4 accent-primary" />
-        Tell me when the weekly backup is ready to be copied
-      </label>
-    </div>
   );
 }
 
@@ -157,10 +88,8 @@ export function BackupPlace({ chosen, onChoose, onError }: {
         </div>
       )}
       <p className="mt-3 max-w-[70ch] text-muted-foreground">
-        Everything in the database is saved every Sunday at noon, or at the next start: prices, news, ratings, comments,
-        drawings, settings and the log (about 400 MB). The last 2 copies are kept. The program itself is on GitHub, so it is
-        not in them. A text file beside them says how to bring everything back. The files have no password. API keys and
-        logins are never in them.
+        The weekly copy can also go into the folder of your cloud program, which uploads it. The files have no password, so do not
+        share them.
       </p>
     </>
   );

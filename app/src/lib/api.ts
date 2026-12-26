@@ -5,6 +5,7 @@ import type { Frames, Looks } from "@/chart/settings";
 import { askForChart, type Content } from "@/chart/tabs";
 import type { Shape, Tool } from "@/chart/tools";
 import { askForInstrument, type Which } from "@/lib/instrument";
+import { chartPath, instrumentPath, newsPath, openTab } from "@/lib/address";
 import { askForNews } from "@/lib/news";
 
 export type Health = {
@@ -40,7 +41,7 @@ export type Settings = {
   history_paused: boolean;
   /** News sources that are switched off. */
   news_off: string[];
-  /** Windows shows urgent news. */
+  /** Show urgent news. */
   alerts: boolean;
   /** Also very important news outside the watchlist. */
   alert_others: boolean;
@@ -51,7 +52,7 @@ export type Settings = {
   alert_morning: boolean;
   /** Chances of the Fed, big traders at an extreme, and stress. */
   alert_macro: boolean;
-  /** Windows says when a background task has stopped for long. */
+  /** Say when a background task has stopped for long. */
   alert_problems: boolean;
   alert_backup: boolean;
   /** For each job the models that the user chose. */
@@ -109,10 +110,20 @@ export type TaskHistory = {
   problems: { task: string; message: string; started_at: string; ended_at: string | null }[];
 };
 
+/** `rows` counts those of every table. */
+export type BackupContents = { made_at: string; newest_price: string | null; newest_news: string | null; rows: Record<string, number> };
+export type BackupFile = { name: string; made_at: string; bytes: number; before_update: boolean; contents: BackupContents | null };
+export type RestoreStatus = {
+  state: "none" | "working" | "ready" | "failed";
+  message: string;
+  contents: BackupContents | null;
+  /** The data that was in use before. */
+  kept: { name: string; until: string; bytes: number }[];
+};
 export type BackupFolder = {
   folder: string;
   /** The newest first. */
-  files: { name: string; made_at: string; bytes: number; before_update: boolean }[];
+  files: BackupFile[];
   running: boolean;
   doing: string;
   error: string;
@@ -176,12 +187,10 @@ export type Live = {
   calendar: number;
   /** And for the Macro screen. */
   macro: number;
-  /** Urgent news that waits to be shown by Windows. */
-  alerts: number;
-  /** Events of the calendar, which wait for the same. */
-  calendar_alerts: number;
-  /** And problems of the background tasks. */
-  notices: number;
+  /** The id of the newest alert. */
+  bell: number;
+  /** How many alerts were not looked at yet. */
+  unseen: number;
   /** What goes on in the background, in a few words. */
   work: string;
   /** `work` is about something that has stopped. */
@@ -240,7 +249,8 @@ export type AiJob = { id: string; name: string; about: string; kind: "text" | "r
 /** How often the ratings of one model were right. */
 export type RatingRecord = { model: string; after: "hour" | "day"; calls: number; days: number; right: number; average: number; luck: boolean; few: boolean };
 export type AiPage = { jobs: AiJob[]; models: AiModel[]; new_day_at: string; ratings: RatingRecord[] };
-export type CalendarAlert = { title: string; lines: string[]; event_id: string | null; macro: string | null };
+/** An alert, new or old. `about` says what a click opens. */
+export type Notification = { id: number; at: string; title: string; lines: string[]; about: string; seen: boolean };
 
 export type Past = { at: string; actual: number; forecast: number | null; text: string; forecast_text: string | null };
 export type Moves = { count: number; average: number; up: number };
@@ -516,11 +526,14 @@ export class BackendUnreachable extends Error {
 
 type Backend = { url: string; token: string };
 
-/** The desktop shell picks the port and token. In a plain browser they come from scripts/dev-browser.ps1. */
+/** The backend writes its token into the page that it serves. The desktop shell picks the port and
+ *  token itself, and in development they come from scripts/dev-browser.ps1. */
 async function locateBackend(): Promise<Backend> {
   if (isTauri()) return invoke<Backend>("backend");
+  const served = document.querySelector<HTMLMetaElement>('meta[name="mt-token"]');
+  if (served) return { url: `${location.origin}/api`, token: served.content };
   const { VITE_API_URL: url, VITE_API_TOKEN: token } = import.meta.env;
-  if (!url || !token) throw new Error("Open Macro Terminal as the desktop app, not in a browser.");
+  if (!url || !token) throw new Error("This page was not opened from Macro Terminal itself.");
   return { url, token };
 }
 
@@ -567,11 +580,36 @@ async function send<T>(method: string, path: string, body: unknown, seconds: num
     backend = undefined; // ask the shell again: it knows if the backend process has stopped
     throw new BackendUnreachable();
   }
+  // The app was started again, and has a new token and perhaps a new version of this page.
+  if (response.status === 401 && target.url === `${location.origin}/api`) location.reload();
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     throw new Error(typeof data?.detail === "string" ? data.detail : `Request failed (HTTP ${response.status}).`);
   }
   return data as T;
+}
+
+/** Sends a large file, and says how much of it is there (0 to 1). `fetch` cannot tell that. */
+async function upload(file: File, onSent: (part: number) => void) {
+  const target = await findBackend();
+  await new Promise<void>((done, failed) => {
+    const sending = new XMLHttpRequest();
+    sending.open("PUT", `${target.url}/restore/file`);
+    sending.setRequestHeader("X-MT-Token", target.token);
+    sending.upload.onprogress = (event) => onSent(event.loaded / (event.total || 1));
+    sending.onerror = () => failed(new BackendUnreachable());
+    sending.onload = () => {
+      if (sending.status < 300) return done();
+      let detail = `Request failed (HTTP ${sending.status}).`;
+      try {
+        detail = (JSON.parse(sending.responseText) as { detail?: string }).detail ?? detail;
+      } catch {
+        // No answer of the backend itself.
+      }
+      failed(new Error(detail));
+    };
+    sending.send(file);
+  });
 }
 
 const CHANGED = "changed";
@@ -623,9 +661,20 @@ export const api = {
   },
   logReport: () => request<{ text: string }>("GET", "/log/report"),
   noteError: (message: string, details: string) => request<null>("POST", "/log", { message, details }),
-  takeNotices: () => request<{ title: string; message: string; about: "tasks" | "backup" }[]>("POST", "/tasks/notices"),
+  notifications: () => request<Notification[]>("GET", "/bell"),
+  markNotificationsSeen: (last: number) => request<null>("POST", "/bell/seen", { last }),
   clouds: () => request<Cloud[]>("GET", "/clouds"),
   backups: () => request<BackupFolder>("GET", "/backups"),
+  /** Where the browser can download it. It is right for some minutes. */
+  backupAddress: async (name: string) => (await findBackend()).url + (await request<string>("POST", `/backups/${name}/ticket`)),
+  restore: () => request<RestoreStatus>("GET", "/restore"),
+  bringBack: upload,
+  useBackup: () => request<null>("POST", "/restore/use", undefined, 60),
+  forgetBackup: () => request<null>("DELETE", "/restore", undefined, 60),
+  goBackTo: (name: string) => request<null>("POST", `/restore/kept/${name}/use`, undefined, 60),
+  deleteKept: (name: string) => request<null>("DELETE", `/restore/kept/${name}`, undefined, 60),
+  choices: () => request<{ at: string | null; values: Record<string, string> }>("GET", "/choices"),
+  saveChoices: (values: Record<string, string>) => request<string>("PUT", "/choices", { values }),
   openBackups: () => request<null>("POST", "/backups/open"),
   openGoogleDrive: () => request<null>("POST", "/clouds/google/open"),
   programUpdate: () => request<ProgramUpdate>("GET", "/updates/program"),
@@ -693,7 +742,6 @@ export const api = {
   companyFigures: (which: Which) => request<CompanyFigures | null>("GET", `/instrument/figures?${queryOf(which)}`),
   newsNames: (symbol: string) => request<NewsNames>("GET", `/news/names?symbol=${encodeURIComponent(symbol)}`),
   saveNewsNames: (symbol: string, names: string[]) => request<NewsNames>("PUT", "/news/names", { symbol, names }),
-  takeAlerts: () => request<Headline[]>("POST", "/news/alerts"),
   newsSources: () => request<NewsSource[]>("GET", "/news/sources"),
   calendar: (start: Date, end: Date) =>
     request<{ events: CalendarEvent[]; problem: string }>(
@@ -721,7 +769,6 @@ export const api = {
   /** The important events for a chart of this instrument, the oldest first. */
   chartEvents: (symbol: string, start: Date) =>
     request<CalendarEvent[]>("GET", `/calendar/marks?${new URLSearchParams({ symbol, start: start.toISOString() })}`),
-  takeCalendarAlerts: () => request<CalendarAlert[]>("POST", "/calendar/alerts"),
   calendarEvent: (id: string) => request<EventDetails>("GET", `/calendar/${id}`),
   /** Written by an AI model when it is asked for the first time, which takes some seconds. */
   explainEvent: (id: string) => request<EventNote>("POST", `/calendar/${id}/note`, undefined, 120),
@@ -736,21 +783,21 @@ export const api = {
 export async function openChart(symbol: string) {
   askForChart(symbol);
   if (isTauri()) await invoke("open_charts");
-  else window.open("/?charts", "charts");
+  else openTab("charts", chartPath(symbol));
 }
 
 /** Show the news window, with this item if there is one, in the news of this instrument. */
 export async function openNews(id: number | null, symbol: string) {
   askForNews({ id, symbol });
   if (isTauri()) await invoke("open_news");
-  else window.open("/?news", "news");
+  else openTab("news", newsPath({ id, symbol }));
 }
 
 /** Show the window with one instrument. */
 export async function openInstrument(which: Which) {
   askForInstrument(which);
   if (isTauri()) await invoke("open_instrument");
-  else window.open("/?instrument", "instrument");
+  else openTab("instrument", instrumentPath(which));
 }
 
 /** The object from before when nothing in it changed, so that its chart does not have to look again. */
@@ -785,6 +832,7 @@ export function useLive(selected: string): Live | null {
     };
     async function connect() {
       try {
+        if (timer) await api.health(); // finds out when this page is too old
         const { url, token } = await findBackend();
         if (stopped) return;
         // A WebSocket cannot carry the token in a header, so it goes in as the subprotocol.

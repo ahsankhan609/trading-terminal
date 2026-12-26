@@ -1,0 +1,14 @@
+# Only what the Dockerfile names may reach the image. Never .env, keys, backups or data.
+*
+!app/package.json
+!app/pnpm-lock.yaml
+!app/index.html
+!app/tsconfig.json
+!app/vite.config.ts
+!app/components.json
+!app/src
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/macro_terminal
+!docker-compose.yml
+**/__pycache__

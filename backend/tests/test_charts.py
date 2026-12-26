@@ -48,6 +48,20 @@ async def test_pages_are_oldest_first_and_do_not_overlap(database, gold):
     assert [b[0] for b in older] == [start + 60 * i for i in range(6)]
 
 
+@pytest.mark.parametrize("complete", [False, True])
+async def test_candles_with_long_gaps_are_all_found(database, gold, complete):
+    """A page is first looked for in the time that it usually takes."""
+    daily = gold._replace(timeframe="1d")
+    far = [START - timedelta(days=d) for d in (9000, 4000, 3999, 400, 2, 1, 0)]
+    await history.save(database.pool, daily, [Candle(at, 1, 1, 1, 1, 1, None) for at in far])
+    await database.pool.execute("UPDATE history SET complete = $1", complete)
+    times = [int(at.timestamp()) for at in far]
+    for limit in (1, 3, 4, 6, 7, 100):
+        assert [b.time for b in await bars(database, daily, "1d", None, limit)] == times[-limit:]
+    assert [b.time for b in await bars(database, daily, "1d", far[3], 2)] == times[1:3]
+    assert await bars(database, daily, "1d", far[0], 5) == []
+
+
 async def test_calculated_timeframes(database, gold):
     await history.save(database.pool, gold, minutes(120))
     for timeframe, count in {"2m": 60, "3m": 40}.items():

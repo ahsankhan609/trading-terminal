@@ -93,8 +93,8 @@ export const askForChart = (symbol: string) => localStorage.setItem(ASKED, symbo
 
 const add = ({ tabs }: State, tab: Tab): State => ({ tabs: [...tabs, tab], shown: tab.key });
 
-/** The tabs of the chart window. They are saved with every change. */
-export function useTabs() {
+/** The tabs of the chart window, with `first` on top. They are saved with every change. */
+export function useTabs(first: string | null) {
   const [state, setState] = useState(savedTabs);
   useEffect(() => localStorage.setItem(TABS, JSON.stringify(state)), [state]);
 
@@ -102,10 +102,11 @@ export function useTabs() {
     setState((s) => ({ ...s, tabs: s.tabs.map((t) => (t.key === key ? make(t) : t)) }));
   }, []);
 
-  /** Shows the tab that has only this instrument, or a new one. */
+  /** Shows the tab that has only this instrument, or a new one. An address typed by hand can have small letters. */
   const openChart = useCallback((symbol: string) => {
     setState((s) => {
-      const open = s.tabs.find((t) => t.grid === "1" && !t.name && t.cells[0]!.symbol === symbol);
+      const same = (t: Tab) => t.cells[0]!.symbol.toUpperCase() === symbol.toUpperCase();
+      const open = s.tabs.find((t) => t.grid === "1" && !t.name && same(t));
       return open ? { ...s, shown: open.key } : add(s, newChart(symbol));
     });
   }, []);
@@ -117,10 +118,11 @@ export function useTabs() {
       localStorage.removeItem(ASKED);
       openChart(symbol);
     };
+    if (first) openChart(first);
     take();
     window.addEventListener("storage", take); // changes that another window made
     return () => window.removeEventListener("storage", take);
-  }, [openChart]);
+  }, [openChart, first]);
 
   /** Changes one chart, and the ones that go along with it. */
   const changeCell = useCallback(

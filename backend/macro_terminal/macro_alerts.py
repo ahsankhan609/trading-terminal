@@ -1,5 +1,5 @@
-"""What Windows should say about the economy: a jump of the Fed's chances, big traders at an
-extreme, and stress. The main window takes them together with the alerts of the calendar."""
+"""What to tell the user about the economy: a jump of the Fed's chances, big traders at an
+extreme, and stress. The bell takes them."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
@@ -69,10 +69,6 @@ class MacroAlerts:
         self._checked = -1
         self._due: list[tuple[str, Alert]] = []
         self.on = True
-
-    @property
-    def waiting(self) -> int:
-        return len(self._due) if self.on else 0
 
     async def run(self) -> None:
         """Run until cancelled."""

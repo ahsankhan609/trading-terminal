@@ -108,11 +108,6 @@ class Tasks:
         self._seen_at = datetime.now(UTC)
         return self.list
 
-    @property
-    def waiting(self) -> int:
-        """Notices that Windows should show."""
-        return len(self._notices)
-
     def tell(self, notice: Notice) -> None:
         self._notices.append(notice)
 

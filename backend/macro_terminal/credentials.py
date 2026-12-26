@@ -95,7 +95,7 @@ PROVIDERS = {
 }
 
 
-def _service(provider: Provider, field: Field) -> str:
+def service(provider: Provider, field: Field) -> str:
     # One Windows entry per value. Values that share a service name make keyring
     # rename existing entries on every save.
     return f"MacroTerminal:{provider.id}.{field.id}"
@@ -103,19 +103,19 @@ def _service(provider: Provider, field: Field) -> str:
 
 def read(provider: Provider) -> dict[str, str] | None:
     """All of a provider's fields, or None unless every one is stored."""
-    values = {f.id: keyring.get_password(_service(provider, f), f.id) for f in provider.fields}
+    values = {f.id: keyring.get_password(service(provider, f), f.id) for f in provider.fields}
     return None if None in values.values() else values
 
 
 def write(provider: Provider, values: dict[str, str]) -> None:
     for field in provider.fields:
         if field.id in values:
-            keyring.set_password(_service(provider, field), field.id, values[field.id])
+            keyring.set_password(service(provider, field), field.id, values[field.id])
 
 
 def delete(provider: Provider) -> None:
     for field in provider.fields:
         try:
-            keyring.delete_password(_service(provider, field), field.id)
+            keyring.delete_password(service(provider, field), field.id)
         except keyring.errors.PasswordDeleteError:
             pass  # was not stored

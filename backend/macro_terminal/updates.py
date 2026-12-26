@@ -4,7 +4,7 @@ import asyncio
 import json
 import re
 import tomllib
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import BaseModel
@@ -14,6 +14,9 @@ from .database import Database
 from .docker_host import run
 from .github import GitHub
 from .jobs import Job, JobFailed
+
+if TYPE_CHECKING:
+    from .laptop import Laptop
 
 GITHUB = "https://github.com/ahsankhan609/trading-terminal"
 PROGRAM = "Macro Terminal"
@@ -105,8 +108,9 @@ class Updates(Job):
     name = "Look for updates"
     about = "Only looks. Nothing is installed without you"
 
-    def __init__(self, database: Database, github: GitHub) -> None:
+    def __init__(self, database: Database, github: GitHub, laptop: Laptop) -> None:
         super().__init__(database)
+        self._laptop = laptop
         self._github = github
 
     async def work(self) -> dict[str, Any]:
@@ -114,8 +118,7 @@ class Updates(Job):
         async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
             results = await asyncio.gather(
                 asyncio.to_thread(program, self._github),
-                asyncio.to_thread(python_packages),
-                asyncio.to_thread(docker_desktop),
+                asyncio.to_thread(self._laptop.newer_programs),
                 database_image(client),
                 return_exceptions=True,
             )

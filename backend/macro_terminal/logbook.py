@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import time
 import traceback
 from collections import deque
@@ -28,6 +27,7 @@ from . import credentials
 from .config import PROJECT_ROOT
 from .database import Database, DatabaseUnavailable
 from .docker_host import run
+from .laptop import Laptop
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +105,7 @@ class Logbook(logging.Handler):
         self._folder = folder  # for what waits, and for what the desktop shell writes
         self._waiting: deque[dict[str, Any]] = deque(maxlen=MOST_WAITING)
         self._started = time.monotonic()
+        self.laptop = Laptop()
 
     # ------------------------------------------------------------- taking notes
     def note(
@@ -206,7 +207,6 @@ class Logbook(logging.Handler):
     async def run(self, database: Database, usage: Callable[[], dict[str, Any]]) -> None:
         """Run until cancelled."""
         await asyncio.to_thread(self.cleaner.learn)
-        measure = Usage()
         tidy_at = 0.0
         usage_at = time.monotonic() + USAGE_SECONDS
         while True:
@@ -221,7 +221,7 @@ class Logbook(logging.Handler):
             if time.monotonic() >= usage_at:
                 usage_at = time.monotonic() + USAGE_SECONDS
                 with contextlib.suppress(psutil.Error, OSError):
-                    values = await asyncio.to_thread(measure.now) | usage()
+                    values = await asyncio.to_thread(self.laptop.usage) | usage()
                     self.note("info", "usage", _in_words(values), values)
             try:
                 await self.write(database.pool)
@@ -255,68 +255,14 @@ async def tidy(db: asyncpg.Pool) -> None:
 
 def code_version() -> str:
     """The commit that runs, and whether files were changed since."""
+    if built := os.environ.get("MT_CODE"):  # in Docker, where Git is not
+        return built
 
     code, commit = run(["git", "-C", str(PROJECT_ROOT), "rev-parse", "--short", "HEAD"], 10)
     if code != 0:
         return "unknown"
     code, changes = run(["git", "-C", str(PROJECT_ROOT), "status", "--porcelain"], 10)
     return f"{commit} with changes" if code == 0 and changes else commit
-
-
-OWN_PROGRAMS = ("macro-terminal", "python", "msedgewebview2")
-
-
-class Usage:
-    """How much of the laptop the app uses."""
-
-    GROUPS = {
-        "backend_and_window": ("macro-terminal.exe",),
-        "metatrader": ("terminal64.exe",),
-        "docker": ("vmmem", "vmmemwsl", "com.docker.backend.exe", "docker desktop.exe"),
-    }
-
-    def __init__(self) -> None:
-        self._before: dict[int, tuple[float, float]] = {}  # process: created, processor seconds
-        self._at = time.monotonic()
-
-    def now(self) -> dict[str, Any]:
-        root = self._root()
-        ours = {root.pid, *(p.pid for p in root.children(recursive=True))}
-        names = {n: group for group, listed in self.GROUPS.items() for n in listed}
-        seconds, memory = dict.fromkeys(self.GROUPS, 0.0), dict.fromkeys(self.GROUPS, 0)
-        after = {}
-        for p in psutil.process_iter(["pid", "name", "cpu_times", "memory_info", "create_time"]):
-            info = p.info
-            name = (info["name"] or "").lower()
-            group = names.get(name)
-            # A website that was opened is a child too, in the user's own browser.
-            if info["pid"] in ours and name.startswith(OWN_PROGRAMS):
-                group = "backend_and_window"
-            if group is None or info["cpu_times"] is None or info["memory_info"] is None:
-                continue
-            used = info["cpu_times"].user + info["cpu_times"].system
-            after[info["pid"]] = info["create_time"], used
-            created, earlier = self._before.get(info["pid"], (None, used))
-            if created == info["create_time"]:
-                seconds[group] += used - earlier
-            memory[group] += info["memory_info"].rss
-        passed = max(0.1, time.monotonic() - self._at)
-        self._before, self._at = after, time.monotonic()
-        return {
-            "processor": {g: round(s / passed * 100, 1) for g, s in seconds.items()},
-            "memory_mb": {g: round(m / 2**20) for g, m in memory.items()},
-            "memory_free_mb": round(psutil.virtual_memory().available / 2**20),
-            "disk_free_gb": round(shutil.disk_usage(PROJECT_ROOT).free / 2**30, 1),
-        }
-
-    @staticmethod
-    def _root() -> psutil.Process:
-        """The desktop app if it started this backend."""
-        me = psutil.Process(os.getpid())
-        for parent in me.parents():
-            if parent.name().lower() == "macro-terminal.exe":
-                return parent
-        return me
 
 
 def _in_words(values: dict[str, Any]) -> str:

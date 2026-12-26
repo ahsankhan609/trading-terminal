@@ -205,4 +205,5 @@ async def test_the_windows_can_ask(database, db_config):
         marks = await client.get("/calendar/marks", params={"symbol": "GOLD", "start": start})
         assert [e["id"] for e in marks.json()] == ["v1", "v2"]
         assert (await client.get("/calendar/agenda", params={"symbol": "NOPE"})).status_code == 404
-        assert (await client.post("/calendar/alerts")).status_code == 200
+        assert (await client.get("/bell")).status_code == 200
+        assert (await client.post("/bell/seen", json={"last": 0})).status_code == 200

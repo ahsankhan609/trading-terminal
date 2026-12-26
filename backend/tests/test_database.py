@@ -58,6 +58,8 @@ async def test_schema_matches_the_plan(database):
         "ai_limits",
         "ai_waiting",
         "news_moves",
+        "browser_choices",
+        "notifications",
         "macro_series",
         "market_days",
         "macro_observations",
