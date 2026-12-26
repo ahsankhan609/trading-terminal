@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { CommandBar } from "@/components/CommandBar";
+import { SideMenu } from "@/components/SideMenu";
 import { StatusBar } from "@/components/StatusBar";
 import { api, BackendUnreachable, HIDDEN, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
 import { useShown } from "@/lib/shown";
+import { useStartFacts } from "@/lib/facts";
+import { applyLook } from "@/lib/look";
 import { saveDrawings } from "@/chart/useDrawings";
 import { useAlerts } from "@/lib/alerts";
 import { type AskedEvent, onAskedEvent } from "@/lib/calendar";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
-import { cn } from "@/lib/utils";
 import { Calendar } from "@/screens/Calendar";
 import { Macro } from "@/screens/Macro";
 import { Markets } from "@/screens/Markets";
@@ -67,6 +69,7 @@ export default function App() {
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [loadError, setLoadError] = useState("");
   const connected = health.state === "connected";
+  const facts = useStartFacts(connected && settings !== null, instruments, live, settings?.timezone ?? systemTimezone);
   /** The checklist is only for the start. Later problems are shown in the bar at the bottom. */
   const [started, setStarted] = useState(false);
   const start = useCallback(() => setStarted(true), []);
@@ -127,9 +130,7 @@ export default function App() {
   useEffect(() => localStorage.setItem(LAST_INSTRUMENT, selected), [selected]);
 
   useEffect(() => {
-    if (!settings) return;
-    document.documentElement.dataset.accent = settings.accent;
-    document.documentElement.style.fontSize = `${settings.font_size}px`;
+    if (settings) applyLook(settings);
   }, [settings]);
 
   async function add(found: Offered) {
@@ -139,91 +140,91 @@ export default function App() {
     setScreen("markets");
   }
 
+  // The start screen has the whole window.
+  if (!started) {
+    return (
+      <Startup
+        failure={backendFailed ? health.message : ""}
+        canOpen={settings !== null}
+        onReady={start}
+        facts={facts}
+        timezone={settings?.timezone ?? systemTimezone}
+      />
+    );
+  }
+
   const current = SCREENS.find((s) => s.id === screen)!;
   return (
-    <div className="flex h-full flex-col">
-      <CommandBar
-        instruments={instruments}
-        onScreen={setScreen}
-        onInstrument={(symbol) => {
-          setSelected(symbol);
-          setScreen("markets");
-        }}
-        onAdd={add}
-      />
-      <nav aria-label="Screens" className="flex shrink-0 overflow-x-auto border-b">
-        {SCREENS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            aria-current={s.id === screen ? "page" : undefined}
-            onClick={() => setScreen(s.id)}
-            className={cn(
-              "h-8 shrink-0 border-r px-4 hover:bg-muted",
-              s.id === screen && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
-            )}
-          >
-            {s.name}
-          </button>
-        ))}
-      </nav>
-      <main className="min-h-0 flex-1">
-        {!started ? (
-          <Startup failure={backendFailed ? health.message : ""} canOpen={settings !== null} onReady={start} />
-        ) : !settings ? (
-          <div className="p-4">
-            <p>{loadError || health.message}</p>
-            {health.state === "error" && (
-              <p className="mt-2 text-muted-foreground">This screen updates by itself when the connection returns.</p>
+    <div className="enter flex h-full">
+      <SideMenu screen={screen} onScreen={setScreen} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <CommandBar
+          instruments={instruments}
+          onScreen={setScreen}
+          onInstrument={(symbol) => {
+            setSelected(symbol);
+            setScreen("markets");
+          }}
+          onAdd={add}
+        />
+        <main className="min-h-0 flex-1">
+          <div key={screen} className="enter h-full">
+            {!settings ? (
+              <div className="p-4">
+                <p>{loadError || health.message}</p>
+                {health.state === "error" && (
+                  <p className="mt-2 text-muted-foreground">This screen updates by itself when the connection returns.</p>
+                )}
+              </div>
+            ) : "phase" in current ? (
+              <Planned {...current} />
+            ) : screen === "news" ? (
+              <NewsFeed
+                instruments={instruments}
+                live={live}
+                timezone={settings.timezone ?? systemTimezone}
+                off={settings.news_off}
+                onOff={async (news_off) => setSettings(await api.saveSettings({ news_off }))}
+                onAdd={async (symbol) => {
+                  await api.addInstrument({ symbol, source: "icmarkets" });
+                  setInstruments(await api.instruments());
+                }}
+              />
+            ) : screen === "calendar" ? (
+              <Calendar version={live?.calendar} timezone={settings.timezone ?? systemTimezone} asked={asked} onShown={eventShown} />
+            ) : screen === "macro" ? (
+              <Macro part={part} onPart={setPart} version={live?.macro} instruments={instruments} timezone={settings.timezone ?? systemTimezone} />
+            ) : screen === "settings" ? (
+              <Settings
+                settings={settings}
+                health={health}
+                tab={tab}
+                onTab={setTab}
+                onSettings={setSettings}
+                onSave={async (changes) => setSettings(await api.saveSettings(changes))}
+              />
+            ) : (
+              <Markets
+                instruments={instruments}
+                selected={selected}
+                onSelect={setSelected}
+                live={live}
+                timezone={settings.timezone ?? systemTimezone}
+                onAdd={add}
+                onRemove={async (symbol) => {
+                  await api.removeInstrument(symbol);
+                  const left = await api.instruments();
+                  setInstruments(left);
+                  setSelected(left[0]?.symbol ?? "");
+                }}
+                onEvent={(event) => showEvent({ event })}
+                onPause={async (history_paused) => setSettings(await api.saveSettings({ history_paused }))}
+              />
             )}
           </div>
-        ) : "phase" in current ? (
-          <Planned {...current} />
-        ) : screen === "news" ? (
-          <NewsFeed
-            instruments={instruments}
-            live={live}
-            timezone={settings.timezone ?? systemTimezone}
-            off={settings.news_off}
-            onOff={async (news_off) => setSettings(await api.saveSettings({ news_off }))}
-            onAdd={async (symbol) => {
-              await api.addInstrument({ symbol, source: "icmarkets" });
-              setInstruments(await api.instruments());
-            }}
-          />
-        ) : screen === "calendar" ? (
-          <Calendar version={live?.calendar} timezone={settings.timezone ?? systemTimezone} asked={asked} onShown={eventShown} />
-        ) : screen === "macro" ? (
-          <Macro part={part} onPart={setPart} version={live?.macro} instruments={instruments} timezone={settings.timezone ?? systemTimezone} />
-        ) : screen === "settings" ? (
-          <Settings
-            settings={settings}
-            health={health}
-            tab={tab}
-            onTab={setTab}
-            onSettings={setSettings}
-            onSave={async (changes) => setSettings(await api.saveSettings(changes))}
-          />
-        ) : (
-          <Markets
-            instruments={instruments}
-            selected={selected}
-            onSelect={setSelected}
-            live={live}
-            timezone={settings.timezone ?? systemTimezone}
-            onAdd={add}
-            onRemove={async (symbol) => {
-              await api.removeInstrument(symbol);
-              const left = await api.instruments();
-              setInstruments(left);
-              setSelected(left[0]?.symbol ?? "");
-            }}
-            onEvent={(event) => showEvent({ event })}
-            onPause={async (history_paused) => setSettings(await api.saveSettings({ history_paused }))}
-          />
-        )}
-      </main>
-      <StatusBar health={health} live={live} instruments={instruments} timezone={settings?.timezone ?? systemTimezone} onTasks={showTasks} />
+        </main>
+        <StatusBar health={health} live={live} instruments={instruments} timezone={settings?.timezone ?? systemTimezone} onTasks={showTasks} />
+      </div>
     </div>
   );
 }

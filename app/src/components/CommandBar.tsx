@@ -1,7 +1,9 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { panel } from "@/components/panel";
 import { SymbolList, useSymbolSearch } from "@/components/SymbolSearch";
 import { api, type Instrument, type Offered } from "@/lib/api";
 import { SCREENS, type ScreenId } from "@/lib/screens";
+import { cn } from "@/lib/utils";
 
 type Props = {
   instruments: Instrument[];
@@ -93,44 +95,48 @@ export function CommandBar({ instruments, onScreen, onInstrument, onAdd }: Props
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
-      className="relative flex h-9 shrink-0 items-center gap-2 border-b bg-card px-3"
+      className="flex shrink-0 items-center gap-3 px-2 pt-2 pb-2"
     >
-      <span aria-hidden className="font-semibold text-primary">&gt;</span>
-      <input
-        ref={input}
-        role="combobox"
-        aria-label="Command"
-        aria-expanded={showList && found.length > 0}
-        aria-controls={listId}
-        aria-activedescendant={showList && found.length ? `${listId}-${active}` : undefined}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setError("");
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={onKeyDown}
-        placeholder="Type GOLD, NVIDIA, NEWS or SET, then Enter"
-        autoComplete="off"
-        spellCheck={false}
-        className="h-full min-w-0 flex-1 bg-transparent uppercase text-primary outline-none [caret-shape:block] placeholder:normal-case placeholder:text-muted-foreground"
-      />
+      <div className="relative flex h-10 w-full max-w-2xl items-center gap-2.5 rounded-lg border border-transparent bg-card px-3 focus-within:border-primary">
+        <svg viewBox="0 0 20 20" aria-hidden className="size-4.5 shrink-0 fill-none stroke-muted-foreground" strokeWidth={1.6} strokeLinecap="round">
+          <path d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM13.2 13.2 17 17" />
+        </svg>
+        <input
+          ref={input}
+          role="combobox"
+          aria-label="Command"
+          aria-expanded={showList && found.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={showList && found.length ? `${listId}-${active}` : undefined}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError("");
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          placeholder="Type GOLD, NVIDIA, NEWS or SET, then Enter"
+          autoComplete="off"
+          spellCheck={false}
+          className="h-full min-w-0 flex-1 bg-transparent uppercase outline-none placeholder:normal-case placeholder:text-muted-foreground"
+        />
+        <kbd className="shrink-0 rounded-sm border border-input px-1.5 font-sans text-xs text-muted-foreground">Ctrl+K</kbd>
+        {showList && (found.length > 0 || message) && (
+          <div className={cn(panel, "left-0 w-[28rem] max-w-full overflow-hidden p-1")}>
+            {message && <p className="px-3 py-2 text-muted-foreground">{message}</p>}
+            <SymbolList
+              id={listId}
+              found={found}
+              active={active}
+              onActive={setActive}
+              onChoose={(f) => void choose(f)}
+              className="max-h-96"
+            />
+          </div>
+        )}
+      </div>
       <span role="status" className="truncate text-destructive">{error}</span>
-      <kbd className="shrink-0 text-muted-foreground">Ctrl+K</kbd>
-      {showList && (found.length > 0 || message) && (
-        <div className="absolute top-full left-0 z-10 w-[28rem] max-w-full border bg-card">
-          {message && <p className="px-3 py-2 text-muted-foreground">{message}</p>}
-          <SymbolList
-            id={listId}
-            found={found}
-            active={active}
-            onActive={setActive}
-            onChoose={(f) => void choose(f)}
-            className="max-h-96"
-          />
-        </div>
-      )}
     </form>
   );
 }

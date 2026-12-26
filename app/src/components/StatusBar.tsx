@@ -29,7 +29,7 @@ export function StatusBar({ health, live, instruments, timezone, onTasks }: {
   const tone = { connected: "text-positive", connecting: "text-primary", error: "text-destructive" }[health.state];
   const closed = live && allClosed(live.quotes, instruments);
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-6 border-t bg-card px-3 text-muted-foreground">
+    <footer className="flex h-7 shrink-0 items-center gap-6 px-3 text-sm text-muted-foreground">
       <span className={cn("truncate", tone)} role="status">
         {health.state === "connected" ? "Database connected" : health.message}
       </span>

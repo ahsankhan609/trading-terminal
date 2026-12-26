@@ -95,7 +95,7 @@ export function SymbolList({ id, found, active, onActive, onChoose, className }:
           title={f.name}
           onClick={() => onChoose(f)}
           onMouseMove={() => onActive(i)}
-          className={cn("cursor-pointer border-b px-3 py-1", i === active && "bg-muted")}
+          className={cn("cursor-pointer rounded-md px-3 py-1.5", i === active && "bg-muted")}
         >
           <span className="flex justify-between gap-2">
             <span className="truncate font-semibold">
