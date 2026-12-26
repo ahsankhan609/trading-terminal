@@ -82,8 +82,8 @@ function Shown({ which, timezone, onAdded }: { which: Which; timezone: string; o
     };
   }, [symbol, watched]);
   return (
-    <main className="h-full overflow-y-auto p-4">
-      <header className="flex flex-wrap items-start gap-x-8 gap-y-3 border-b pb-4">
+    <main className="h-full overflow-y-auto p-2">
+      <header className="surface flex flex-wrap items-start gap-x-8 gap-y-3 p-4">
         <div>
           <h1 className="text-xl font-semibold">{symbol}</h1>
           <p className="text-muted-foreground">{card?.name}</p>
@@ -100,15 +100,15 @@ function Shown({ which, timezone, onAdded }: { which: Which; timezone: string; o
         </div>
         {(error || failed) && <p role="alert" className="w-full text-destructive">{failed || error}</p>}
       </header>
-      <div className="mt-4 grid gap-x-6 gap-y-6 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="min-w-0 space-y-6">
+      <div className="mt-2 grid gap-2 min-[900px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="min-w-0 space-y-2">
           <Part title="Daily candles">
             {page && card ? <DailyChart bars={page.days} card={card} timezone={timezone} /> : <Waiting />}
           </Part>
           <Part title="Sentiment of the last 30 days">{page ? <Moods days={page.moods} /> : <Waiting />}</Part>
           <Figures which={which} />
         </div>
-        <div className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-2">
           <Part title="Coming events that move it">
             {!page ? <Waiting /> : page.coming.length ? <Coming page={page} timezone={timezone} /> : <Nothing>No important event in the next three weeks.</Nothing>}
           </Part>
@@ -121,8 +121,8 @@ function Shown({ which, timezone, onAdded }: { which: Which; timezone: string; o
 
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section aria-label={title}>
-      <h2 className="mb-2 text-muted-foreground">{title}</h2>
+    <section aria-label={title} className="surface p-4">
+      <h2 className="mb-2 font-semibold">{title}</h2>
       {children}
     </section>
   );
@@ -161,7 +161,7 @@ function DailyChart({ bars, card, timezone }: { bars: Bar[]; card: InstrumentCar
     const chart = createChart(box.current!, {
       autoSize: true,
       layout: {
-        background: { type: ColorType.Solid, color: colour("--background") },
+        background: { type: ColorType.Solid, color: colour("--card") },
         textColor: colour("--muted-foreground"),
         fontFamily: CHART_FONT,
         fontSize: Math.round(parseFloat(theme.fontSize) * 0.8),
@@ -197,7 +197,7 @@ function DailyChart({ bars, card, timezone }: { bars: Bar[]; card: InstrumentCar
     });
   }, [last, price, timezone]);
   if (!bars.length) return <Nothing>MetaTrader 5 has no daily candles for it yet.</Nothing>;
-  return <div ref={box} role="img" aria-label="Daily candles" className="h-80 border" />;
+  return <div ref={box} role="img" aria-label="Daily candles" className="h-80" />;
 }
 
 /** One bar for each day: up for good news, down for bad news. The numbers say how much news. */
@@ -294,8 +294,8 @@ function Coming({ page, timezone }: { page: InstrumentPage; timezone: string }) 
   return (
     <ul>
       {page.coming.map((event) => (
-        <li key={event.id}>
-          <button type="button" title="Opens the calendar" onClick={() => void openEvent(event)} className="flex w-full items-baseline gap-3 rounded-none border-b py-1.5 text-left hover:bg-muted">
+        <li key={event.id} className="group">
+          <button type="button" title="Opens the calendar" onClick={() => void openEvent(event)} className="flex w-full items-baseline gap-3 rounded-none border-b py-1.5 text-left group-last:border-b-0 hover:bg-muted">
             <Bars importance={event.importance} />
             <span className="min-w-0 flex-1">
               {event.currency} {event.title}
@@ -324,11 +324,11 @@ function ItsNews({ which: { symbol, watched } }: { which: Which }) {
   return (
     <ul>
       {items.map((item) => (
-        <li key={item.id}>
+        <li key={item.id} className="group">
           <button
             type="button"
             onClick={() => openNews(item.id, watched ? symbol : "").catch((e) => setFailed(String(e)))}
-            className="w-full rounded-none border-b py-1.5 text-left hover:bg-muted"
+            className="w-full rounded-none border-b py-1.5 text-left group-last:border-b-0 hover:bg-muted"
           >
             <span className="flex gap-3 text-sm text-muted-foreground">
               <span>{ago(item.published_at, now)}</span>
