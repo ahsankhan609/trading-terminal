@@ -41,7 +41,7 @@ function Line({ entry, timezone }: { entry: LogEntry; timezone: string }) {
     <li className="border-b">
       <details>
         <summary className={cn("cursor-pointer hover:bg-muted", grid)}>{text}</summary>
-        <pre className="overflow-x-auto bg-card p-2 whitespace-pre-wrap text-muted-foreground">{more}</pre>
+        <pre className="tile mb-1 overflow-x-auto p-2 whitespace-pre-wrap text-muted-foreground">{more}</pre>
       </details>
     </li>
   );
@@ -108,7 +108,7 @@ export function Log({ timezone }: { timezone: string }) {
   }
 
   return (
-    <div>
+    <div className="surface p-4">
       <p className="mb-3 max-w-[90ch] text-muted-foreground">
         What the app did, from each start to its end. It is kept for 30 days, and errors for 90. Keys, passwords, account
         numbers and what you type are never in it.

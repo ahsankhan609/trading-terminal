@@ -37,7 +37,7 @@ function TaskRow({ task, now, busy, onPause, onRun }: {
     task.next && Date.parse(task.next) > now && `next in ${formatSpan((Date.parse(task.next) - now) / 1000)}`,
   ].filter(Boolean);
   return (
-    <li className="border bg-card p-3">
+    <li className="surface p-3">
       <div className="flex items-center gap-x-3">
         <h3 className="shrink-0 font-semibold">{task.name}</h3>
         <span className={cn("shrink-0", tone)}>{name}</span>
@@ -58,7 +58,7 @@ function TaskRow({ task, now, busy, onPause, onRun }: {
       </div>
       {share !== null && (
         <div role="progressbar" aria-label={task.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(share * 100)} className="mt-2 flex items-center gap-3">
-          <div className="h-1.5 flex-1 bg-muted">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
             <div className={cn("h-full transition-[width] duration-500", share === 1 ? "bg-positive" : "bg-primary")} style={{ width: `${share * 100}%` }} />
           </div>
           <span className="w-10 text-right tabular-nums">{Math.floor(share * 100)}%</span>
@@ -84,7 +84,8 @@ function History({ history, tasks, timezone }: { history: TaskHistory; tasks: Ta
   const nameOf = (id: string) => tasks.find((t) => t.id === id)?.name ?? id;
   return (
     <>
-      <h2 className="mt-6 mb-2 font-semibold text-primary">Last 7 days</h2>
+      <section className="surface mt-2 p-4">
+      <h2 className="mb-2 text-lg font-semibold">Last 7 days</h2>
       <div className="overflow-x-auto">
         <table className="w-full text-right tabular-nums">
           <thead className="text-muted-foreground">
@@ -107,13 +108,15 @@ function History({ history, tasks, timezone }: { history: TaskHistory; tasks: Ta
           </tbody>
         </table>
       </div>
-      <h2 className="mt-6 mb-2 font-semibold text-primary">Problems</h2>
+      </section>
+      <section className="surface mt-2 p-4">
+      <h2 className="mb-2 text-lg font-semibold">Problems</h2>
       {history.problems.length === 0 ? (
         <p className="text-muted-foreground">No task had a problem for longer than a minute.</p>
       ) : (
         <ul className="space-y-1">
           {history.problems.map((p) => (
-            <li key={`${p.task} ${p.started_at}`} className="grid grid-cols-[8rem_1fr] gap-3 border-b pb-1">
+            <li key={`${p.task} ${p.started_at}`} className="grid grid-cols-[8rem_1fr] gap-3 border-b pb-1 last:border-b-0">
               <span className="text-muted-foreground tabular-nums">{clock(p.started_at, timezone)}</span>
               <span>
                 <b className="font-semibold">{nameOf(p.task)}</b>: {p.message}{" "}
@@ -127,6 +130,7 @@ function History({ history, tasks, timezone }: { history: TaskHistory; tasks: Ta
           ))}
         </ul>
       )}
+      </section>
     </>
   );
 }
@@ -137,8 +141,8 @@ function Preparation({ list, onFirst }: { list: Prepared[]; onFirst: (symbol: st
     <span className={done >= total ? "text-positive" : "text-primary"}>{number.format(done)} of {number.format(total)}</span>
   );
   return (
-    <>
-      <h2 className="mt-6 mb-1 font-semibold text-primary">Your instruments</h2>
+    <section className="surface mt-2 p-4">
+      <h2 className="mb-1 text-lg font-semibold">Your instruments</h2>
       <p className="mb-2 text-muted-foreground">Only what is in your watchlist is loaded. A new one goes first. News is that of the last 30 days, explanations are for the important news of the last 7.</p>
       <div className="overflow-x-auto">
         <table className="w-full text-right tabular-nums">
@@ -172,7 +176,7 @@ function Preparation({ list, onFirst }: { list: Prepared[]; onFirst: (symbol: st
           </tbody>
         </table>
       </div>
-    </>
+    </section>
   );
 }
 
@@ -225,8 +229,8 @@ export function Tasks({ timezone, onSettings }: { timezone: string; onSettings: 
 
   return (
     <div>
-      <p className="mb-3 text-muted-foreground">What the app does in the background. It goes on when the window is closed, until you choose Quit beside the clock.</p>
-      <p role="alert" className="text-destructive">{error}</p>
+      <p className="mb-2 px-1 text-muted-foreground">What the app does in the background. It goes on when the window is closed, until you choose Quit beside the clock.</p>
+      <p role="alert" className="px-1 text-destructive">{error}</p>
       <ul className="grid gap-2 xl:grid-cols-2">
         {tasks.map((task) => (
           <TaskRow

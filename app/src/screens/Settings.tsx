@@ -29,8 +29,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="border-b py-5">
-      <h2 className="mb-3 font-semibold text-primary">{title}</h2>
+    <section className="surface mb-2 p-4">
+      <h2 className="mb-3 text-lg font-semibold">{title}</h2>
       {children}
     </section>
   );
@@ -75,7 +75,7 @@ function ProviderRow({ provider, onChange }: { provider: Provider; onChange: (pr
   const noun = provider.broker ? "login" : "key";
   const status = !provider.enabled ? "Not available yet" : provider.configured ? `Saved ${noun}` : `No ${noun} saved`;
   return (
-    <form onSubmit={save} className={cn("border bg-card p-3", !provider.enabled && "opacity-70")}>
+    <form onSubmit={save} className={cn("tile", !provider.enabled && "opacity-70")}>
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h3 className="font-semibold">{provider.name}</h3>
         <span className={provider.configured ? "text-positive" : "text-muted-foreground"}>{status}</span>
@@ -160,7 +160,7 @@ function BrokerRow({ id, name }: Pick<Broker, "id" | "name">) {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border bg-card p-3">
+    <div className="tile flex flex-wrap items-center gap-2">
       <h3 className="w-28 font-semibold">{name}</h3>
       <Button disabled={busy} onClick={check}>{busy ? "Checking…" : "Open and check"}</Button>
       <span role="status" className={result?.ok ? "text-positive" : "text-destructive"}>{result?.message}</span>
@@ -198,10 +198,11 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
   };
 
   return (
-    <div className="h-full overflow-y-auto px-4 pb-8">
+    <div className="h-full overflow-y-auto px-2 pb-2">
       <div>
         <h1 className="sr-only">Settings</h1>
-        <div role="tablist" aria-label="Settings" className="sticky top-0 z-10 mb-4 flex flex-wrap border-b bg-background pt-3">
+        <div className="sticky top-0 z-10 bg-background pb-2">
+        <div role="tablist" aria-label="Settings" className="segmented w-fit max-w-full flex-wrap">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -209,16 +210,13 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
               role="tab"
               aria-selected={t.id === tab}
               onClick={() => onTab(t.id)}
-              className={cn(
-                "-mb-px h-8 rounded-none border-b-2 border-transparent px-4 text-muted-foreground hover:text-foreground",
-                t.id === tab && "border-primary font-semibold text-primary hover:text-primary",
-              )}
             >
               {t.name}
             </button>
           ))}
         </div>
-        <p role="alert" className="text-destructive">{error}</p>
+        </div>
+        <p role="alert" className="px-1 text-destructive">{error}</p>
 
         {tab === "tasks" && <Tasks timezone={settings.timezone ?? systemTimezone} onSettings={onSettings} />}
 

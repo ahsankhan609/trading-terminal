@@ -63,7 +63,7 @@ export function BackupFiles({ timezone, remind, onRemind, onError }: {
   return (
     <div className="mb-6">
       <p className="mb-2 text-muted-foreground">Folder of the backups on this laptop</p>
-      <p className="mb-3 select-all break-all border bg-muted px-3 py-1.5">{place.folder}</p>
+      <p className="mb-3 select-all break-all rounded-md bg-background px-3 py-1.5">{place.folder}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button onClick={() => void api.openBackups().catch((e: Error) => onError(e.message))}>Open folder</Button>
         <Button variant="outline" disabled={running} onClick={() => void start()}>{running ? "Saving…" : "Back up now"}</Button>
@@ -139,7 +139,7 @@ export function BackupPlace({ chosen, onChoose, onError }: {
         ))}
       </div>
       {google && (
-        <div className="mt-3 border border-primary p-3">
+        <div className="tile mt-3 border border-primary/60">
           <p className="mb-2">
             {now.installed
               ? "One step is left: sign in to Google Drive in Google's own program. This app never sees your password. It continues here by itself afterwards."
@@ -195,7 +195,7 @@ function UpdateProgram({ update }: { update: Update }) {
     }
   }
   return (
-    <div className="mt-4 border border-primary p-3">
+    <div className="tile mt-4 border border-primary/60">
       <p className="mb-2">Macro Terminal {update.newest} is on GitHub. This is {update.installed}.</p>
       <Button disabled={status.state === "working" || status.state === "done"} onClick={() => void start()}>
         {status.state === "working" ? "Updating…" : "Update now"}
