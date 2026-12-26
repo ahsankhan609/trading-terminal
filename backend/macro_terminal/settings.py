@@ -13,8 +13,9 @@ class AppSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timezone: str | None = None  # None until the app detects it from Windows on first run
-    accent: Literal["amber", "orange", "green"] = "amber"
+    accent: Literal["blue", "amber", "orange", "green"] = "blue"
     font_size: int = Field(default=13, ge=11, le=17)
+    movement: Literal["off", "calm", "lively"] = "calm"  # of the pages
     history_paused: bool = False  # stops loading older candles; new ones are still stored
 
     news_off: list[str] = []  # news sources that are switched off
