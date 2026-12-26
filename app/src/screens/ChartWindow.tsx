@@ -14,6 +14,7 @@ import { SymbolPicker } from "@/components/SymbolPicker";
 import { TickPrice } from "@/components/TickPrice";
 import { api, type Indicator, type Instrument, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
 import { TIMEFRAMES } from "@/lib/bars";
+import { applyLook } from "@/lib/look";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, stateText } from "@/lib/quotes";
 import { formatTime, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -53,8 +54,7 @@ export function ChartWindow() {
       try {
         const [list, saved, known] = await Promise.all([api.instruments(), api.settings(), api.indicators()]);
         if (stopped) return;
-        document.documentElement.dataset.accent = saved.accent;
-        document.documentElement.style.fontSize = `${saved.font_size}px`;
+        applyLook(saved);
         setInstruments(list);
         setSettings(saved);
         setIndicators(known);
@@ -253,7 +253,7 @@ function Header({ symbol, instrument, instruments, quote, timezone, onPick }: He
       {quote && instrument && (
         <>
           <span className="text-xl font-semibold">
-            <TickPrice key={symbol} value={quote.bid} text={formatPrice(quote.bid, instrument)} active={false} />
+            <TickPrice key={symbol} value={quote.bid} text={formatPrice(quote.bid, instrument)} />
           </span>
           {today && (
             <span className={changeTone(today.points)}>

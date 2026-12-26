@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NewsFeed } from "@/components/NewsFeed";
 import { api, type Instrument, onOtherWindow, type Settings, useLive } from "@/lib/api";
+import { applyLook } from "@/lib/look";
 import { askedNews, onAskedNews } from "@/lib/news";
 import { systemTimezone } from "@/lib/time";
 
@@ -20,8 +21,7 @@ export function NewsWindow() {
       try {
         const [instruments, settings] = await Promise.all([api.instruments(), api.settings()]);
         if (stopped) return;
-        document.documentElement.dataset.accent = settings.accent;
-        document.documentElement.style.fontSize = `${settings.font_size}px`;
+        applyLook(settings);
         setKnown({ instruments, settings });
       } catch (e) {
         if (stopped) return;
@@ -41,18 +41,20 @@ export function NewsWindow() {
   if (!known) return <p className="p-4">{error || "Loading."}</p>;
   const { instruments, settings } = known;
   return (
-    <NewsFeed
-      key={JSON.stringify(asked)}
-      asked={asked}
-      instruments={instruments}
-      live={live}
-      timezone={settings.timezone ?? systemTimezone}
-      off={settings.news_off}
-      onAdd={async (symbol) => {
-        await api.addInstrument({ symbol, source: "icmarkets" });
-        await reload.current();
-      }}
-      onOff={async (news_off) => setKnown({ instruments, settings: await api.saveSettings({ news_off }) })}
-    />
+    <div className="h-full py-2">
+      <NewsFeed
+        key={JSON.stringify(asked)}
+        asked={asked}
+        instruments={instruments}
+        live={live}
+        timezone={settings.timezone ?? systemTimezone}
+        off={settings.news_off}
+        onAdd={async (symbol) => {
+          await api.addInstrument({ symbol, source: "icmarkets" });
+          await reload.current();
+        }}
+        onOff={async (news_off) => setKnown({ instruments, settings: await api.saveSettings({ news_off }) })}
+      />
+    </div>
   );
 }

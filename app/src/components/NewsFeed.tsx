@@ -24,7 +24,7 @@ const BOLT = "M7 0 1 9h4l-1 7 7-10H7z";
 
 export function Flash() {
   return (
-    <svg viewBox="0 0 12 16" role="img" aria-label="Urgent" className="inline-block h-3.5 w-2.5 shrink-0 fill-[#ff8533]">
+    <svg viewBox="0 0 12 16" role="img" aria-label="Urgent" className="inline-block h-3.5 w-2.5 shrink-0 fill-urgent">
       <path d={BOLT} />
     </svg>
   );
@@ -44,6 +44,7 @@ const SCOPES: { id: Tab; label: string; about: string }[] = [
   { id: "all", label: "All news", about: "News of all sources, about all instruments of IC Markets and the world" },
   { id: "crypto", label: "Crypto", about: "All crypto news, whether the coin is in your watchlist or not" },
 ];
+const FIELD = "h-8 border-transparent bg-card"; // a field on the window, not in a panel
 const WORKERS = new Set(["articles", "sentiment", "comments"]); // listed with the sources, but without news of their own
 const SCOPE = "news:scope";
 const MOVES = "news:moves";
@@ -111,9 +112,9 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
   const feed = useNews(filter, version);
   const news = useNewNews(scope, moves, version);
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2">
-        <div role="group" aria-label="Which news" className="flex border">
+    <div className="flex h-full flex-col gap-2 px-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div role="group" aria-label="Which news" className="segmented">
           {SCOPES.map(({ id, label, about: tip }) => {
             const active = id === scope && !one;
             const count = news?.[id] ?? 0;
@@ -130,11 +131,10 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
                   setAbout("");
                   setSaved(false);
                 }}
-                className={cn("h-8 px-3 hover:bg-muted", active && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
               >
                 {label}
                 {count > 0 && (
-                  <span title={`${count >= MOST_COUNTED ? "Many" : count} new since you last looked`} className={cn("ml-2 rounded-full border px-1.5 text-sm font-normal", active ? "border-primary-foreground" : "border-primary text-primary")}>
+                  <span title={`${count >= MOST_COUNTED ? "Many" : count} new since you last looked`} className="ml-2 rounded-full bg-selected px-1.5 text-sm font-normal text-primary">
                     {count >= MOST_COUNTED ? "99+" : count}
                   </span>
                 )}
@@ -143,7 +143,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
           })}
         </div>
         {ownNews && (
-          <label title="Also news that is not about your instruments but moves them, such as a decision of the Fed for gold" className="flex h-8 cursor-pointer items-center gap-2 border px-3 hover:bg-muted">
+          <label title="Also news that is not about your instruments but moves them, such as a decision of the Fed for gold" className="chip cursor-pointer">
             <input
               type="checkbox"
               checked={moves}
@@ -157,12 +157,12 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
           </label>
         )}
         {scope === "all" && !one && (
-          <Select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className="w-48">
+          <Select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className={cn(FIELD, "w-44")}>
             {KINDS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
           </Select>
         )}
         {about && (
-          <span className="flex h-8 items-center gap-2 border border-primary px-3">
+          <span className="chip chip-on">
             {about}
             <button type="button" aria-label={`Show other news than about ${about}`} onClick={() => setAbout("")} className="hover:text-primary">×</button>
           </span>
@@ -174,12 +174,12 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
             setSymbol(e.target.value);
             setAbout("");
           }}
-          className="w-44"
+          className={cn(FIELD, "w-40")}
         >
           <option value="">Any instrument</option>
           {instruments.map((i) => <option key={i.symbol} value={i.symbol}>{i.symbol}</option>)}
         </Select>
-        <Select aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)} className="w-52">
+        <Select aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)} className={cn(FIELD, "w-40")}>
           <option value="">Any source</option>
           {sources.filter((s) => !WORKERS.has(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </Select>
@@ -187,7 +187,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
           type="button"
           aria-pressed={urgent}
           onClick={() => setUrgent(!urgent)}
-          className={cn("flex h-8 items-center gap-2 border px-3 hover:bg-muted", urgent && "border-primary text-primary")}
+          className={cn("chip", urgent && "chip-on")}
         >
           <Flash /> Urgent
         </button>
@@ -196,7 +196,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
           aria-pressed={whole}
           title="Only news with its whole text here"
           onClick={() => setWhole(!whole)}
-          className={cn("h-8 border px-3 hover:bg-muted", whole && "border-primary text-primary")}
+          className={cn("chip", whole && "chip-on")}
         >
           Full text
         </button>
@@ -205,7 +205,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
           aria-pressed={saved}
           title="What you saved for later, from all tabs"
           onClick={() => setSaved(!saved)}
-          className={cn("flex h-8 items-center gap-2 border px-3 hover:bg-muted", saved && "border-primary text-primary")}
+          className={cn("chip", saved && "chip-on")}
         >
           <Star full={saved} /> Saved
         </button>
@@ -215,7 +215,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
           placeholder="Search the headlines"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          className="w-60"
+          className={cn(FIELD, "w-52")}
         />
         {filtered && (
           <button
@@ -238,7 +238,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
         <SourceMenu sources={sources} off={off} onOff={onOff} timezone={timezone} />
       </div>
       {scope === "all" && !filtered && <MostTalked version={instruments.length} onAdd={onAdd} onChoose={setAbout} />}
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 gap-2">
         <List feed={feed} open={open} onOpen={setOpen} filtered={filtered} moves={ownNews && moves} onAdd={onAdd} />
         {open !== null && <Details key={open} id={open} {...{ instruments, live, timezone, onAdd }} onClose={() => setOpen(null)} />}
       </div>
@@ -271,12 +271,12 @@ function MostTalked({ version, onAdd, onChoose }: { version: unknown; onAdd: Pro
   }, [version]);
   if (!found.length) return null;
   return (
-    <section aria-label="Most talked about" className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-b px-3 py-1.5">
+    <section aria-label="Most talked about" className="panel flex shrink-0 flex-wrap items-center gap-2 px-3 py-2">
       <Hint className="text-muted-foreground" tip={() => "Instruments that are not in your watchlist and have at least twice as much news today as on a usual day. A click on the name shows this news."}>
         Most talked about
       </Hint>
       {found.map((t) => (
-        <span key={t.symbol} className="whitespace-nowrap">
+        <span key={t.symbol} className="rounded-full bg-popover py-0.5 pr-1.5 pl-3 whitespace-nowrap">
           <button
             type="button"
             title={`${t.name}: ${t.today} stories in 24 hours, usually ${t.usual < 1 ? "less than 1" : Math.round(t.usual)} a day. Click to read them`}
@@ -311,7 +311,7 @@ function Add({ symbol, name, onAdd }: { symbol: string; name: string; onAdd: Pro
         setState("adding");
         onAdd(symbol).then(() => setState(""), () => setState("failed"));
       }}
-      className={cn("ml-1 px-1 font-semibold text-positive hover:bg-positive hover:text-background", state === "failed" && "text-destructive")}
+      className={cn("ml-1 rounded-full px-1.5 font-semibold text-positive hover:bg-positive hover:text-background", state === "failed" && "text-destructive")}
     >
       {state === "adding" ? "…" : state === "failed" ? "!" : "+"}
     </button>
@@ -374,7 +374,7 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered, mov
     <section
       aria-label="Headlines"
       onKeyDown={move}
-      className={cn("min-w-0 overflow-y-auto", open === null ? "flex-1" : "w-[42%] shrink-0 border-r")}
+      className={cn("panel min-w-0 overflow-y-auto p-1.5", open === null ? "flex-1" : "w-[42%] shrink-0")}
     >
       {error && <p role="alert" className="p-3 text-destructive">{error}</p>}
       {!items && !error && <p className="p-3 text-muted-foreground">Loading.</p>}
@@ -385,7 +385,7 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered, mov
       )}
       <ul>
         {items?.map((item) => (
-          <li key={item.id}>
+          <li key={item.id} className="border-b py-px last:border-0">
             <Row item={item} now={now} active={item.id === open} moves={moves} onAdd={onAdd} onOpen={() => onOpen(item.id)} />
           </li>
         ))}
@@ -412,9 +412,9 @@ function Row({ item, now, active, moves, onAdd, onOpen }: RowProps) {
     // The headline is the button for the keyboard. The mouse can click anywhere in the row.
     <div
       onClick={onOpen}
-      className={cn("cursor-pointer border-b border-l-2 border-l-transparent px-3 py-2 hover:bg-muted", active && "border-l-primary bg-muted")}
+      className={cn("cursor-pointer rounded-md px-3 py-2 hover:bg-muted", active && "bg-selected shadow-[inset_3px_0_0_var(--accent-hue)] hover:bg-selected")}
     >
-      <div className="flex flex-wrap items-baseline gap-x-3 text-muted-foreground">
+      <div className="flex flex-wrap items-baseline gap-x-3 text-sm text-muted-foreground">
         <span className="w-24 shrink-0 whitespace-nowrap">{ago(item.published_at, now)}</span>
         <span className="min-w-0 flex-1 basis-24 truncate">
           {item.publisher}
@@ -469,8 +469,8 @@ function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsPro
   const time = readingTime(story?.body ?? null);
   const { about, moved } = story ? parted(story) : { about: [], moved: [] };
   return (
-    <article aria-label="News item" className="@container min-w-0 flex-1 overflow-y-auto p-5">
-      <button type="button" aria-label="Close" title="Close" onClick={onClose} className="float-right -mt-2 px-2 text-xl hover:text-primary">
+    <article aria-label="News item" className="panel pop @container min-w-0 flex-1 overflow-y-auto p-5">
+      <button type="button" aria-label="Close" title="Close" onClick={onClose} className="float-right -mt-1 -mr-1 size-8 rounded-full text-xl leading-none text-muted-foreground hover:bg-muted hover:text-foreground">
         ×
       </button>
       {error && <p role="alert" className="text-destructive">{error}</p>}
@@ -478,20 +478,20 @@ function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsPro
         <>
           <Translate title={story.title} body={story.body} />
           {/* The letters grow with the width of the article. */}
-          <div className="mt-4 text-[clamp(1rem,0.5rem+1cqw,1.6rem)]">
-          <p className="flex items-center gap-3 text-muted-foreground">
+          <div className="mx-auto mt-4 max-w-[48em] text-[clamp(1rem,0.5rem+1cqw,1.6rem)]">
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
             <span>
               {story.publisher}
               {story.found_through && `, found through ${story.found_through}`}
             </span>
             {story.urgent && (
-              <span className="flex items-center gap-1.5 border border-[#ff8533] px-1.5 font-semibold text-[#ff8533]">
-                <Flash /> URGENT
+              <span className="flex items-center gap-1.5 rounded-full bg-urgent/15 px-2.5 font-semibold text-urgent">
+                <Flash /> Urgent
               </span>
             )}
             <WhatIsHere story={story} />
           </p>
-          <h1 className="mt-2 text-[1.5em] leading-snug font-semibold"><Marked text={story.title} marks={story.marks.filter((m) => m.paragraph === -1)} /></h1>
+          <h1 className="mt-3 text-[1.55em] leading-snug font-semibold tracking-tight text-balance"><Marked text={story.title} marks={story.marks.filter((m) => m.paragraph === -1)} /></h1>
           <p className="mt-2 text-muted-foreground">
             {[formatTime(story.published_at, timezone), timezone, story.author && `by ${story.author}`, time].filter(Boolean).join(" · ")}
           </p>
@@ -500,7 +500,7 @@ function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsPro
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {about.map((symbol) => <Chip key={symbol} {...{ symbol, instruments, live, timezone }} />)}
               {story.others.map((symbol, n) => (
-                <span key={symbol} title={`${story.other_names[n]}. Not in your watchlist`} className="rounded-full border border-dashed border-input px-3 py-0.5 text-muted-foreground">
+                <span key={symbol} title={`${story.other_names[n]}. Not in your watchlist`} className="rounded-full border border-dashed border-strong px-3 py-0.5 text-muted-foreground">
                   <Named symbol={symbol} watched={false}>{symbol}</Named>
                   <Add symbol={symbol} name={story.other_names[n]!} onAdd={onAdd} />
                 </span>
@@ -519,15 +519,15 @@ function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsPro
           <Record name={story.author} records={story.by} />
           <Why key={story.id} story={story} onWritten={setStory} />
           {story.facts.length > 0 && (
-            <section aria-label="Key numbers" className="mt-5 border p-3">
-              <h2 className="text-muted-foreground">Key numbers</h2>
+            <section aria-label="Key numbers" className="mt-5 rounded-lg bg-background p-4">
+              <h2 className="font-semibold text-muted-foreground">Key numbers</h2>
               <ul className="mt-1 list-disc space-y-1 pl-5">{story.facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
             </section>
           )}
           {story.text_from && story.body && (
             <p className="mt-5 text-muted-foreground">This website does not let programs read its articles. The text below is from {story.text_from}, which has the same story.</p>
           )}
-          <div className="mt-5 space-y-3 leading-relaxed">
+          <div className="mt-5 space-y-4 leading-[1.7]">
             {story.body?.split(/\n{2,}/).filter(Boolean).map((part, n) => (
               <p key={n} className="whitespace-pre-line"><Marked text={part} marks={story.marks.filter((m) => m.paragraph === n)} /></p>
             ))}
@@ -561,7 +561,7 @@ function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsPro
                       disabled={!t.url}
                       title={`${formatTime(t.published_at, timezone)}. ${t.url ? "Opens the website" : "Without a link"}`}
                       onClick={() => openLink(t.url!).catch((e) => setError(String(e)))}
-                      className="grid w-full grid-cols-[10rem_minmax(0,1fr)] gap-3 text-left hover:text-primary"
+                      className="-mx-2 grid w-[calc(100%+1rem)] grid-cols-[10rem_minmax(0,1fr)] gap-3 rounded-md px-2 py-0.5 text-left hover:bg-muted"
                     >
                       <span className="truncate text-muted-foreground">{t.publisher}</span>
                       <span className="truncate">{t.title}</span>
@@ -585,9 +585,9 @@ const isPart = (story: Story) => story.text === "summary" && story.body!.length 
 /** Whether the models and you can read all of it here. */
 function WhatIsHere({ story }: { story: Story }) {
   if (story.readable && story.text !== "article") return <span role="status">Reading the full text…</span>;
-  if (isPart(story)) return <span title={PART} className="border border-input px-1.5 text-[0.85em]">Part of the text</span>;
+  if (isPart(story)) return <span title={PART} className="rounded-full bg-muted px-2.5 text-[0.85em]">Part of the text</span>;
   const [label, tone] = { article: ["Full text", "text-positive"], summary: ["Summary only", ""], headline: ["Headline only", ""] }[story.text] as [string, string];
-  return <span title={LESS[story.text]} className={cn("border border-input px-1.5 text-[0.85em]", tone)}>{label}</span>;
+  return <span title={LESS[story.text]} className={cn("rounded-full bg-muted px-2.5 text-[0.85em]", tone)}>{label}</span>;
 }
 
 /** A text with the names of instruments that can be clicked. */
@@ -633,7 +633,7 @@ function Saving({ story, onError }: { story: Story; onError: (message: string) =
           setSaved(!saved);
           keep.current(!saved, note);
         }}
-        className={cn("flex h-8 items-center gap-2 border border-input px-3 hover:border-primary", saved && "border-primary text-primary")}
+        className={cn("chip", saved && "chip-on")}
       >
         <Star full={saved} /> {saved ? "Saved" : "Save for later"}
       </button>
@@ -649,7 +649,7 @@ function Saving({ story, onError }: { story: Story; onError: (message: string) =
               setNote(e.target.value);
             }}
             onBlur={() => note !== kept.current && keep.current(true, note)}
-            className="mt-1 block w-full resize-y border border-input bg-card px-2 py-1 focus:border-primary"
+            className="mt-1 block w-full resize-y border border-input bg-background px-2.5 py-1.5 focus:border-primary"
           />
         </label>
       )}
@@ -712,7 +712,7 @@ function Why({ story, onWritten }: { story: Story; onWritten: (story: Story) => 
   }, [id, missing, gaveUp, tries, onWritten]);
   if (!story.comment && !missing) return null;
   return (
-    <section aria-label="Why it moves prices" className="mt-5 border-l-2 border-l-primary pl-4">
+    <section aria-label="Why it moves prices" className="mt-5 rounded-lg border-l-3 border-l-primary bg-background p-4">
       {story.comment ? (
         <>
           <p lang="ur" dir="rtl" className="font-urdu">{mixed(story.comment)}</p>
@@ -743,11 +743,11 @@ function Chip({ symbol, instruments, live, timezone }: { symbol: string } & Pick
       type="button"
       title={`${instrument?.name ?? symbol}${quote ? `. ${stateText(quote, timezone)}` : ""}. A click opens the chart`}
       onClick={() => void openChart(symbol)}
-      className="rounded-full border border-input px-3 py-0.5 hover:border-primary"
+      className="rounded-full border border-transparent bg-popover px-3 py-0.5 hover:border-primary"
     >
       <span className="font-semibold">{symbol}</span>
       {instrument && quote && (
-        <span className="ml-3"><TickPrice value={quote.bid} text={formatPrice(quote.bid, instrument)} active={false} /></span>
+        <span className="ml-3"><TickPrice value={quote.bid} text={formatPrice(quote.bid, instrument)} /></span>
       )}
       {instrument && today && (
         <span className={cn("ml-3", changeTone(today.points))}>
@@ -787,15 +787,15 @@ function SourceMenu({ sources, off, onOff, timezone }: { sources: NewsSource[] }
   const failing = sources.some((s) => !off.includes(s.id) && (s.state === "error" || s.state === "no_key"));
   return (
     <div ref={box} className="relative ml-auto">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("h-8 border px-3 hover:bg-muted", open && "bg-muted")}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("chip", open && "bg-muted")}>
         Sources{failing && <span className="ml-2 text-destructive">!</span>}
       </button>
       {open && (
-        <div className={cn(panel, "right-0 max-h-[75vh] w-[34rem] overflow-y-auto p-3")}>
+        <div className={cn(panel, "right-0 max-h-[75vh] w-[34rem] max-w-[calc(100vw-1rem)] overflow-y-auto p-2")}>
           {sources.map((s) => {
             const on = !off.includes(s.id);
             return (
-              <label key={s.id} className="grid cursor-pointer grid-cols-[1rem_1fr_auto] items-baseline gap-x-3 py-1 hover:text-primary">
+              <label key={s.id} className="grid cursor-pointer grid-cols-[1rem_1fr_auto] items-baseline gap-x-3 rounded-md px-2 py-1 hover:bg-muted">
                 <input
                   type="checkbox"
                   checked={on}

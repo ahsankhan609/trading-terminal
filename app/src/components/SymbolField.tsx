@@ -41,7 +41,7 @@ export function SymbolField({ label, first, onChoose, onClose }: Props) {
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b px-3">
+      <div className="flex items-center gap-2 rounded-md border border-input bg-background px-2.5 focus-within:border-primary">
         <span aria-hidden className="text-positive">+</span>
         <input
           autoFocus
@@ -56,7 +56,7 @@ export function SymbolField({ label, first, onChoose, onClose }: Props) {
           placeholder="Symbol or name, such as AUDUSD"
           autoComplete="off"
           spellCheck={false}
-          className="h-8 min-w-0 flex-1 bg-transparent text-primary outline-none [caret-shape:block] placeholder:text-muted-foreground"
+          className="h-8 min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
         />
       </div>
       {message && <p role="status" className="px-3 py-2 text-muted-foreground">{message}</p>}

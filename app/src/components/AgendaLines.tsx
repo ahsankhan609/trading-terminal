@@ -17,7 +17,7 @@ export function AgendaLines({ symbol, version, timezone, onEvent }: Props) {
   const today = dayOf(now, timezone);
   const others = (events: CalendarEvent[]) => events.length > 1 && <Quiet> · {events.length - 1} more</Quiet>;
   return (
-    <ul aria-label="From the calendar" className="mt-3 max-w-4xl">
+    <ul aria-label="From the calendar" className="mt-4 max-w-4xl border-t pt-1">
       {closed && (
         <Line name={dayOfEvent(closed, timezone) === today ? "Today" : nameOfDay(dayOfEvent(closed, timezone), "short")} onClick={() => onEvent(closed)}>
           <span className="text-primary">
@@ -65,7 +65,7 @@ const Name = ({ event }: { event: CalendarEvent }) => (
 function Line({ name, onClick, children }: { name: string; onClick: () => void; children: ReactNode }) {
   return (
     <li>
-      <button type="button" onClick={onClick} title="Opens it in the calendar" className="flex w-full gap-3 border-b px-1 py-1 text-left first:border-t hover:bg-muted">
+      <button type="button" onClick={onClick} title="Opens it in the calendar" className="flex w-full gap-3 rounded-md px-2 py-1 text-left hover:bg-muted">
         <span className="min-w-14 shrink-0 text-muted-foreground">{name}</span>
         <span className="min-w-0">{children}</span>
       </button>
