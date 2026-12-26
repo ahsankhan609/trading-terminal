@@ -74,7 +74,7 @@ export function StudyLegend({ study, indicator, decimals, problem, values, error
   const colourOf = (i: number, value: number) =>
     indicator.lines[i]?.style === "histogram" ? (value >= 0 ? RISING : FALLING) : study.colours[i];
   return (
-    <div className="flex w-fit items-center gap-x-2 bg-background/70 pr-1">
+    <div className="flex w-fit items-center gap-x-2 rounded-sm bg-card/80 pr-1">
       <div ref={box} className="pointer-events-auto relative">
         <button
           type="button"

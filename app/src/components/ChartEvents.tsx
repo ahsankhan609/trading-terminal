@@ -140,7 +140,7 @@ function Card({ mark, now, timezone, style, onEnter, onLeave }: CardProps) {
   const [error, setError] = useState("");
   const more = mark.events.length - LISTED;
   return (
-    <div onPointerEnter={onEnter} onPointerLeave={onLeave} style={style} className="pointer-events-auto absolute border border-l-4 border-l-primary bg-card p-3 shadow-lg shadow-black">
+    <div onPointerEnter={onEnter} onPointerLeave={onLeave} style={style} className="pop pointer-events-auto absolute rounded-lg border border-l-4 border-input border-l-primary bg-popover p-3 shadow-float">
       <ul>
         {mark.events.slice(0, LISTED).map((event, n) => (
           <li key={event.id}>

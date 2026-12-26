@@ -20,7 +20,7 @@ fn open_window(app: &AppHandle, name: &str, title: &str) -> Result<(), String> {
             .inner_size(1200.0, 760.0)
             .min_inner_size(640.0, 400.0)
             .theme(Some(Theme::Dark))
-            .background_color((0, 0, 0).into())
+            .background_color((19, 23, 34).into())
             .disable_drag_drop_handler() // it is for files, and would stop the tabs from being dragged
             .build()
             .map(|_| ())

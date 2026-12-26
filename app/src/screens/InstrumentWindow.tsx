@@ -11,6 +11,7 @@ import {
 import { clockFor } from "@/lib/bars";
 import { countdown, openEvent } from "@/lib/calendar";
 import { askedInstrument, onAskedInstrument, short, useCard, type Which } from "@/lib/instrument";
+import { applyLook, CHART_FONT } from "@/lib/look";
 import { ago, useNews, useNow } from "@/lib/news";
 import { formatShort, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -30,8 +31,7 @@ export function InstrumentWindow() {
       try {
         const found = await api.settings();
         if (stopped) return;
-        document.documentElement.dataset.accent = found.accent;
-        document.documentElement.style.fontSize = `${found.font_size}px`;
+        applyLook(found);
         setSettings(found);
       } catch (e) {
         if (stopped) return;
@@ -163,10 +163,10 @@ function DailyChart({ bars, card, timezone }: { bars: Bar[]; card: InstrumentCar
       layout: {
         background: { type: ColorType.Solid, color: colour("--background") },
         textColor: colour("--muted-foreground"),
-        fontFamily: '"JetBrains Mono", Consolas, monospace',
+        fontFamily: CHART_FONT,
         fontSize: Math.round(parseFloat(theme.fontSize) * 0.8),
       },
-      grid: { vertLines: { color: colour("--muted") }, horzLines: { color: colour("--muted") } },
+      grid: { vertLines: { color: colour("--grid") }, horzLines: { color: colour("--grid") } },
       rightPriceScale: { borderColor: colour("--border") },
       timeScale: { borderColor: colour("--border") },
       localization: { locale: "en-GB" },

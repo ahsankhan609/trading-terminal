@@ -64,7 +64,7 @@ export function DrawingWindow({ shape, feed, decimals, daily, side, onChange, on
         tabIndex={-1}
         onKeyDown={press}
         onSubmit={submit}
-        className={cn("pointer-events-auto flex max-h-full max-w-full flex-col border bg-card shadow-lg shadow-black outline-none", tabs.length > 5 ? "w-[40rem]" : "w-[27rem]")}
+        className={cn("pointer-events-auto flex max-h-full max-w-full flex-col rounded-xl border border-input bg-card shadow-float outline-none", tabs.length > 5 ? "w-[40rem]" : "w-[27rem]")}
         style={{ translate: `${moved.x}px ${moved.y}px` }}
       >
         <header

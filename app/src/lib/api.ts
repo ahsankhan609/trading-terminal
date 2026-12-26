@@ -27,8 +27,10 @@ export type StartupStep = {
 
 export type Settings = {
   timezone: string | null;
-  accent: "amber" | "orange" | "green";
+  accent: "blue" | "amber" | "orange" | "green";
   font_size: number;
+  /** How much the pages move. */
+  movement: "off" | "calm" | "lively";
   history_paused: boolean;
   /** News sources that are switched off. */
   news_off: string[];

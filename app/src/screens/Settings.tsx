@@ -345,9 +345,10 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
         </Section>
 
         <Section title="Appearance">
-          <div className="grid max-w-sm grid-cols-2 gap-3">
+          <div className="grid max-w-lg grid-cols-3 gap-3">
             <Field label="Accent colour">
               <Select value={settings.accent} onChange={(e) => save({ accent: e.target.value as SettingsData["accent"] })}>
+                <option value="blue">Blue</option>
                 <option value="amber">Amber</option>
                 <option value="orange">Orange</option>
                 <option value="green">Green</option>
@@ -360,7 +361,17 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
                 ))}
               </Select>
             </Field>
+            <Field label="Movement">
+              <Select value={settings.movement} onChange={(e) => save({ movement: e.target.value as SettingsData["movement"] })}>
+                <option value="off">Off</option>
+                <option value="calm">Calm</option>
+                <option value="lively">Lively</option>
+              </Select>
+            </Field>
           </div>
+          <p className="mt-2 max-w-[70ch] text-muted-foreground">
+            “Show animations” switched off in Windows stops all movement, whatever is chosen here.
+          </p>
         </Section>
 
         </>}

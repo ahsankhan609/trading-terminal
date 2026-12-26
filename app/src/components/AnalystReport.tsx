@@ -82,7 +82,7 @@ function Window({ topic, title, onClose }: { topic: string; title: string; onClo
         tabIndex={-1}
         aria-label={`Report: ${title}`}
         onKeyDown={(e) => e.key === "Escape" && onClose()}
-        className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-primary bg-background shadow-lg shadow-black outline-none lg:w-1/2"
+        className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-input bg-card shadow-float outline-none lg:w-1/2"
       >
         <header className="flex shrink-0 items-center gap-3 border-b py-2 pr-2 pl-5">
           <h1 className="min-w-0 flex-1 truncate font-semibold" title={title}>{title}</h1>

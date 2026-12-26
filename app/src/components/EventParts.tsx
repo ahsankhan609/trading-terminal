@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 export const IMPACTS = [
   { id: "high", label: "High", bars: 3, tone: "bg-destructive" },
-  { id: "medium", label: "Medium", bars: 2, tone: "bg-[#ff8533]" },
+  { id: "medium", label: "Medium", bars: 2, tone: "bg-urgent" },
   { id: "low", label: "Low", bars: 1, tone: "bg-muted-foreground" },
 ] as const;
 

@@ -50,7 +50,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - Local PostgreSQL database with TimescaleDB for prices and pgvector for semantic search, updated by automatic migrations
 - API keys kept in Windows Credential Manager, each with a connection test
 - Prices from IC Markets through MetaTrader 5 (read only), and from Yahoo Finance for what it does not have
-- Display timezone, accent colour and text size
+- A soft dark look, with a display timezone, accent colour, text size and movement to choose
 
 ## Roadmap
 

@@ -50,7 +50,7 @@ export function DrawingBar({ shape, box, onChange, onRemove, onSettings, onCopy,
     <div
       role="toolbar"
       aria-label={`Selected drawing: ${infoOf(shape.tool).label}`}
-      className="absolute z-20 flex items-center border bg-card shadow-lg shadow-black"
+      className="absolute z-20 flex items-center rounded-lg border border-input bg-popover shadow-float"
       // Its own width is taken off in the same part, so that it never leaves the chart.
       style={{ left: `${place.x * 100}%`, top: `min(${place.y * 100}%, 100% - 5rem)`, transform: `translateX(-${place.x * 100}%)` }}
     >
