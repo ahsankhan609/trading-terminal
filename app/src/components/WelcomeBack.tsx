@@ -21,11 +21,12 @@ type Props = {
 /** What happened while the user was away. It lies over the screen until it is closed. */
 export function WelcomeBack({ before, instruments, live, events, timezone, onInstrument, onEvent, onClose }: Props) {
   const [news, setNews] = useState<Headline[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let stale = false;
     api.news({ watchlist: true, urgent: true }, 20).then(
       (found) => !stale && setNews(found.filter((n) => Date.parse(n.published_at) > before.at)),
-      () => !stale && setNews([]),
+      () => !stale && setFailed(true),
     );
     return () => {
       stale = true;
@@ -95,7 +96,9 @@ export function WelcomeBack({ before, instruments, live, events, timezone, onIns
           ))}
         </ul>
       ) : (
-        <p className="px-2 text-muted-foreground">{news ? "No urgent news about your watchlist since then." : "Looking."}</p>
+        <p className="px-2 text-muted-foreground">
+          {news ? "No urgent news about your watchlist since then." : failed ? "The news could not be read." : "Looking."}
+        </p>
       )}
 
       {coming.length > 0 && (
