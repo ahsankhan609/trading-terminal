@@ -336,6 +336,20 @@ async def test_the_second_model_takes_over(database, key):
     assert await database.pool.fetchval("SELECT comment_model FROM news") == LIGHT[1]
 
 
+async def test_a_model_at_its_limit_is_no_error(database, key):
+    commenter = Commenter(database, await rated(database, {"Gold falls": -0.5}))
+
+    def handler(request):
+        if json.loads(request.content)["model"] == LIGHT[0]:
+            return httpx.Response(429, text="requests per day, limit: 500")
+        raise httpx.ReadError("no answer")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await commenter.step(client)
+    assert (commenter.status().state, commenter.status().message) == ("waiting", ai.BREAK)
+    assert commenter.waits_for_limit
+
+
 async def test_top_news_gets_a_better_comment(database, key):
     collector = await rated(database, {"Fed surprises": -0.9, "Gold moves": 0.3})
     await database.pool.execute(

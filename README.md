@@ -6,7 +6,7 @@ A desktop terminal for following macro-driven markets on Windows 11. It is being
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.4.2 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news with sentiment, comments and alerts, and starts and backs up everything by itself. The economic calendar, the Macro screen and the AI reports are in this code already, and will be released as 0.5.0. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.5.0 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news with sentiment, comments and alerts, an economic calendar, macro data and reports by AI models. It starts and backs up everything by itself. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -56,8 +56,8 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 | 1 | Price history and live quotes | 0.2.1 | Done |
 | 2 | Charts, 1 minute to 1 month, with layouts and indicators | 0.3.0 | Done |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Done |
-| 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | In progress: live speeches in Urdu are left |
-| 5 | A page for each instrument with its figures, news sentiment and related instruments, opened from the news too | 0.6.0 | Planned |
+| 4 | Economic calendar, macro data, rate probabilities | 0.5.0 | Done, live speeches in Urdu come later |
+| 5 | A page for each instrument with its figures, news sentiment and related instruments, opened from the news too | 0.6.0 | Next |
 | 6 | Backtesting, signals with probabilities for the next 1 to 3 days, portfolio risk | 0.7.0 | Planned |
 | 7 | Article capture, semantic search, knowledge graph | 0.8.0 | Planned |
 

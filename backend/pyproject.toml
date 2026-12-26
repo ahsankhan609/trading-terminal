@@ -1,6 +1,6 @@
 [project]
 name = "macro-terminal"
-version = "0.4.2"
+version = "0.5.0"
 requires-python = ">=3.14"
 dependencies = [
     "asyncpg>=0.32.0",

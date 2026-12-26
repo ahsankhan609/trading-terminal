@@ -2,9 +2,9 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-26
 
-The economic calendar, macro data, reports by AI models, and more tools on the charts. This will be version 0.5.0.
+The economic calendar, macro data, reports by AI models, and more tools on the charts.
 
 ### Added
 

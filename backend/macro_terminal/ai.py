@@ -288,7 +288,7 @@ class Worker:
                 self._status.state, self._status.message = "ok", ""
                 return self.pause
         pauses = [self._paused[m.id, k] for m, k in choices]
-        if all(m.id in self._limits for m, _ in choices):  # which is nothing to worry about
+        if any(m.id in self._limits for m, _ in choices):  # it goes on by itself
             self._status.state, self._status.message = "waiting", BREAK
         else:
             self._status.state, self._status.message = "error", pauses[0][1]
