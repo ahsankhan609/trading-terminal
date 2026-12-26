@@ -6,7 +6,7 @@ A terminal in your browser for following macro-driven markets on Windows 11. It 
 
 ![Four linked charts in one tab: gold and the dollar index by day, and gold in 1 hour and 5 minutes](docs/charts.png)
 
-> **Early development.** Version 0.5.1 has price history, live quotes, charts with indicators, drawing tools and saved layouts, news that is read in full, with sentiment, comments and alerts, a first page for each instrument, an economic calendar, macro data and reports by AI models. It starts and backs up everything by itself. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
+> **Early development.** Version 0.5.2 runs in your browser, from Docker on your own computer. It has price history, live quotes, charts with indicators, drawing tools and saved layouts, news that is read in full, with sentiment, comments and alerts, a first page for each instrument, an economic calendar, macro data and reports by AI models. It starts and backs up everything by itself. See the [roadmap](#roadmap) and [changelog](CHANGELOG.md).
 
 ## Why
 

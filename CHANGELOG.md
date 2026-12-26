@@ -2,22 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
-## [Unreleased]
+## [0.5.2] - 2026-12-26
 
-A new, soft look, and a start and a close that show what the app is doing.
+The app is now a web page that runs in Docker on your own computer, with a new soft look, and a backup that can be downloaded and brought back with a button.
+
+**Coming from the desktop app:** switch off its start with Windows, then double-click "Start Macro Terminal". It uses the same database, so everything is there. Only charts that were open, with their indicators, have to be opened again; saved layouts and drawings stay. Never run both at once. The desktop app is not developed any further.
 
 ### Added
 
-- A narrow menu on the left with an icon and a name for each screen, instead of the tabs at the top.
-- A Movement setting with Off, Calm and Lively. Windows' own "show animations: off" is followed.
-- A start screen with the progress in one sentence, today's events, the price of gold, the most important news and a quote about investing from Wikiquote with its source. The full checklist opens with "Details".
-- A photo behind the start screen from Unsplash, once you enter a free key of your own in Settings.
-- A "Saving your work" screen on Quit. It never keeps the app open longer than a few seconds. Closing the window with X fades it out, and the app goes on beside the clock.
-- A "Welcome back" card after 4 hours or more away: what moved most, urgent news and today's coming events.
-- The trading sessions of Sydney, Tokyo, London and New York above the chosen instrument.
-- Focus mode (Ctrl+Shift+F): only the screen or the charts.
-- Shapes of what is coming while something loads.
-- Daily prices for the coming predictions: every share of the Nasdaq 100 since 2007, also those that left the index, 21 stock indices, and what moves them, such as yields, the dollar and expected volatility. They are kept apart from the charts and updated each evening by a task of its own.
 - The app as a web page: it runs in Docker, at http://localhost:8420, and only this computer can open it. "Start Macro Terminal" opens a small window on Windows that sets everything up the first time, and connects the app to MetaTrader 5 and to the keys in Windows Credential Manager. The broker login never leaves Windows.
 - An address for each screen, such as `/chart/GOLD` and `/instrument/GOLD`, so that Back, bookmarks and links work.
 - "Download a new backup": one checked file with everything, also the open charts and their indicators.
@@ -25,6 +17,16 @@ A new, soft look, and a start and a close that show what the app is doing.
 - News of days on which the app was off, or the laptop slept, is looked for at the next start.
 - A [set-up guide](docs/SET-UP.md) for a new computer.
 - A bell with all alerts of the last 90 days, also those that came while no page was open. New ones are shown by the browser, or in the corner of the page if the browser may not.
+- A narrow menu on the left with an icon and a name for each screen, instead of the tabs at the top.
+- A Movement setting with Off, Calm and Lively. Windows' own "show animations: off" is followed.
+- A start screen with the progress in one sentence, today's events, the price of gold, the most important news and a quote about investing from Wikiquote with its source. The full checklist opens with "Details".
+- A photo behind the start screen from Unsplash, once you enter a free key of your own in Settings.
+- In the desktop app, a "Saving your work" screen on Quit. It never keeps the app open longer than a few seconds. Closing the window with X fades it out, and the app goes on beside the clock.
+- A "Welcome back" card after 4 hours or more away: what moved most, urgent news and today's coming events.
+- The trading sessions of Sydney, Tokyo, London and New York above the chosen instrument.
+- Focus mode (Ctrl+Shift+F): only the screen or the charts.
+- Shapes of what is coming while something loads.
+- Daily prices for the coming predictions: every share of the Nasdaq 100 since 2007, also those that left the index, 21 stock indices, and what moves them, such as yields, the dollar and expected volatility. They are kept apart from the charts and updated each evening by a task of its own.
 
 ### Changed
 
@@ -240,6 +242,7 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.5.2]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.2
 [0.5.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.1
 [0.5.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.0
 [0.4.2]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.4.2
