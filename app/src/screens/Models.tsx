@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Shapes } from "@/components/Shapes";
 import { Select } from "@/components/ui/input";
 import { type AiJob, type AiModel, type AiPage, api, type RatingRecord } from "@/lib/api";
 import { modelName } from "@/lib/models";
@@ -47,7 +48,7 @@ export function Models({ timezone }: { timezone: string }) {
     setSaved((n) => n + 1);
   }
 
-  if (!page) return <p role={error ? "alert" : "status"} className={error ? "text-destructive" : "text-muted-foreground"}>{error || "Loading…"}</p>;
+  if (!page) return error ? <p role="alert" className="text-destructive">{error}</p> : <Shapes kind="cards" />;
   const changed = page.jobs.some((j) => j.models.join() !== j.ours.join());
   return (
     <>

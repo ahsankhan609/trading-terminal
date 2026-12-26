@@ -4,6 +4,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Explain } from "@/components/AnalystReport";
 import { Actual, Bars, effectText, IMPACTS } from "@/components/EventParts";
 import { PastResults } from "@/components/PastResults";
+import { Shapes } from "@/components/Shapes";
 import { Select } from "@/components/ui/input";
 import { api, type CalendarEvent, type EventDetails, type EventNote, type Moves, openChart, type Reaction } from "@/lib/api";
 import { addDays, type AskedEvent, countdown, dayOf, dayOfEvent, type Day, mondayOf, nameOfDay, useEvents } from "@/lib/calendar";
@@ -206,7 +207,7 @@ function List({ events, total, timezone, today, now, next, open, jumps, onOpen }
         <span className="text-right">Actual</span><span className={FORECAST}>Forecast</span>
         <span className={WIDE}>Previous</span><span className={WIDE}>Surprise</span>
       </div>
-      {!events && <p className="p-3 text-muted-foreground">Loading.</p>}
+      {!events && <Shapes kind="rows" count={8} className="p-3" />}
       {events?.length === 0 && (
         <p className="p-3 text-muted-foreground">{total ? "Nothing was found with these filters." : "Nothing is known for these days yet."}</p>
       )}

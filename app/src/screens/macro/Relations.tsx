@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { type Line, LineChart } from "@/components/LineChart";
+import { Shapes } from "@/components/Shapes";
 import { Select } from "@/components/ui/input";
 import { api, type Instrument } from "@/lib/api";
 import { type Impact, MONTHS, type Relations as RelationsData, type Season, useLoaded, type Words } from "@/lib/macro";
@@ -27,7 +28,12 @@ export function Relations({ version, instruments }: { version: number | undefine
 }
 
 const Waiting = ({ error, children }: { error: string; children: string }) =>
-  error ? <p role="alert" className="text-destructive">{error}</p> : <p className="text-muted-foreground">{children}</p>;
+  error ? <p role="alert" className="text-destructive">{error}</p> : (
+    <div className="space-y-3">
+      <p className="text-muted-foreground">{children}</p>
+      <Shapes count={5} />
+    </div>
+  );
 
 // ----------------------------------------------------------------- correlations
 const TOGETHER: Words = {

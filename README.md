@@ -51,6 +51,7 @@ Following gold, oil, indices and currencies usually means a charting site, a new
 - API keys kept in Windows Credential Manager, each with a connection test
 - A start screen with today's events, gold, the most important news and a quote of an investor from Wikiquote. With your own free [Unsplash](https://unsplash.com/oauth/applications) Access Key it has a photo behind it
 - A saving screen on Quit. It never keeps the app open: the app ends after 6 seconds at the latest
+- The usual trading sessions of Sydney, Tokyo, London and New York above the chosen instrument, a "Welcome back" card after 4 hours or more away, and a focus mode (Ctrl+Shift+F) that leaves only the screen or the charts
 - Prices from IC Markets through MetaTrader 5 (read only), and from Yahoo Finance for what it does not have
 - A soft dark look, with a display timezone, accent colour, text size and movement to choose
 

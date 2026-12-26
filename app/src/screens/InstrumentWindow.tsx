@@ -4,6 +4,7 @@ import { Bars } from "@/components/EventParts";
 import { Hint } from "@/components/Hint";
 import { dayText, Facts, PriceLine } from "@/components/InstrumentCard";
 import { CLEAR, Mood, MoodSymbol, signed } from "@/components/Mood";
+import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import {
   api, type Bar, type CompanyFigures, type InstrumentCard, type InstrumentPage, type MoodDay, openChart, openNews, type Settings,
@@ -45,7 +46,7 @@ export function InstrumentWindow() {
       clearTimeout(timer);
     };
   }, []);
-  if (!settings) return <p className="p-4">{error || "Loading."}</p>;
+  if (!settings) return error ? <p className="p-4">{error}</p> : <Shapes kind="cards" className="p-2" />;
   if (!which) return <p className="p-4">Click on the name of an instrument in the news to see it here.</p>;
   return (
     <Shown
@@ -128,7 +129,7 @@ function Part({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
-const Waiting = () => <p className="text-muted-foreground">Loading.</p>;
+const Waiting = () => <Shapes />;
 const Nothing = ({ children }: { children: string }) => <p className="text-muted-foreground">{children}</p>;
 
 function Adding({ card, onAdded }: { card: InstrumentCard; onAdded: (symbol: string) => void }) {

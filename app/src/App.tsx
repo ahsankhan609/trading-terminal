@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Closing, useClosing } from "@/components/Closing";
 import { CommandBar } from "@/components/CommandBar";
+import { LeaveFocus, useFocusMode } from "@/components/Focus";
 import { SideMenu } from "@/components/SideMenu";
 import { StatusBar } from "@/components/StatusBar";
+import { WelcomeBack } from "@/components/WelcomeBack";
 import { api, BackendUnreachable, HIDDEN, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
 import { useShown } from "@/lib/shown";
 import { useStartFacts } from "@/lib/facts";
@@ -10,9 +12,11 @@ import { useScenery } from "@/lib/scenery";
 import { applyLook } from "@/lib/look";
 import { saveDrawings } from "@/chart/useDrawings";
 import { useAlerts } from "@/lib/alerts";
+import { useAway } from "@/lib/away";
 import { type AskedEvent, onAskedEvent } from "@/lib/calendar";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { systemTimezone } from "@/lib/time";
+import { cn } from "@/lib/utils";
 import { Calendar } from "@/screens/Calendar";
 import { Macro } from "@/screens/Macro";
 import { Markets } from "@/screens/Markets";
@@ -64,6 +68,7 @@ function useHealth() {
 export default function App() {
   const health = useHealth();
   const quitting = useClosing();
+  const [focus, toggleFocus] = useFocusMode();
   const [screen, setScreen] = useState<ScreenId>("markets");
   const [selected, setSelected] = useState(() => localStorage.getItem(LAST_INSTRUMENT) ?? "GOLD");
   const shown = useShown();
@@ -74,6 +79,7 @@ export default function App() {
   const connected = health.state === "connected";
   const facts = useStartFacts(connected && settings !== null, instruments, live, settings?.timezone ?? systemTimezone);
   const scenery = useScenery(connected);
+  const away = useAway(live);
   /** The checklist is only for the start. Later problems are shown in the bar at the bottom. */
   const [started, setStarted] = useState(false);
   const start = useCallback(() => setStarted(true), []);
@@ -163,10 +169,14 @@ export default function App() {
 
   const current = SCREENS.find((s) => s.id === screen)!;
   return (
-    <div className="enter flex h-full">
-      <SideMenu screen={screen} onScreen={setScreen} />
+    <div className="enter relative flex h-full">
+      {!focus && <SideMenu screen={screen} onScreen={setScreen} />}
       <div className="flex min-w-0 flex-1 flex-col">
+        {/* Kept in focus mode, so that Ctrl+K still works. */}
+        <div className={cn(focus && "pointer-events-none absolute inset-x-0 top-0 z-30 bg-background opacity-0 focus-within:pointer-events-auto focus-within:opacity-100")}>
         <CommandBar
+          over={focus}
+          onFocusMode={toggleFocus}
           instruments={instruments}
           onScreen={setScreen}
           onInstrument={(symbol) => {
@@ -175,7 +185,8 @@ export default function App() {
           }}
           onAdd={add}
         />
-        <main className="min-h-0 flex-1">
+        </div>
+        <main className={cn("relative min-h-0 flex-1", focus && "py-2")}>
           <div key={screen} className="enter h-full">
             {!settings ? (
               <div className="p-4">
@@ -230,8 +241,28 @@ export default function App() {
               />
             )}
           </div>
+          {away.before && settings && (
+            <WelcomeBack
+              before={away.before}
+              instruments={instruments}
+              live={live}
+              events={facts.events?.list ?? []}
+              timezone={settings.timezone ?? systemTimezone}
+              onInstrument={(symbol) => {
+                setSelected(symbol);
+                setScreen("markets");
+                away.dismiss();
+              }}
+              onEvent={(event) => {
+                showEvent({ event });
+                away.dismiss();
+              }}
+              onClose={away.dismiss}
+            />
+          )}
         </main>
-        <StatusBar health={health} live={live} instruments={instruments} timezone={settings?.timezone ?? systemTimezone} onTasks={showTasks} />
+        {focus && <LeaveFocus onClick={toggleFocus} />}
+        {!focus && <StatusBar health={health} live={live} instruments={instruments} timezone={settings?.timezone ?? systemTimezone} onTasks={showTasks} />}
       </div>
     </div>
   );

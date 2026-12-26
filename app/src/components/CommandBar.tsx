@@ -1,3 +1,4 @@
+import { FocusIcon, FOCUS_KEYS } from "@/components/Focus";
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { panel } from "@/components/panel";
 import { SymbolList, useSymbolSearch } from "@/components/SymbolSearch";
@@ -10,12 +11,15 @@ type Props = {
   onScreen: (id: ScreenId) => void;
   onInstrument: (symbol: string) => void;
   onAdd: (found: Offered) => Promise<void>;
+  onFocusMode: () => void;
+  /** In focus mode it lies over the screen, and only while it is typed into. */
+  over: boolean;
 };
 
 const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
 
 /** Opens a screen or an instrument. An instrument that is not in the watchlist yet is added to it. */
-export function CommandBar({ instruments, onScreen, onInstrument, onAdd }: Props) {
+export function CommandBar({ instruments, onScreen, onInstrument, onAdd, onFocusMode, over }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -41,6 +45,7 @@ export function CommandBar({ instruments, onScreen, onInstrument, onAdd }: Props
   }, []);
 
   function finish() {
+    if (over) input.current?.blur(); // it goes away again
     setText("");
     setError("");
     setOpen(false);
@@ -137,6 +142,12 @@ export function CommandBar({ instruments, onScreen, onInstrument, onAdd }: Props
         )}
       </div>
       <span role="status" className="truncate text-destructive">{error}</span>
+      {!over && (
+        <button type="button" title={`Focus mode (${FOCUS_KEYS})`} onClick={onFocusMode} className="bar-button ml-auto text-muted-foreground hover:text-foreground">
+          <FocusIcon />
+          Focus
+        </button>
+      )}
     </form>
   );
 }

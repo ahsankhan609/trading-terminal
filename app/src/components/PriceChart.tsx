@@ -26,6 +26,7 @@ import { ChartNews } from "@/components/ChartNews";
 import { IconButton, ViewButtons } from "@/components/ChartTools";
 import { DrawingBar } from "@/components/DrawingBar";
 import { DrawingWindow } from "@/components/DrawingWindow";
+import { Shapes } from "@/components/Shapes";
 import { StudyLegend } from "@/components/StudyList";
 import type { Bar, Indicator, Instrument, Quote, Timeframe } from "@/lib/api";
 import { secondsOf, TIMEFRAMES } from "@/lib/bars";
@@ -436,7 +437,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
         )}
         {shown && <Values short={several} instrument={instrument} timeframe={timeframe} hasVolume={state.hasVolume} {...shown} />}
         {state?.error && <span role="alert" className="text-destructive">{state.error}</span>}
-        {!state && <span className="text-muted-foreground">Loading.</span>}
+        {!state && <Shapes count={3} className="w-56 self-start" />}
         {state && !state.count && !state.error && (
           <span className="text-muted-foreground">No candles are stored yet. They appear here as they load.</span>
         )}

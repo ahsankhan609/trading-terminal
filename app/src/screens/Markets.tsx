@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AddInstrument } from "@/components/AddInstrument";
 import { AgendaLines } from "@/components/AgendaLines";
+import { MarketStatus } from "@/components/MarketStatus";
 import { RelatedNews } from "@/components/RelatedNews";
 import { SectionTitle } from "@/components/SectionTitle";
 import { TickPrice } from "@/components/TickPrice";
@@ -438,6 +439,7 @@ export function Markets({ instruments, selected, onSelect, live, timezone, onAdd
       </section>
       {current && (
         <div className="min-w-0 flex-1 space-y-2 overflow-y-auto">
+          <MarketStatus />
           <Detail instrument={current} quote={quotes.get(current.symbol)} timezone={timezone} calendar={live?.calendar} onEvent={onEvent} />
           <RelatedNews symbol={current.symbol} version={live?.news} timezone={timezone} />
           <PriceHistory symbol={current.symbol} live={live} timezone={timezone} onPause={onPause} />

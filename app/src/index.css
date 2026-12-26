@@ -120,6 +120,9 @@
 @keyframes appear {
   from { opacity: 0; transform: translateY(var(--rise)); }
 }
+@keyframes later {
+  from { opacity: 0; }
+}
 @keyframes drift {
   from { transform: translate3d(0, 0, 0) scale(1.04); }
   to { transform: translate3d(-1.6%, -1%, 0) scale(1.08); }
@@ -128,6 +131,8 @@
   /* Kept out of the way once it is done: a transform that stays would hold "fixed" children. */
   .enter { animation: appear var(--screen) var(--ease) backwards; }
   .pop { animation: appear var(--appear) var(--ease) backwards; }
+  /* Loading shapes wait a moment, so that what is quickly there does not flash. */
+  .shapes { animation: later 200ms 150ms var(--ease) backwards; }
   :root[data-movement="lively"] .pop { --rise: 4px; }
   :root[data-movement="lively"] .stagger > * { animation: appear 420ms var(--ease) backwards; }
   :root[data-movement="lively"] .stagger > :nth-child(2) { animation-delay: 80ms; }

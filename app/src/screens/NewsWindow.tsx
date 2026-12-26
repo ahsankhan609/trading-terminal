@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NewsFeed } from "@/components/NewsFeed";
+import { Shapes } from "@/components/Shapes";
 import { api, type Instrument, onOtherWindow, type Settings, useLive } from "@/lib/api";
 import { applyLook } from "@/lib/look";
 import { askedNews, onAskedNews } from "@/lib/news";
@@ -38,7 +39,7 @@ export function NewsWindow() {
       ignore();
     };
   }, []);
-  if (!known) return <p className="p-4">{error || "Loading."}</p>;
+  if (!known) return error ? <p className="p-4">{error}</p> : <Shapes kind="rows" count={8} className="p-4" />;
   const { instruments, settings } = known;
   return (
     <div className="h-full py-2">

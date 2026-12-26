@@ -5,6 +5,7 @@ import { Hint } from "@/components/Hint";
 import { Named } from "@/components/InstrumentCard";
 import { CLEAR, hasEffect, Mood, MoodSymbol, Read, signed, WrittenBy } from "@/components/Mood";
 import { panel, useClosing } from "@/components/panel";
+import { Shapes } from "@/components/Shapes";
 import { TickPrice } from "@/components/TickPrice";
 import { Translate } from "@/components/Translate";
 import { Button } from "@/components/ui/button";
@@ -377,7 +378,7 @@ function List({ feed: { items, ended, error, more }, open, onOpen, filtered, mov
       className={cn("surface min-w-0 overflow-y-auto p-1.5", open === null ? "flex-1" : "w-[42%] shrink-0")}
     >
       {error && <p role="alert" className="p-3 text-destructive">{error}</p>}
-      {!items && !error && <p className="p-3 text-muted-foreground">Loading.</p>}
+      {!items && !error && <Shapes kind="rows" count={8} className="p-3" />}
       {items?.length === 0 && (
         <p className="p-3 text-muted-foreground">
           {filtered ? "Nothing was found with these filters." : "No news yet. The first items come within a minute."}

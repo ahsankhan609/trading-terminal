@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Shapes } from "@/components/Shapes";
 import { api, type Instrument } from "@/lib/api";
 import { dayText, isExtreme, type MacroPage, type Position, useLoaded } from "@/lib/macro";
 import { Countries } from "@/screens/macro/Countries";
@@ -56,7 +57,7 @@ export function Macro({ part, onPart, version, instruments, timezone }: Props) {
         {error && <p role="alert" className="surface px-3 py-1.5 text-destructive">{error}</p>}
         {data && !data.fred && <p className="surface px-3 py-1.5">Most figures come from FRED. Add its free key in Settings, under Connections.</p>}
         <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto rounded-lg">
-          {!data ? !error && <p className="surface p-4 text-muted-foreground">Loading the figures.</p>
+          {!data ? !error && <div className="surface p-4"><Shapes kind="cards" count={6} label="Loading the figures." /></div>
             : tab === "fed" ? (data.fed ? <Fed fed={data.fed} /> : <p className="surface p-4">The prices of Fed futures are being loaded.</p>)
             : tab === "figures" ? <Figures figures={data.figures} open={open} onOpen={(id) => onPart(`figures/${id}`)} {...{ version, instruments }} />
             : tab === "positions" ? <Positions positions={data.positions} {...{ version, instruments }} />

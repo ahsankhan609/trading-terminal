@@ -7,11 +7,13 @@ import { lookOf, useDrawings } from "@/chart/useDrawings";
 import { Toolbar } from "@/components/ChartTools";
 import { CalendarIcon } from "@/components/ChartEvents";
 import { Bolt } from "@/components/NewsFeed";
+import { FocusIcon, FOCUS_KEYS, LeaveFocus, useFocusMode } from "@/components/Focus";
 import { LayoutMenu } from "@/components/LayoutMenu";
 import { type Drawing, PriceChart } from "@/components/PriceChart";
 import { AddIndicator } from "@/components/StudyList";
 import { SymbolPicker } from "@/components/SymbolPicker";
 import { TickPrice } from "@/components/TickPrice";
+import { Shapes } from "@/components/Shapes";
 import { api, type Indicator, type Instrument, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
 import { TIMEFRAMES } from "@/lib/bars";
 import { applyLook } from "@/lib/look";
@@ -39,6 +41,7 @@ export function ChartWindow() {
   const [settings, setSettings] = useSame<Settings>();
   const [indicators, setIndicators] = useSame<Indicator[]>();
   const [error, setError] = useState("");
+  const [focus, toggleFocus] = useFocusMode();
   const [news, setNews] = useState(() => localStorage.getItem(NEWS) !== "false");
   const [events, setEvents] = useState(() => localStorage.getItem(EVENTS) !== "false");
   const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
@@ -80,7 +83,7 @@ export function ChartWindow() {
     recent.current = [shown.key, ...recent.current.filter((k) => k !== shown.key)].slice(0, KEPT);
   }
 
-  if (!instruments || !settings || !indicators) return <p className="p-4">{error || "Loading."}</p>;
+  if (!instruments || !settings || !indicators) return error ? <p className="p-4">{error}</p> : <Shapes kind="cards" className="p-2" />;
   const timezone = settings.timezone ?? systemTimezone;
 
   /** A new instrument is added to the watchlist first, and has to be known before its chart opens. */
@@ -90,8 +93,10 @@ export function ChartWindow() {
   };
   const instrument = instruments.find((i) => i.symbol === cell?.symbol);
   return (
-    <div className="flex h-full flex-col gap-1.5 p-1.5">
-      <div className="flex shrink-0 gap-1">
+    <div className="relative flex h-full flex-col gap-1.5 p-1.5">
+      {focus && <LeaveFocus onClick={toggleFocus} />}
+      {/* In focus mode the bars are only hidden, so that they keep what is open in them. */}
+      <div className={cn("flex shrink-0 gap-1", focus && "hidden")}>
         <TabStrip tabs={tabs.tabs} shown={shown?.key} onShow={tabs.show} onClose={tabs.close} onMove={tabs.move} />
         <SymbolPicker label="Open a new tab" instruments={instruments} onPick={known(tabs.addTab)} className="h-8 rounded-md px-3 text-positive hover:bg-muted">
           +
@@ -99,7 +104,7 @@ export function ChartWindow() {
       </div>
       {shown && cell ? (
         <>
-          <div className="surface shrink-0">
+          <div className={cn("surface shrink-0", focus && "hidden")}>
           <Header symbol={cell.symbol} instrument={instrument} instruments={instruments} timezone={timezone}
             quote={live?.quotes.find((q) => q.symbol === cell.symbol)}
             onPick={known((symbol) => changeCell(shown.key, cell.key, { symbol }))}
@@ -158,10 +163,16 @@ export function ChartWindow() {
               onSaved={(name) => tabs.rename(shown.key, name)}
               onDeleted={tabs.forget}
             />
+            <button type="button" title={`Focus mode: only the charts (${FOCUS_KEYS})`} onClick={toggleFocus} className="bar-button">
+              <FocusIcon />
+              <span className="max-[1100px]:sr-only">Focus</span>
+            </button>
           </div>
           </div>
           <div className="flex min-h-0 flex-1 gap-1.5">
-            <DrawingTools key={cell.symbol} symbol={cell.symbol} drawing={drawing} onDrawing={setDrawing} onTool={onTool} />
+            <div className={cn("flex min-h-0", focus && "hidden")}>
+              <DrawingTools key={cell.symbol} symbol={cell.symbol} drawing={drawing} onDrawing={setDrawing} onTool={onTool} />
+            </div>
             <main className="relative min-w-0 flex-1">
               {tabs.tabs
                 .filter((t) => recent.current.includes(t.key))
