@@ -218,6 +218,15 @@ async def test_websites_without_lists_are_not_asked_again(database, quick):
     assert all(r["fetched_at"] for r in (await rows(database)).values())
 
 
+@pytest.mark.parametrize("charset", ["utf-8", "utf8mb4", '""'])
+async def test_a_page_with_an_unknown_encoding_is_read(charset):
+    headers = {"content-type": f"text/html; charset={charset}"}
+    request = httpx.Request("GET", "https://a.test/1")
+    response = httpx.Response(200, content="5 € more".encode(), headers=headers, request=request)
+    reader = Reader(None, None)
+    assert await reader._content(articles._Site(), response, ("html",)) == "5 € more"
+
+
 async def test_the_own_network_is_never_asked():
     assert not await articles._is_public("127.0.0.1")
     assert not await articles._is_public("192.168.1.1")

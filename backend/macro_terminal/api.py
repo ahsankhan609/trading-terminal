@@ -92,6 +92,7 @@ from .macro_alerts import MacroAlerts
 from .macro_sources import MacroSources
 from .prices import HIDDEN, HIDDEN_SECONDS, Broker, Offered, Prices, Source, UnknownSymbol
 from .settings import AppSettings, load_settings, save_settings
+from .study import Study
 from .updates import Updates
 from .yahoo import Yahoo
 
@@ -300,6 +301,7 @@ def create_app(
     macro_sources = MacroSources(database, yahoo)
     macro_alerts, reporter = MacroAlerts(database, macro_sources), macro_report.Reporter()
     explaining = analyst.Analyst()
+    study_prices = Study(database, yahoo, prices)
     opened: set[asyncio.Task] = set()  # articles that are read because somebody opened them
     if config.docker:
         database.before_changes = backup.before_update
@@ -308,7 +310,15 @@ def create_app(
         prices,
         collector,
         [rater, commenter],
-        [calendar_sources, macro_sources, company_figures, rating_check, backup, updates],
+        [
+            calendar_sources,
+            macro_sources,
+            company_figures,
+            study_prices,
+            rating_check,
+            backup,
+            updates,
+        ],
     )
 
     def tell_about_backup(message: str) -> None:
@@ -380,6 +390,7 @@ def create_app(
             group.create_task(urgent.run())
             group.create_task(work.run())
             group.create_task(company_figures.run())
+            group.create_task(study_prices.run())
             group.create_task(calendar_sources.run())
             group.create_task(calendar_alerts.run())
             group.create_task(macro_sources.run())
@@ -1094,7 +1105,7 @@ def create_app(
             changes = {"history_paused": paused}
         elif task_id in ("sentiment", "comments"):
             changes = {"news_off": _with(saved.news_off, task_id, paused)}
-        elif task_id in ("news", "older_news", "calendar", "figures", "backup", "updates"):
+        elif task_id in ("news", "older_news", "calendar", "figures", "study", "backup", "updates"):
             changes = {"paused_tasks": _with(saved.paused_tasks, task_id, paused)}
         else:
             raise HTTPException(404, "This task cannot be paused.")

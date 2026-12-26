@@ -6,7 +6,7 @@ Yahoo has no official API for this. These are the limits measured on 2026-12-24:
 - Outside US trading hours, candles for the current New York day can be hours late.
 """
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
@@ -16,6 +16,7 @@ from .candles import STEPS, Candle
 
 URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 INTERVALS = {k: "1wk" if k == "1w" else k for k in STEPS}
+SETTLED = timedelta(minutes=30)  # after the close, until the day's row is final
 MARGIN = timedelta(hours=1)  # stay clear of the edge, which moves while we ask
 REACH = {
     "1m": timedelta(days=30) - MARGIN,
@@ -54,6 +55,24 @@ class YahooRefused(Exception):
 class YahooQuote(NamedTuple):
     price: float
     ts: datetime
+
+
+class DailyBar(NamedTuple):
+    """Prices are as if all later splits had already happened. Dividends are not taken off."""
+
+    day: date  # of trading, where the market is
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float | None
+    dividend: float | None
+
+
+class DailyBars(NamedTuple):
+    company: str
+    bars: list[DailyBar]
+    split: bool  # there was one in this time, so everything saved before has other prices now
 
 
 def oldest(timeframe: str, now: datetime) -> datetime:
@@ -100,6 +119,34 @@ def parse(result: dict, timeframe: str) -> list[Candle]:
     return list(candles.values())
 
 
+def parse_daily(result: dict, now: datetime) -> DailyBars:
+    """Only days that are over."""
+    meta = result["meta"]
+    zone = ZoneInfo(meta["exchangeTimezoneName"])
+    today = now.astimezone(zone).date()
+    session = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
+    if session and now.timestamp() > session["end"] + SETTLED.total_seconds():
+        today += timedelta(days=1)  # it is over already
+
+    def day_of(seconds: float) -> date:
+        return datetime.fromtimestamp(seconds, zone).date()
+
+    events = result.get("events") or {}
+    dividends = {day_of(e["date"]): e["amount"] for e in (events.get("dividends") or {}).values()}
+    quote = result["indicators"]["quote"][0] if result.get("timestamp") else {}
+    bars: dict[date, DailyBar] = {}
+    for i, seconds in enumerate(result.get("timestamp") or []):
+        day = day_of(seconds)
+        prices = [quote[k][i] for k in ("open", "high", "low", "close")]
+        if day >= today or not all(prices):
+            continue
+        volume = (quote.get("volume") or {i: None})[i]
+        top, bottom = max(prices), min(prices)
+        bars[day] = DailyBar(day, prices[0], top, bottom, prices[3], volume, dividends.get(day))
+    company = meta.get("longName") or meta.get("shortName") or ""
+    return DailyBars(company, list(bars.values()), bool(events.get("splits")))
+
+
 class Yahoo:
     def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._client = httpx.AsyncClient(
@@ -138,6 +185,18 @@ class Yahoo:
             period2=int(end.timestamp()),
         )
         return [c for c in parse(result, timeframe) if c.ts < end]
+
+    async def daily(self, symbol: str, start: date) -> DailyBars:
+        """The days since `start` with dividends, for calculations and not for a chart."""
+        now = datetime.now(UTC)
+        result = await self._chart(
+            symbol,
+            interval="1d",
+            period1=int(datetime.combine(start, datetime.min.time(), UTC).timestamp()),
+            period2=int(now.timestamp()),
+            events="div,split",
+        )
+        return parse_daily(result, now) if result else DailyBars("", [], split=False)
 
     async def quote(self, symbol: str) -> YahooQuote:
         meta = (await self._chart(symbol, interval="1d", range="1d"))["meta"]

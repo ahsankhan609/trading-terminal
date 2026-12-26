@@ -75,6 +75,14 @@ async def test_an_instrument_outside_the_watchlist(database, prices, tmp_path):
         await card(database.pool, prices, "NOPE", watched=False)
 
 
+async def test_days_of_any_instrument_for_the_models(prices, tmp_path):
+    days = await prices.days("TSLA.NAS", 120)
+    today = datetime.fromtimestamp(utc_to_server(NOW, ICMARKETS_CLOCK), UTC).date()
+    assert [d for d, _ in days] == [today - timedelta(days=n) for n in (2, 1, 0)]
+    assert days[0][1].close == 11.0
+    assert (tmp_path / "log.txt").read_text().split()[-2:] == ["forget", "TSLA.NAS"]
+
+
 async def test_an_instrument_of_the_watchlist(database, prices):
     db = database.pool
     gold = await db.fetchval("SELECT id FROM instruments WHERE symbol = 'GOLD'")

@@ -382,7 +382,11 @@ class Reader:
             size += len(part)
             if size > LONGEST_PAGE:
                 raise Refused
-        return b"".join(parts).decode(response.charset_encoding or "utf-8", "replace")
+        content = b"".join(parts)
+        try:
+            return content.decode(response.charset_encoding or "utf-8", "replace")
+        except LookupError:  # the website names an encoding that does not exist
+            return content.decode("utf-8", "replace")
 
     def _trouble(self, site: _Site, host: str, *, refused: bool = False) -> None:
         site.troubles += 1

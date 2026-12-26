@@ -831,10 +831,41 @@ class Prices:
             self._looks[symbol] = time.monotonic(), look
             return look
 
+    async def days(self, symbol: str, count: int) -> list[tuple[date, Candle]]:
+        """The newest daily candles of any instrument of the main broker, without today's."""
+        async with self._looking:
+            self._looked_at = time.monotonic()
+            link, clock = self._main.look_link, self._main.clock
+            if not link.connected:
+                await link.connect()
+            *_, added = await link.call("look", symbol, timeout=LOOK_TIMEOUT)
+            try:
+                end = utc_to_server(datetime.now(UTC), clock)
+                end -= end % (24 * 3600)  # when the broker's day began
+                for attempt in range(3):  # MT5 says "nothing" while it is downloading
+                    if attempt:
+                        await asyncio.sleep(1)
+                    rows = await link.call(
+                        "candles_before", symbol, "1d", end, count, timeout=LOOK_TIMEOUT
+                    )
+                    if rows:
+                        break
+            finally:
+                if added and link.connected:
+                    await link.call("forget", [symbol], timeout=LOOK_TIMEOUT)
+            return [
+                (
+                    datetime.fromtimestamp(r[0], UTC).date(),
+                    Candle(server_to_utc(r[0], clock), *r[1:]),
+                )
+                for r in rows
+            ]
+
     async def _forget_loop(self) -> None:
         while True:
             await asyncio.sleep(10)
-            if self._looks and time.monotonic() - self._looked_at > LOOK_ENDS:
+            quiet = time.monotonic() - self._looked_at > LOOK_ENDS
+            if quiet and (self._looks or self._main.look_link.connected):
                 await self.stop_looking()
 
     async def stop_looking(self) -> None:

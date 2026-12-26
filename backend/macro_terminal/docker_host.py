@@ -18,7 +18,9 @@ log = logging.getLogger(__name__)
 CONTAINER = "macro-terminal-db"
 DESKTOP = Path(os.environ["ProgramFiles"]) / "Docker" / "Docker" / "Docker Desktop.exe"
 PROCESSES = {"docker desktop.exe", "com.docker.backend.exe"}
+INSTALLER = "docker desktop installer"
 ENGINE_TAKES = 240.0  # seconds: 25 is normal, but not when Windows itself has just started
+UPDATE_TAKES = 1800.0
 OPEN_AGAIN = 20.0  # seconds without any process of Docker, before it is opened once more
 FIRST_DOWNLOAD = 3600.0
 STOP_TAKES = 60.0
@@ -50,8 +52,17 @@ def run(arguments: list[str], timeout: float) -> tuple[int, str]:
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
+def _names() -> list[str]:
+    return [(p.info["name"] or "").lower() for p in psutil.process_iter(["name"])]
+
+
 def processes_exist() -> bool:
-    return any((p.info["name"] or "").lower() in PROCESSES for p in psutil.process_iter(["name"]))
+    return any(name in PROCESSES for name in _names())
+
+
+def is_updating() -> bool:
+    """Docker replaces its own files now. Opened too early, it stops with an error and stays so."""
+    return any(name.startswith(INSTALLER) for name in _names())
 
 
 class DockerHost:
@@ -98,10 +109,15 @@ class DockerHost:
                 "Docker Desktop is not installed. See the README for how to add it."
             )
         say("Starting Docker. This takes about half a minute.")
-        started = time.monotonic()
+        started = began = time.monotonic()
         opened = None
         while not self._closing.is_set():
             now = time.monotonic()
+            if now - began < UPDATE_TAKES and is_updating():
+                say("Docker is updating itself. This can take a few minutes.")
+                started = opened = now  # its installer opens it again
+                self._closing.wait(1)
+                continue
             if now - started > ENGINE_TAKES:
                 raise DockerProblem("Docker does not start. Open Docker Desktop to see why.")
             # It may be closing at this moment, so it can also be necessary later.

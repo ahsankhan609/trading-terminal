@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
 
+## [Unreleased]
+
+### Added
+
+- Daily prices for the coming predictions: every share of the Nasdaq 100 since 2007, also those that left the index, 21 stock indices, and what moves them, such as yields, the dollar and expected volatility. They are kept apart from the charts and updated each evening by a task of its own.
+
+### Fixed
+
+- The app waits while Docker Desktop updates itself. It opened Docker too early before, and then Docker did not start any more.
+- An article whose website names an unknown text encoding is read. Before, the app tried it again without end.
+- New candles are saved again after MetaTrader 5 restarts by itself. Before, only live prices came back, and candles stayed behind until the app was restarted.
+
 ## [0.5.1] - 2026-12-26
 
 News is read in full and rated from the whole article, and each instrument has a first page of its own.

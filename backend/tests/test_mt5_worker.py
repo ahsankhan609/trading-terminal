@@ -55,6 +55,14 @@ def test_nothing_and_failure_are_different(monkeypatch):
         worker.candles_before("X", "1m", 1000, 50)
 
 
+@pytest.mark.parametrize(("error", "message"), [(-10001, "disconnected"), (-10005, "error -10005")])
+def test_an_mt5_that_was_closed_is_told_from_a_busy_one(monkeypatch, error, message):
+    """Only "disconnected" makes the app connect again. A new MT5 has the same name."""
+    monkeypatch.setattr(worker, "mt5", FakeMt5(error=error))
+    with pytest.raises(worker.RequestFailed, match=f"^{message}$"):
+        worker.candles_before("X", "1m", 1000, 50)
+
+
 @pytest.mark.parametrize("running", [True, False])
 def test_connecting_never_opens_a_closed_mt5(monkeypatch, running):
     """mt5.initialize starts the program, so it may only be called while MT5 is open."""

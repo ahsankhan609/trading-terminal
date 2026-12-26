@@ -28,6 +28,13 @@ TIMEFRAMES = {
 }
 
 
+# This MT5 was closed. A new one may be open already, but only a new connection reaches it.
+LOST = {
+    mt5.RES_E_INTERNAL_FAIL_SEND,
+    mt5.RES_E_INTERNAL_FAIL_RECEIVE,
+    mt5.RES_E_INTERNAL_FAIL_INIT,
+    mt5.RES_E_INTERNAL_FAIL_CONNECT,
+}
 FIRST_PRICE_TRIES = 15  # a tenth of a second each
 
 
@@ -85,7 +92,8 @@ def forget(symbols: list[str]) -> list[str]:
 def _rows(symbol: str, rates: Any) -> list[list]:
     info = mt5.symbol_info(symbol)
     if info is None or (rates is None and mt5.last_error()[0] != mt5.RES_S_OK):
-        raise RequestFailed(f"error {mt5.last_error()[0]}")
+        error = mt5.last_error()[0]
+        raise RequestFailed("disconnected" if error in LOST else f"error {error}")
     if rates is None:  # "success" without an answer means there is nothing
         return []
     return [

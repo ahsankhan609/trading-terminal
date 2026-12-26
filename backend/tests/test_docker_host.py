@@ -19,6 +19,7 @@ class FakeDocker:
     def __init__(self, *, engine=False, container="exited", others=""):
         self.engine, self.container, self.others = engine, container, others
         self.processes = engine
+        self.updating = 0  # questions, until its installer has finished
         self.calls = []
         self.start_works = True
         self.up = (0, "")
@@ -62,6 +63,12 @@ def host(monkeypatch, tmp_path):
     def make(fake):
         monkeypatch.setattr(docker_host, "run", fake.run)
         monkeypatch.setattr(docker_host, "processes_exist", lambda: fake.processes)
+
+        def is_updating():
+            fake.updating -= 1
+            return fake.updating >= 0
+
+        monkeypatch.setattr(docker_host, "is_updating", is_updating)
 
         def startfile(_path):
             fake.calls.append("open the program")
@@ -115,6 +122,28 @@ def test_the_program_is_opened_when_the_command_fails(host):
     fake.start_works = False
     host(fake).ensure(lambda _: None)
     assert fake.calls[:2] == ["desktop start", "open the program"]
+
+
+def test_an_update_of_docker_is_not_disturbed(host):
+    fake, said = FakeDocker(), []
+    fake.updating = 3
+    host_now = host(fake)
+
+    def say(message):
+        said.append(message)
+        if len(said) == 4:  # the installer has finished, and opens Docker
+            fake.processes = True
+
+    host_now.ensure(say)
+    assert said[1:4] == ["Docker is updating itself. This can take a few minutes."] * 3
+    assert "desktop start" not in fake.calls
+    assert "open the program" not in fake.calls
+
+
+def test_the_installer_is_known_by_its_name(monkeypatch):
+    monkeypatch.setattr(docker_host, "_names", lambda: ["docker desktop installer (249122).exe"])
+    assert docker_host.is_updating()
+    assert not docker_host.processes_exist()
 
 
 def test_the_first_time_it_is_created(host):
