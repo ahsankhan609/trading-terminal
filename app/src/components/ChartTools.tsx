@@ -54,7 +54,7 @@ export function IconButton({ icon, label, keys, on, disabled, onClick, className
       onClick={onClick}
       className={cn(
         "flex size-8 shrink-0 items-center justify-center hover:bg-muted disabled:opacity-40 disabled:hover:bg-transparent",
-        on && "bg-primary text-primary-foreground hover:bg-primary",
+        on && "bg-selected text-primary hover:bg-selected",
         className,
       )}
     >
@@ -80,7 +80,7 @@ type ToolbarProps = {
 /** The drawing tools, on the left of the chart. */
 export function Toolbar(p: ToolbarProps) {
   return (
-    <div role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" className="flex w-10 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r py-1">
+    <div role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" className="surface flex w-10 shrink-0 flex-col items-center gap-0.5 overflow-y-auto py-1">
       <IconButton icon="cursor" label="Move and select" keys="Esc" on={!p.tool} onClick={() => p.onTool(null)} />
       {TOOLS.map(({ id, label, key }) => (
         <IconButton key={id} icon={id} label={label} keys={key && `Alt+${key}`} on={p.tool === id} onClick={() => p.onTool(id)} />
@@ -99,7 +99,7 @@ type ViewProps = { shown: boolean; onZoom: (factor: number) => void; onScroll: (
 /** Zoom, scroll and reset, at the bottom of the chart while the mouse is near them. */
 export function ViewButtons({ shown, onZoom, onScroll, onReset }: ViewProps) {
   const group = (children: ReactNode) => <div className="flex gap-1">{children}</div>;
-  const look = "border bg-card";
+  const look = "bg-popover shadow-float";
   return (
     <div
       role="group"

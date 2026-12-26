@@ -84,7 +84,7 @@ export function DrawingBar({ shape, box, onChange, onRemove, onSettings, onCopy,
           title="Line width"
           value={look.width}
           onChange={(e) => setMain({ width: Number(e.target.value) })}
-          className="h-8 cursor-pointer bg-card px-1 hover:bg-muted"
+          className="h-8 cursor-pointer bg-popover px-1 hover:bg-muted"
         >
           {[1, 2, 3, 4].map((width) => <option key={width} value={width}>{width}px</option>)}
         </select>
@@ -129,7 +129,7 @@ function Menu({ trigger, children, right, up }: MenuProps) {
   return (
     <div ref={box} className="relative">
       {trigger(() => setOpen(!open), open)}
-      {open && <div className={cn(panel, "w-60", right && "right-0", up && "top-auto bottom-full mb-1")}>{children(() => setOpen(false))}</div>}
+      {open && <div className={cn(panel, "w-60 p-1", right && "right-0", up && "top-auto bottom-full mb-1")}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }
@@ -156,7 +156,7 @@ export function TemplateMenu({ shape, onChange, trigger, up }: TemplateProps) {
       {(close) => (
         <>
           {own.map((template) => (
-            <div key={template.name} className="flex hover:bg-muted">
+            <div key={template.name} className="flex rounded-md hover:bg-muted">
               <button type="button" onClick={() => { use(template.content); close(); }} className="min-h-8 min-w-0 flex-1 truncate px-3 text-left">
                 {template.name}
               </button>

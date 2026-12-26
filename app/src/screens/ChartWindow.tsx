@@ -90,21 +90,22 @@ export function ChartWindow() {
   };
   const instrument = instruments.find((i) => i.symbol === cell?.symbol);
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 border-b bg-card">
+    <div className="flex h-full flex-col gap-1.5 p-1.5">
+      <div className="flex shrink-0 gap-1">
         <TabStrip tabs={tabs.tabs} shown={shown?.key} onShow={tabs.show} onClose={tabs.close} onMove={tabs.move} />
-        <SymbolPicker label="Open a new tab" instruments={instruments} onPick={known(tabs.addTab)} className="h-8 px-3 text-positive hover:bg-muted">
+        <SymbolPicker label="Open a new tab" instruments={instruments} onPick={known(tabs.addTab)} className="h-8 rounded-md px-3 text-positive hover:bg-muted">
           +
         </SymbolPicker>
       </div>
       {shown && cell ? (
         <>
+          <div className="surface shrink-0">
           <Header symbol={cell.symbol} instrument={instrument} instruments={instruments} timezone={timezone}
             quote={live?.quotes.find((q) => q.symbol === cell.symbol)}
             onPick={known((symbol) => changeCell(shown.key, cell.key, { symbol }))}
           />
-          <div className="flex shrink-0 border-b">
-            <div role="group" aria-label="Timeframe" className="flex min-w-0 overflow-x-auto">
+          <div className="flex shrink-0 items-center gap-1 px-1.5 pb-1.5">
+            <div role="group" aria-label="Timeframe" className="flex min-w-0 gap-0.5 overflow-x-auto">
               {TIMEFRAMES.map((t) => (
                 <button
                   key={t.id}
@@ -112,14 +113,15 @@ export function ChartWindow() {
                   aria-pressed={t.id === cell.timeframe}
                   onClick={() => changeCell(shown.key, cell.key, { timeframe: t.id })}
                   className={cn(
-                    "h-8 shrink-0 rounded-none border-r px-3 hover:bg-muted",
-                    t.id === cell.timeframe && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+                    "h-8 min-w-8 shrink-0 px-1.5 hover:bg-muted",
+                    t.id === cell.timeframe && "bg-selected font-semibold text-primary hover:bg-selected",
                   )}
                 >
                   {t.label}
                 </button>
               ))}
             </div>
+            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
             <Indicators symbol={cell.symbol} indicators={indicators} studies={cell.studies} onStudies={(studies) => changeCell(shown.key, cell.key, { studies })} />
             <button
               type="button"
@@ -129,7 +131,7 @@ export function ChartWindow() {
                 localStorage.setItem(NEWS, String(!news));
                 setNews(!news);
               }}
-              className="flex h-8 items-center gap-2 rounded-none border-r px-3 hover:bg-muted"
+              className="bar-button"
             >
               <Bolt className={cn("h-3.5 w-2.5", news ? "fill-news" : "fill-muted-foreground")} />
               <span className={cn(!news && "text-muted-foreground")}>News</span>
@@ -142,7 +144,7 @@ export function ChartWindow() {
                 localStorage.setItem(EVENTS, String(!events));
                 setEvents(!events);
               }}
-              className="flex h-8 items-center gap-2 rounded-none border-r px-3 hover:bg-muted"
+              className="bar-button"
             >
               <CalendarIcon className={events ? "text-primary" : "text-muted-foreground"} />
               <span className={cn(!events && "text-muted-foreground")}>Events</span>
@@ -157,7 +159,8 @@ export function ChartWindow() {
               onDeleted={tabs.forget}
             />
           </div>
-          <div className="flex min-h-0 flex-1">
+          </div>
+          <div className="flex min-h-0 flex-1 gap-1.5">
             <DrawingTools key={cell.symbol} symbol={cell.symbol} drawing={drawing} onDrawing={setDrawing} onTool={onTool} />
             <main className="relative min-w-0 flex-1">
               {tabs.tabs
@@ -177,7 +180,7 @@ export function ChartWindow() {
           </div>
         </>
       ) : (
-        <p className="p-4">No chart is open. Click + to open one, or “open chart” in the main window.</p>
+        <p className="surface p-4">No chart is open. Click + to open one, or “open chart” in the main window.</p>
       )}
     </div>
   );
@@ -194,7 +197,7 @@ type StripProps = {
 function TabStrip({ tabs, shown, onShow, onClose, onMove }: StripProps) {
   const [dragged, setDragged] = useState<string | null>(null);
   return (
-    <div role="group" aria-label="Tabs" className="flex min-w-0 overflow-x-auto">
+    <div role="group" aria-label="Tabs" className="flex min-w-0 gap-1 overflow-x-auto">
       {tabs.map((tab) => {
         const name = nameOf(tab);
         return (
@@ -210,8 +213,8 @@ function TabStrip({ tabs, shown, onShow, onClose, onMove }: StripProps) {
             }}
             onAuxClick={(e) => e.button === 1 && onClose(tab.key)}
             className={cn(
-              "flex shrink-0 items-center border-r hover:bg-muted",
-              tab.key === shown && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+              "flex shrink-0 items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+              tab.key === shown && "bg-card font-semibold text-foreground shadow-panel hover:bg-card",
               tab.key === dragged && "opacity-50",
             )}
           >
@@ -241,7 +244,7 @@ type HeaderProps = {
 function Header({ symbol, instrument, instruments, quote, timezone, onPick }: HeaderProps) {
   const today = quote && instrument && changeToday(quote, instrument);
   return (
-    <header className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 border-b px-3 py-2">
+    <header className="flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-1 px-3 pt-2 pb-1.5">
       <SymbolPicker
         label="Show another instrument"
         instruments={instruments}
@@ -330,7 +333,7 @@ const Charts = memo(function Charts({ tab, visible, quotes, instruments, changeC
   const onStudies = useCallback((cell: string, studies: Study[]) => changeCell(tab.key, cell, { studies }), [changeCell, tab.key]);
   return (
     <div
-      className={cn("absolute inset-0 grid auto-rows-fr gap-px bg-border", !visible && "invisible")}
+      className={cn("absolute inset-0 grid auto-rows-fr gap-1.5", !visible && "invisible")}
       style={{ gridTemplateAreas: areas.map((row) => `"${[...row].join(" ")}"`).join(" "), gridTemplateColumns: columns }}
     >
       {cells.map((cell, i) => {
@@ -345,7 +348,7 @@ const Charts = memo(function Charts({ tab, visible, quotes, instruments, changeC
               link.lead = cell.key;
               activate(tab.key, cell.key);
             }}
-            className="relative min-h-0 min-w-0 bg-background"
+            className="relative min-h-0 min-w-0 overflow-hidden rounded-lg bg-card"
           >
             {instrument ? (
               <PriceChart
@@ -363,7 +366,7 @@ const Charts = memo(function Charts({ tab, visible, quotes, instruments, changeC
               <p className="p-4">{cell.symbol} is not in the watchlist any more. Click its name above to choose another one.</p>
             )}
             {cells.length > 1 && cell.key === active && (
-              <div aria-hidden className="pointer-events-none absolute inset-0 z-20 border border-primary" />
+              <div aria-hidden className="pointer-events-none absolute inset-0 z-20 rounded-lg border border-primary/70" />
             )}
           </section>
         );

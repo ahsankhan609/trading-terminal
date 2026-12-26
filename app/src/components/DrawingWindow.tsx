@@ -80,7 +80,7 @@ export function DrawingWindow({ shape, feed, decimals, daily, side, onChange, on
           <h2 id={`${id}-title`} className="text-lg font-semibold">{infoOf(shape.tool).label}</h2>
           <button type="button" aria-label="Cancel" title="Cancel" onClick={onCancel} className="px-2 text-lg text-muted-foreground hover:text-foreground">×</button>
         </header>
-        <div role="tablist" className="flex shrink-0 flex-wrap gap-x-5 border-b px-4">
+        <div role="tablist" className="segmented mx-4 mt-2 shrink-0 flex-wrap self-start bg-background">
           {tabs.map((t) => (
             <button
               key={t}
@@ -88,7 +88,6 @@ export function DrawingWindow({ shape, feed, decimals, daily, side, onChange, on
               role="tab"
               aria-selected={t === tab}
               onClick={() => setTab(t)}
-              className={cn("-mb-px h-9 rounded-none border-b-2 border-transparent hover:text-primary", t === tab && "border-primary text-primary")}
             >
               {t}
             </button>
@@ -107,7 +106,7 @@ export function DrawingWindow({ shape, feed, decimals, daily, side, onChange, on
             ))
           )}
         </div>
-        <footer className="flex shrink-0 items-center gap-2 border-t p-3">
+        <footer className="flex shrink-0 items-center gap-2 p-3">
           <TemplateMenu
             up
             shape={shape}

@@ -110,6 +110,10 @@
   /* A switch of a filter. */
   .chip { @apply flex h-8 shrink-0 items-center gap-2 rounded-full border border-input px-3 whitespace-nowrap hover:bg-muted; }
   .chip-on { @apply border-primary/60 bg-selected text-primary hover:bg-selected; }
+  /* A box inside a surface. Its fields stay darker than it, so they are still seen. */
+  .tile { @apply rounded-lg bg-muted/40 p-3; }
+  /* A button of a bar, such as the one above a chart. */
+  .bar-button { @apply flex h-8 shrink-0 items-center gap-2 rounded-md px-2 whitespace-nowrap hover:bg-muted; }
 }
 
 /* Movement. Everything that moves is here, so that "Off" and Windows can stop it. */

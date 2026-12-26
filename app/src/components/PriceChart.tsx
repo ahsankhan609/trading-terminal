@@ -428,7 +428,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
 
   return (
     <div className="flex h-full flex-col bg-card">
-      <div className={cn("flex min-h-8 shrink-0 items-center border-b px-3", several ? "gap-x-3 overflow-hidden whitespace-nowrap" : "flex-wrap gap-x-5")}>
+      <div className={cn("flex min-h-8 shrink-0 items-center px-3", several ? "gap-x-3 overflow-hidden whitespace-nowrap" : "flex-wrap gap-x-5")}>
         {several && (
           <span className="font-semibold text-primary" title={instrument.name}>
             {symbol} {TIMEFRAMES.find((t) => t.id === timeframe)?.label}
@@ -537,7 +537,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
             type="button"
             title="Fit the prices to the candles again (or double-click the prices)"
             onClick={fitPrices}
-            className="absolute right-1 bottom-0.5 z-10 border bg-card px-2 text-primary hover:bg-muted"
+            className="absolute right-1 bottom-0.5 z-10 bg-popover px-2 text-primary shadow-float hover:bg-muted"
           >
             Auto
           </button>
@@ -548,7 +548,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
             label="Go to the newest candle"
             keys="Alt+R"
             onClick={reset}
-            className="absolute right-24 bottom-10 z-10 border bg-card"
+            className="absolute right-24 bottom-10 z-10 bg-popover shadow-float"
           />
         )}
       </div>

@@ -22,12 +22,12 @@ export function AddIndicator({ indicators, studies, onStudies, onDaily }: MenuPr
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={cn("h-8 rounded-none border-r px-3 hover:bg-muted", open && "bg-muted")}
+        className={cn("bar-button", open && "bg-muted")}
       >
         <span aria-hidden className="text-positive">+</span> Indicator
       </button>
       {open && (
-        <ul className={cn(panel, "right-0 max-h-[70vh] w-96 overflow-y-auto")}>
+        <ul className={cn(panel, "right-0 max-h-[70vh] w-96 overflow-y-auto p-1")}>
           {[
             ...(onDaily ? [{ id: "daily", name: "Daily volume profile", description: "The volume at each price for each of the last days, with POC, value area, VWAP and delta.", add: onDaily }] : []),
             ...indicators.map((i) => ({ ...i, add: () => onStudies([...studies, newStudy(i, studies)]) })),
@@ -39,7 +39,7 @@ export function AddIndicator({ indicators, studies, onStudies, onDaily }: MenuPr
                   i.add();
                   setOpen(false);
                 }}
-                className="w-full rounded-none border-b px-3 py-2 text-left hover:bg-muted"
+                className="w-full px-2.5 py-2 text-left hover:bg-muted"
               >
                 <span className="font-semibold">{i.name}</span>
                 <span className="block text-muted-foreground">{i.description}</span>
