@@ -105,7 +105,7 @@ export function ChartEvents({ chart, feed, box, symbol, version, timezone }: Pro
             onPointerEnter={() => enter(id)}
             onPointerLeave={leave}
             onClick={() => enter(id)}
-            className={cn("pointer-events-auto absolute flex size-4.5 -translate-x-1/2 items-center justify-center bg-background", toneOf(mark), id === open && "ring-1 ring-foreground")}
+            className={cn("pointer-events-auto absolute flex size-4.5 -translate-x-1/2 items-center justify-center rounded-sm bg-card", toneOf(mark), id === open && "ring-1 ring-foreground")}
             style={{ left: mark.x, bottom }}
           >
             <CalendarIcon />

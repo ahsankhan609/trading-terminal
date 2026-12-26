@@ -52,11 +52,11 @@ export function Fed({ fed }: { fed: FedData }) {
     [fed],
   );
   const ranges = [...new Map(fed.meetings.flatMap((m) => m.chances).map((c) => [c.low.toFixed(2), c])).values()].toSorted((a, b) => a.low - b.low);
-  if (!next) return <p className="p-4">There are no prices of futures for the coming meetings.</p>;
+  if (!next) return <p className="surface p-4">There are no prices of futures for the coming meetings.</p>;
   const days = Math.max(0, Math.ceil((Date.parse(next.day) - now) / 86400_000));
   return (
-    <div className="space-y-8 p-4">
-      <section>
+    <div className="space-y-2">
+      <section className="surface p-4">
         <div className="flex items-start justify-between gap-3">
           <h2 className="font-semibold">
             Next decision: {dayText(next.day)}, in {days} {days === 1 ? "day" : "days"}
@@ -70,13 +70,13 @@ export function Fed({ fed }: { fed: FedData }) {
         <Say words={ABOUT} className="mt-4" />
       </section>
 
-      <section>
+      <section className="surface p-4">
         <h2 className="mb-2 font-semibold">How the chances for {dayText(next.day)} changed</h2>
         <Legend lines={lines} />
         <LineChart label="Chances for the next meeting" lines={lines} height={220} range={[0, 100]} />
       </section>
 
-      <section>
+      <section className="surface p-4">
         <h2 className="mb-2 font-semibold">All meetings with prices</h2>
         <div className="overflow-x-auto">
           <table className="text-right">

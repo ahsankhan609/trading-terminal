@@ -13,7 +13,7 @@ type Props = {
 /** A report that waits until one of its models is free. */
 export function Waiting({ againAt, doing, onSmall, onStop }: Props) {
   return (
-    <div role="status" className="max-w-[80ch] border border-primary bg-card p-4">
+    <div role="status" className="max-w-[80ch] rounded-lg border border-primary/60 bg-selected p-4">
       <p className="font-semibold text-primary">{doing ? "It is being written now" : "Waiting for a strong model"}</p>
       <p className="mt-1 text-muted-foreground">
         {doing

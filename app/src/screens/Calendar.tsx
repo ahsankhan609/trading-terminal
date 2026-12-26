@@ -85,12 +85,12 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
     setImpacts(chosen);
   }
 
-  const step = "h-8 border px-3 hover:bg-muted";
+  const step = "h-8 bg-card px-3 hover:bg-muted";
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2">
+    <div className="flex h-full flex-col gap-2 px-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <button type="button" aria-label={`The ${span.unit} before`} onClick={() => setSpan({ ...span, offset: span.offset - 1 })} className={step}>‹</button>
-        <div role="group" aria-label="Which days" className="flex overflow-hidden rounded-md border">
+        <div role="group" aria-label="Which days" className="segmented">
           {SPANS.map(({ label, span: s }) => {
             const active = s.unit === span.unit && s.offset === span.offset;
             return (
@@ -99,7 +99,6 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setSpan(s)}
-                className={cn("h-8 rounded-none px-3 hover:bg-muted", active && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
               >
                 {label}
               </button>
@@ -115,13 +114,13 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
               type="button"
               aria-pressed={impacts.includes(id)}
               onClick={() => toggle(id)}
-              className={cn("flex h-8 items-center gap-2 border px-3 hover:bg-muted", impacts.includes(id) ? "border-primary" : "text-muted-foreground opacity-60")}
+              className={cn("chip", impacts.includes(id) ? "chip-on text-foreground" : "text-muted-foreground opacity-60")}
             >
               <Bars importance={id} /> {label}
             </button>
           ))}
         </div>
-        <Select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-40">
+        <Select aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="h-8 w-40 border-transparent bg-card">
           <option value="">Any currency</option>
           {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
         </Select>
@@ -131,8 +130,8 @@ export function Calendar({ version, timezone, asked, onShown }: Props) {
           </button>
         )}
       </div>
-      {(problem || error) && <p role="alert" className="border-b px-3 py-1.5 text-destructive">{error || problem}</p>}
-      <div className="flex min-h-0 flex-1">
+      {(problem || error) && <p role="alert" className="surface px-3 py-1.5 text-destructive">{error || problem}</p>}
+      <div className="flex min-h-0 flex-1 gap-2">
         <List events={listed} total={events?.length ?? 0} {...{ timezone, today, now, next, open, jumps }} onOpen={setOpen} />
         {open && (
           <Details
@@ -200,8 +199,8 @@ function List({ events, total, timezone, today, now, next, open, jumps, onOpen }
   }
 
   return (
-    <section ref={box} aria-label="Events" onKeyDown={move} className={cn("@container min-w-0 overflow-y-auto", open ? "w-1/2 shrink-0 border-r" : "flex-1")}>
-      <div aria-hidden className={cn(COLUMNS, "sticky top-0 z-10 border-b bg-background py-1.5 text-muted-foreground")}>
+    <section ref={box} aria-label="Events" onKeyDown={move} className={cn("surface @container min-w-0 overflow-y-auto", open ? "w-1/2 shrink-0" : "flex-1")}>
+      <div aria-hidden className={cn(COLUMNS, "sticky top-0 z-10 border-b bg-card py-1.5 text-muted-foreground")}>
         <span>Time</span><span className="col-span-3">Event</span>
         <span className="text-right">Actual</span><span className="text-right">Forecast</span>
         <span className={WIDE}>Previous</span><span className={WIDE}>Surprise</span>
@@ -212,7 +211,7 @@ function List({ events, total, timezone, today, now, next, open, jumps, onOpen }
       )}
       {days.map(([day, list]) => (
         <section key={day} aria-label={nameOfDay(day)} data-today={day === today || undefined}>
-          <h2 className={cn("border-b bg-card px-3 py-1.5 font-semibold", day === today && "text-primary")}>
+          <h2 className={cn("border-b bg-muted/40 px-3 py-1.5 font-semibold", day === today && "text-primary")}>
             {nameOfDay(day)}{day === today && " · Today"}
           </h2>
           <ul>
@@ -238,7 +237,7 @@ function Row({ event, timezone, now, isNext, active, onOpen }: RowProps) {
       type="button"
       aria-current={active || undefined}
       onClick={onOpen}
-      className={cn(COLUMNS, "w-full rounded-none border-b border-l-2 border-l-transparent py-1.5 text-left hover:bg-muted", isNext && "border-l-primary", active && "border-l-primary bg-muted")}
+      className={cn(COLUMNS, "w-full rounded-none border-b border-l-3 border-l-transparent py-1.5 text-left hover:bg-muted", isNext && "border-l-primary", active && "border-l-primary bg-selected hover:bg-selected")}
     >
       <span className="whitespace-nowrap text-muted-foreground">{event.tentative && "~"}{clock(event, timezone)}</span>
       <span className="font-semibold">{event.currency}</span>
@@ -282,7 +281,7 @@ function Details({ event, version, timezone, now, onClose }: DetailsProps) {
   const time = event.whole_day ? nameOfDay(event.at.slice(0, 10)) : `${formatTime(event.at, timezone)} · ${timezone}`;
   const figures = [["Actual", <Actual key="a" event={event} />], ["Forecast", event.forecast], ["Previous", event.previous], ["Surprise", event.surprise]] as const;
   return (
-    <article aria-label="Event" className="@container min-w-0 flex-1 overflow-y-auto p-5">
+    <article aria-label="Event" className="surface pop @container min-w-0 flex-1 overflow-y-auto p-5">
       <button type="button" aria-label="Close" title="Close" onClick={onClose} className="float-right -mt-2 px-2 text-xl hover:text-primary">×</button>
       <p className="flex items-center gap-3 text-muted-foreground"><Bars importance={event.importance} /> {[event.currency, ...event.countries].join(" · ")}</p>
       <h1 className="mt-2 text-2xl leading-snug font-semibold">{event.title}</h1>
@@ -292,9 +291,9 @@ function Details({ event, version, timezone, now, onClose }: DetailsProps) {
         {event.tentative && " · The time is not certain"}
       </p>
       {(event.kind === "release" || event.kind === "earnings") && (
-        <dl className="mt-4 grid grid-cols-2 border @md:grid-cols-4">
+        <dl className="mt-4 grid grid-cols-2 gap-2 @md:grid-cols-4">
           {figures.map(([name, value]) => (
-            <div key={name} className="border-r px-3 py-2 last:border-r-0">
+            <div key={name} className="tile py-2">
               <dt className="text-muted-foreground">{name}</dt>
               <dd className="text-lg font-semibold">{value || "–"}</dd>
             </div>

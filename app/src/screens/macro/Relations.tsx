@@ -19,7 +19,7 @@ const short = (symbol: string) => symbol.split(".")[0]!;
 export function Relations({ version, instruments }: { version: number | undefined; instruments: Instrument[] }) {
   const [part, setPart] = useState<PartId>("together");
   return (
-    <div className="space-y-4 p-4">
+    <div className="surface space-y-4 p-4">
       <Segments label="What to compare" choices={[...PARTS]} value={part} onChange={setPart} />
       {part === "together" ? <Together version={version} /> : part === "impact" ? <AfterResults version={version} /> : <Months instruments={instruments} />}
     </div>
@@ -113,7 +113,7 @@ function Past({ pair: [a, b], names, version, onClose }: { pair: [string, string
     [data],
   );
   return (
-    <section aria-label={`${name(a)} and ${name(b)}`} className="max-w-5xl border bg-card p-3">
+    <section aria-label={`${name(a)} and ${name(b)}`} className="tile max-w-5xl">
       <div className="mb-1 flex items-baseline justify-between">
         <h2 className="font-semibold">{name(a)} and {name(b)}, over 60 days each</h2>
         <button type="button" onClick={onClose} className="underline underline-offset-4 hover:text-primary">Close</button>

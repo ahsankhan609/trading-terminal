@@ -21,10 +21,10 @@ type Props = { figures: Figure[]; version: number | undefined; instruments: Inst
 export function Figures({ figures, version, instruments, open, onOpen }: Props) {
   const shown = figures.find((f) => f.id === open) ?? figures.find((f) => f.id === "DGS10") ?? figures[0]!;
   return (
-    <div className="flex flex-col lg:h-full lg:flex-row">
-      <div className="overflow-x-auto border-b lg:min-h-0 lg:overflow-y-auto lg:w-[34rem] lg:shrink-0 lg:border-r lg:border-b-0">
+    <div className="flex flex-col gap-2 lg:h-full lg:flex-row">
+      <div className="surface overflow-x-auto lg:min-h-0 lg:overflow-y-auto lg:w-[34rem] lg:shrink-0">
         <table className="w-full text-right">
-          <thead className="sticky top-0 z-10 bg-background">
+          <thead className="sticky top-0 z-10 bg-card">
             <tr>
               <th className={cn(HEAD, "text-left")}>Figure</th>
               <th className={HEAD}>Now</th>
@@ -34,9 +34,9 @@ export function Figures({ figures, version, instruments, open, onOpen }: Props) 
           </thead>
           {GROUPS.map((group) => (
             <tbody key={group.id}>
-              <tr><th colSpan={4} className="border-t bg-card px-3 py-1.5 text-left font-semibold">{group.name}</th></tr>
+              <tr><th colSpan={4} className="border-t bg-muted/40 px-3 py-1.5 text-left font-semibold">{group.name}</th></tr>
               {figures.filter((f) => f.group === group.id).map((f) => (
-                <tr key={f.id} className={cn("border-t hover:bg-muted", f.id === shown.id && "bg-muted")}>
+                <tr key={f.id} className={cn("border-t hover:bg-muted", f.id === shown.id && "bg-selected hover:bg-selected")}>
                   <th scope="row" className="p-0 text-left font-normal">
                     <button type="button" aria-pressed={f.id === shown.id} onClick={() => onOpen(f.id)} className={cn("w-full px-3 py-1.5 text-left", f.id === shown.id && "font-semibold text-primary")}>{f.name}</button>
                   </th>
@@ -70,7 +70,7 @@ function Details({ figure, version, instruments }: { figure: Figure; version: nu
     { name: "In a year", text: changeText(figure.year, figure.unit, figure.digits) },
   ];
   return (
-    <section aria-label={figure.name} className="min-w-0 flex-1 p-4 lg:min-h-0 lg:overflow-y-auto">
+    <section aria-label={figure.name} className="surface min-w-0 flex-1 p-4 lg:min-h-0 lg:overflow-y-auto">
       <div className="flex items-start justify-between gap-3">
         <h2 className="font-semibold">{figure.name}</h2>
         {figure.value !== null && <Explain topic={`figure/${figure.id}`} title={figure.name}>Explain this figure</Explain>}

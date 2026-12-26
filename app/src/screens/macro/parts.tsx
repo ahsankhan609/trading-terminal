@@ -25,16 +25,19 @@ export const SIDE_BY_SIDE = "grid gap-x-12 gap-y-8 grid-cols-[repeat(auto-fit,mi
 
 type Choice<T> = { id: T; name: string };
 
-export function Segments<T extends string | number>({ label, choices, value, onChange }: { label: string; choices: Choice<T>[]; value: T; onChange: (value: T) => void }) {
+type SegmentsProps<T> = { label: string; choices: Choice<T>[]; value: T; onChange: (value: T) => void; className?: string };
+
+/** Its track is that of a panel. On the window itself, give it "bg-card". */
+export function Segments<T extends string | number>({ label, choices, value, onChange, className }: SegmentsProps<T>) {
   return (
-    <div role="group" aria-label={label} className="flex w-fit overflow-hidden rounded-md border">
+    <div role="group" aria-label={label} className={cn("segmented w-fit bg-background", className)}>
       {choices.map(({ id, name }) => (
         <button
           key={id}
           type="button"
           aria-pressed={id === value}
           onClick={() => onChange(id)}
-          className={cn("h-8 rounded-none px-3 whitespace-nowrap hover:bg-muted", id === value && "bg-primary font-semibold text-primary-foreground hover:bg-primary")}
+          className="whitespace-nowrap"
         >
           {name}
         </button>
@@ -49,7 +52,7 @@ export function Rank({ rank, className }: { rank: number | null; className?: str
   const extreme = isExtreme(rank);
   return (
     <span className={cn("inline-flex items-center gap-2", className)}>
-      <span aria-hidden className="relative h-1 w-12 bg-border">
+      <span aria-hidden className="relative h-1 w-12 rounded-full bg-input">
         <span className={cn("absolute -top-1 h-3 w-1", extreme ? "bg-primary" : "bg-foreground")} style={{ left: `calc(${rank * 100}% - 2px)` }} />
       </span>
       <span className={cn("w-8 text-right", extreme && "font-semibold text-primary")}>{Math.round(rank * 100)}</span>

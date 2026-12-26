@@ -192,14 +192,14 @@ export function LineChart({ lines, label, height = 300, since, bands = [], mark 
           })}
           {chosen && shown.map(({ line, parts }) => {
             const value = parts.map((p) => lastBefore(p, chosen.at)).filter((p) => p).toSorted((a, b) => b!.at - a!.at)[0];
-            return value && <circle key={line.name} cx={x(chosen.at)} cy={(line.left ? left : right)!.y(value.value)} r="4" strokeWidth="2" className={cn("stroke-background", line.fill)} />;
+            return value && <circle key={line.name} cx={x(chosen.at)} cy={(line.left ? left : right)!.y(value.value)} r="4" strokeWidth="2" className={cn("stroke-card", line.fill)} />;
           })}
         </svg>
       )}
       {chosen && (
         <div
           role="status"
-          className="pointer-events-none absolute top-1 z-10 border border-input bg-card px-3 py-1.5 whitespace-nowrap"
+          className="pointer-events-none absolute top-1 z-10 rounded-lg border border-input bg-popover px-3 py-1.5 whitespace-nowrap shadow-float"
           style={x(chosen.at) < (start + end) / 2 ? { left: x(chosen.at) + 12 } : { right: width - x(chosen.at) + 12 }}
         >
           <p className="text-muted-foreground">{dayText(new Date(chosen.at).toISOString().slice(0, 10), daily)}</p>

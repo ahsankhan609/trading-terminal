@@ -23,16 +23,16 @@ type Props = { positions: Position[]; version: number | undefined; instruments: 
 export function Positions({ positions, version, instruments }: Props) {
   const [open, setOpen] = useState("");
   const shown = positions.find((p) => p.code === open) ?? positions[0];
-  if (!shown) return <p className="p-4">The reports about big traders are being loaded.</p>;
+  if (!shown) return <p className="surface p-4">The reports about big traders are being loaded.</p>;
   return (
-    <div className="flex flex-col lg:h-full lg:flex-row">
-      <div className="overflow-x-auto border-b lg:min-h-0 lg:overflow-y-auto lg:w-[38rem] lg:shrink-0 lg:border-r lg:border-b-0">
+    <div className="flex flex-col gap-2 lg:h-full lg:flex-row">
+      <div className="surface overflow-x-auto lg:min-h-0 lg:overflow-y-auto lg:w-[38rem] lg:shrink-0">
         <div className="flex items-center justify-between gap-3 px-3 py-2">
           <p className="text-muted-foreground">COT report of {dayText(shown.day)}</p>
           <Explain topic="positions" title={`COT report of ${dayText(shown.day)}`}>Explain this report</Explain>
         </div>
         <table className="w-full text-right">
-          <thead className="sticky top-0 z-10 bg-background">
+          <thead className="sticky top-0 z-10 bg-card">
             <tr>
               <th className={cn(HEAD, "text-left")}>Market</th>
               <th className={HEAD}><Column id="net" /></th>
@@ -43,7 +43,7 @@ export function Positions({ positions, version, instruments }: Props) {
           </thead>
           <tbody>
             {positions.map((p) => (
-              <tr key={p.code} className={cn("border-t hover:bg-muted", p.code === shown.code && "bg-muted")}>
+              <tr key={p.code} className={cn("border-t hover:bg-muted", p.code === shown.code && "bg-selected hover:bg-selected")}>
                 <th scope="row" className="p-0 text-left font-normal">
                   <button type="button" aria-pressed={p.code === shown.code} onClick={() => setOpen(p.code)} className={cn("w-full px-3 py-1.5 text-left", p.code === shown.code && "font-semibold text-primary")}>{p.name}</button>
                 </th>
@@ -73,7 +73,7 @@ function Details({ position, version, instruments }: { position: Position; versi
   );
   const known = instruments.some((i) => i.symbol === position.symbol);
   return (
-    <section aria-label={position.name} className="min-w-0 flex-1 p-4 lg:min-h-0 lg:overflow-y-auto">
+    <section aria-label={position.name} className="surface min-w-0 flex-1 p-4 lg:min-h-0 lg:overflow-y-auto">
       <h2 className="font-semibold">{position.name}</h2>
       <p className="mb-3 text-muted-foreground">
         Positions of {dayText(position.day)}. {wholeText(position.open_interest)} contracts are open.

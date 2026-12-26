@@ -40,7 +40,7 @@ function Value({ fact, now, rate }: { fact: Fact | null; now: number; rate?: boo
 export function Countries({ countries }: { countries: Country[] }) {
   const now = useNow(60_000);
   return (
-    <div className="space-y-4 p-4">
+    <div className="surface space-y-4 p-4">
       <div className="overflow-x-auto">
         <table className="text-right">
           <thead>
