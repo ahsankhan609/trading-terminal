@@ -87,56 +87,60 @@ export function Startup({ failure, canOpen, onReady, facts, timezone }: Props) {
     <div className={cn("relative h-full overflow-hidden transition-opacity duration-300", leaving && "opacity-0")}>
       <Backdrop />
       <div className="relative h-full overflow-y-auto">
-        <div className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center gap-5 px-6 py-6">
-          <header className="flex flex-col items-center gap-3">
-            <Logo className="h-14 w-14" />
-            <h1 className="text-[1.9rem] leading-tight font-semibold tracking-tight">Macro Terminal</h1>
-          </header>
+        <div className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center px-6 py-6">
+          <div className="relative isolate flex w-full flex-col items-center gap-5">
+            {/* A soft dark layer behind the words, so that no picture disturbs reading. */}
+            <div aria-hidden className="absolute -inset-x-4 -inset-y-8 -z-10 rounded-[6rem] bg-background opacity-85 blur-3xl" />
+            <header className="flex flex-col items-center gap-3">
+              <Logo className="h-14 w-14" />
+              <h1 className="text-[1.9rem] leading-tight font-semibold tracking-tight">Macro Terminal</h1>
+            </header>
 
-          <section aria-label="Start" className="flex w-full max-w-lg flex-col items-center gap-3 text-center">
-            <h2 className={failed ? "text-destructive" : "text-muted-foreground"}>
-              {failed ? "Something needs a look" : "Getting everything ready"} · {seconds} s
-            </h2>
-            <div
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={all.length}
-              aria-valuenow={done}
-              aria-label="Start"
-              className="h-1 w-full overflow-hidden rounded-full bg-muted"
-            >
+            <section aria-label="Start" className="flex w-full max-w-lg flex-col items-center gap-3 text-center">
+              <h2 className={failed ? "text-destructive" : "text-muted-foreground"}>
+                {failed ? "Something needs a look" : "Getting everything ready"} · {seconds} s
+              </h2>
               <div
-                className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
-                style={{ transform: `scaleX(${done / Math.max(all.length, 5)})` }}
-              />
-            </div>
-            <p aria-live="polite" className="min-h-[1.45em] text-balance">
-              {present ? `${present.name}: ${present.message || "waiting."}` : "Everything is ready."}
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" aria-expanded={details} onClick={() => setAsked(!details)}>
-                {details ? "Hide details" : "Details"}
-              </Button>
-              {steps.some((s) => s.state === "error") && (
-                <Button disabled={trying} onClick={tryAgain}>{trying ? "Trying…" : "Try again"}</Button>
-              )}
-              {canOpen && (failed || seconds > 8) && <Button variant="outline" onClick={leave}>Open now</Button>}
-            </div>
-          </section>
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={all.length}
+                aria-valuenow={done}
+                aria-label="Start"
+                className="h-1 w-full overflow-hidden rounded-full bg-muted"
+              >
+                <div
+                  className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
+                  style={{ transform: `scaleX(${done / Math.max(all.length, 5)})` }}
+                />
+              </div>
+              <p aria-live="polite" className="min-h-[1.45em] text-balance">
+                {present ? `${present.name}: ${present.message || "waiting."}` : "Everything is ready."}
+              </p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="outline" aria-expanded={details} onClick={() => setAsked(!details)}>
+                  {details ? "Hide details" : "Details"}
+                </Button>
+                {steps.some((s) => s.state === "error") && (
+                  <Button disabled={trying} onClick={tryAgain}>{trying ? "Trying…" : "Try again"}</Button>
+                )}
+                {canOpen && (failed || seconds > 8) && <Button variant="outline" onClick={leave}>Open now</Button>}
+              </div>
+            </section>
 
-          {details ? (
-            <ol aria-label="Steps" className="surface pop w-full max-w-lg space-y-2 p-4">
-              {all.map((s) => (
-                <li key={s.id} className="grid grid-cols-[1.5rem_1fr] gap-x-1">
-                  <span aria-hidden className={cn("font-semibold", TONE[s.state], s.state === "working" && "animate-pulse")}>{MARK[s.state]}</span>
-                  <span className={s.state === "waiting" ? "text-muted-foreground" : undefined}>{s.name}</span>
-                  {s.message && <span className={cn("col-start-2", s.state === "error" ? "text-destructive" : "text-muted-foreground")}>{s.message}</span>}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <Facts facts={facts} timezone={timezone} />
-          )}
+            {details ? (
+              <ol aria-label="Steps" className="surface pop w-full max-w-lg space-y-2 p-4">
+                {all.map((s) => (
+                  <li key={s.id} className="grid grid-cols-[1.5rem_1fr] gap-x-1">
+                    <span aria-hidden className={cn("font-semibold", TONE[s.state], s.state === "working" && "animate-pulse")}>{MARK[s.state]}</span>
+                    <span className={s.state === "waiting" ? "text-muted-foreground" : undefined}>{s.name}</span>
+                    {s.message && <span className={cn("col-start-2", s.state === "error" ? "text-destructive" : "text-muted-foreground")}>{s.message}</span>}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <Facts facts={facts} timezone={timezone} />
+            )}
+          </div>
         </div>
       </div>
     </div>

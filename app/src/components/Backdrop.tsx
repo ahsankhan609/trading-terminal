@@ -29,11 +29,15 @@ export function Backdrop() {
           <stop offset="0" stopColor="var(--accent-hue)" stopOpacity="0.16" />
           <stop offset="1" stopColor="var(--accent-hue)" stopOpacity="0" />
         </radialGradient>
-        {/* It keeps the lines quiet behind the words in the middle. */}
-        <radialGradient id="calm">
-          <stop offset="0.35" stopColor="var(--background)" stopOpacity="0.85" />
-          <stop offset="1" stopColor="var(--background)" stopOpacity="0" />
+        {/* The lines fade out in the middle, where the words are. */}
+        <radialGradient id="hush">
+          <stop offset="0.65" stopColor="black" />
+          <stop offset="1" stopColor="black" stopOpacity="0" />
         </radialGradient>
+        <mask id="quiet" maskUnits="userSpaceOnUse" x={0} y={0} width={WIDE} height={HIGH}>
+          <rect width={WIDE} height={HIGH} fill="white" />
+          <ellipse cx={WIDE / 2} cy={HIGH / 2 + 20} rx={780} ry={440} fill="url(#hush)" />
+        </mask>
         <linearGradient id="far" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0.4" stopColor="var(--accent-hue)" stopOpacity="0.10" />
           <stop offset="1" stopColor="var(--accent-hue)" stopOpacity="0" />
@@ -43,19 +47,20 @@ export function Backdrop() {
       {[180, 360, 540, 720].map((y) => (
         <line key={y} x1={0} x2={WIDE} y1={y} y2={y} className="stroke-grid" />
       ))}
-      <g className="opacity-20">
-        {CANDLES.map(({ x, y, body, up }) => (
-          <g key={x} className={up ? "fill-positive stroke-positive" : "fill-destructive stroke-destructive"}>
-            <line x1={x} x2={x} y1={y - body} y2={y + body} strokeWidth={2} />
-            <rect x={x - 5} y={y - body / 2} width={10} height={body} rx={2} />
-          </g>
-        ))}
+      <g mask="url(#quiet)">
+        <g className="opacity-20">
+          {CANDLES.map(({ x, y, body, up }) => (
+            <g key={x} className={up ? "fill-positive stroke-positive" : "fill-destructive stroke-destructive"}>
+              <line x1={x} x2={x} y1={y - body} y2={y + body} strokeWidth={2} />
+              <rect x={x - 5} y={y - body / 2} width={10} height={body} rx={2} />
+            </g>
+          ))}
+        </g>
+        <path d={area(FAR)} fill="url(#far)" />
+        <path d={path(FAR)} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-primary opacity-40" />
+        <path d={area(NEAR)} className="fill-background opacity-70" />
+        <path d={path(NEAR)} fill="none" strokeWidth={1.5} strokeLinejoin="round" className="stroke-second opacity-25" />
       </g>
-      <path d={area(FAR)} fill="url(#far)" />
-      <path d={path(FAR)} fill="none" strokeWidth={2} strokeLinejoin="round" className="stroke-primary opacity-40" />
-      <path d={area(NEAR)} className="fill-background opacity-70" />
-      <path d={path(NEAR)} fill="none" strokeWidth={1.5} strokeLinejoin="round" className="stroke-second opacity-25" />
-      <ellipse cx={WIDE / 2} cy={HIGH / 2 + 80} rx={520} ry={360} fill="url(#calm)" />
     </svg>
   );
 }
