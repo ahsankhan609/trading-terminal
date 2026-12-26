@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { testAlert } from "@/lib/alerts";
 import { api, type Broker, type Health, type Provider, type Settings as SettingsData, type TestResult } from "@/lib/api";
+import { photoKeyChanged } from "@/lib/scenery";
 import { systemTimezone, timezones } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { Log } from "@/screens/Log";
@@ -190,7 +191,10 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
     api.providers().then(setProviders, (e) => setError(errorText(e)));
   }, []);
 
-  const update = (next: Provider) => setProviders((all) => all.map((x) => (x.id === next.id ? next : x)));
+  const update = (next: Provider) => {
+    setProviders((all) => all.map((x) => (x.id === next.id ? next : x)));
+    if (next.id === "unsplash") photoKeyChanged();
+  };
 
   const save = (changes: Partial<SettingsData>) => {
     setError("");

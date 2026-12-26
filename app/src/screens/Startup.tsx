@@ -1,9 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Backdrop } from "@/components/Backdrop";
 import { Logo } from "@/components/Logo";
 import { Bolt } from "@/components/NewsFeed";
+import { Progress, Steps } from "@/components/Steps";
+import { Wallpaper } from "@/components/Wallpaper";
 import { Button } from "@/components/ui/button";
-import { api, type StartupStep } from "@/lib/api";
+import { api, type Photo, type Saying, type StartupStep } from "@/lib/api";
 import type { StartFacts } from "@/lib/facts";
 import { dayOf } from "@/lib/calendar";
 import { moves } from "@/lib/look";
@@ -12,8 +13,6 @@ import { changeTone, formatPercent, formatPoints, formatPrice } from "@/lib/quot
 import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
-const MARK = { waiting: "·", working: "›", ok: "✓", error: "✕" };
-const TONE = { waiting: "text-muted-foreground", working: "text-primary", ok: "text-positive", error: "text-destructive" };
 const LEAVING = 320; // milliseconds of the fade
 
 /** Before the backend answers: it checks its own packages first. */
@@ -25,11 +24,13 @@ type Props = {
   canOpen: boolean;
   onReady: () => void;
   facts: StartFacts;
+  /** The photo and the quote of the last time, when there are any. */
+  scenery: { photo?: Photo; quote?: Saying };
   timezone: string;
 };
 
 /** What the app needs, one step after the other, until prices can be shown. */
-export function Startup({ failure, canOpen, onReady, facts, timezone }: Props) {
+export function Startup({ failure, canOpen, onReady, facts, scenery, timezone }: Props) {
   const [steps, setSteps] = useState<StartupStep[]>([]);
   const [seconds, setSeconds] = useState(0);
   const [trying, setTrying] = useState(false);
@@ -85,7 +86,7 @@ export function Startup({ failure, canOpen, onReady, facts, timezone }: Props) {
   const details = asked ?? failed;
   return (
     <div className={cn("relative h-full overflow-hidden transition-opacity duration-300", leaving && "opacity-0")}>
-      <Backdrop />
+      <Wallpaper photo={scenery.photo} />
       <div className="relative h-full overflow-y-auto">
         <div className="mx-auto flex min-h-full max-w-5xl flex-col items-center justify-center px-6 py-6">
           <div className="relative isolate flex w-full flex-col items-center gap-5">
@@ -100,19 +101,7 @@ export function Startup({ failure, canOpen, onReady, facts, timezone }: Props) {
               <h2 className={failed ? "text-destructive" : "text-muted-foreground"}>
                 {failed ? "Something needs a look" : "Getting everything ready"} · {seconds} s
               </h2>
-              <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={all.length}
-                aria-valuenow={done}
-                aria-label="Start"
-                className="h-1 w-full overflow-hidden rounded-full bg-muted"
-              >
-                <div
-                  className="h-full w-full origin-left rounded-full bg-primary transition-transform duration-700 ease-out"
-                  style={{ transform: `scaleX(${done / Math.max(all.length, 5)})` }}
-                />
-              </div>
+              <Progress done={done} of={Math.max(all.length, 5)} label="Start" />
               <p aria-live="polite" className="min-h-[1.45em] text-balance">
                 {present ? `${present.name}: ${present.message || "waiting."}` : "Everything is ready."}
               </p>
@@ -128,17 +117,9 @@ export function Startup({ failure, canOpen, onReady, facts, timezone }: Props) {
             </section>
 
             {details ? (
-              <ol aria-label="Steps" className="surface pop w-full max-w-lg space-y-2 p-4">
-                {all.map((s) => (
-                  <li key={s.id} className="grid grid-cols-[1.5rem_1fr] gap-x-1">
-                    <span aria-hidden className={cn("font-semibold", TONE[s.state], s.state === "working" && "animate-pulse")}>{MARK[s.state]}</span>
-                    <span className={s.state === "waiting" ? "text-muted-foreground" : undefined}>{s.name}</span>
-                    {s.message && <span className={cn("col-start-2", s.state === "error" ? "text-destructive" : "text-muted-foreground")}>{s.message}</span>}
-                  </li>
-                ))}
-              </ol>
+              <Steps steps={all} label="Steps" />
             ) : (
-              <Facts facts={facts} timezone={timezone} />
+              <Facts facts={facts} quote={scenery.quote} timezone={timezone} />
             )}
           </div>
         </div>
@@ -148,7 +129,7 @@ export function Startup({ failure, canOpen, onReady, facts, timezone }: Props) {
 }
 
 /** Something to read while waiting. */
-function Facts({ facts: { events, gold, news, quote }, timezone }: { facts: StartFacts; timezone: string }) {
+function Facts({ facts: { events, gold, news }, quote, timezone }: { facts: StartFacts; quote?: Saying; timezone: string }) {
   const now = Date.now();
   const today = events?.day === dayOf(now, timezone) ? events.list : null;
   // What still comes first, and else the last ones of the day.
@@ -202,19 +183,14 @@ function Facts({ facts: { events, gold, news, quote }, timezone }: { facts: Star
           <Nothing>The most important news appears here after the first start.</Nothing>
         )}
       </Card>
-      <figure className="col-span-3 px-6 pt-2 text-center">
-        {quote ? (
-          <>
-            <blockquote className="text-[1.15rem] text-balance">“{quote.text}”</blockquote>
-            <figcaption className="mt-1 text-muted-foreground">{quote.author}, {quote.source}</figcaption>
-          </>
-        ) : (
-          <>
-            <blockquote className="text-[1.15rem] text-muted-foreground">A short quote of a great investor will stand here.</blockquote>
-            <figcaption className="mt-1 text-sm text-muted-foreground">Quotes from Wikiquote come in a later step.</figcaption>
-          </>
-        )}
-      </figure>
+      {quote && (
+        <figure className="col-span-3 px-6 pt-2 text-center">
+          <blockquote className="text-[1.15rem] text-balance">“{quote.text}”</blockquote>
+          <figcaption className="mt-1 text-muted-foreground">
+            {quote.author} · {quote.source} · <span className="text-xs">Wikiquote</span>
+          </figcaption>
+        </figure>
+      )}
     </div>
   );
 }

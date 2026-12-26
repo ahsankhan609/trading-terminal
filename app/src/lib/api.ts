@@ -17,6 +17,12 @@ export type Health = {
   docker?: "unknown" | "starting" | "ok" | "error";
 };
 
+/** A photo of Unsplash for the start screen, with its photographer. */
+export type Photo = { url: string; author: string; author_url: string; download: string };
+
+/** A short quote of an investor, from Wikiquote. */
+export type Saying = { text: string; author: string; source: string };
+
 /** Something the app needs before prices can be shown. */
 export type StartupStep = {
   id: string;
@@ -530,8 +536,23 @@ async function findBackend(): Promise<Backend> {
   }
 }
 
+/** The changes that this window is still sending. */
+const writing = new Set<Promise<unknown>>();
+/** Waits until they are sent, whether they worked or not. */
+export const written = () => Promise.allSettled([...writing]);
+
 /** `seconds` is how long the answer may take. */
-async function request<T>(method: string, path: string, body?: unknown, seconds = 30): Promise<T> {
+function request<T>(method: string, path: string, body?: unknown, seconds = 30): Promise<T> {
+  const sent = send<T>(method, path, body, seconds);
+  if (method !== "GET" && !path.startsWith("/closing/")) {
+    writing.add(sent);
+    const done = () => writing.delete(sent);
+    void sent.then(done, done);
+  }
+  return sent;
+}
+
+async function send<T>(method: string, path: string, body: unknown, seconds: number): Promise<T> {
   const target = await findBackend();
 
   let response: Response;
@@ -576,6 +597,11 @@ const queryOf = ({ symbol, watched }: Which) => new URLSearchParams({ symbol, wa
 export const api = {
   health: () => request<Health>("GET", "/health"),
   startup: () => request<StartupStep[]>("GET", "/startup"),
+  photo: () => request<{ key: boolean; photo: Photo | null }>("GET", "/start/photo"),
+  photoUsed: (download: string) => request<boolean>("POST", "/start/photo/used", { download }),
+  sayings: () => request<Saying[]>("GET", "/start/sayings", undefined, 90),
+  finishWriting: () => request<{ ok: boolean; message: string }>("POST", "/closing/database", undefined, 4),
+  closeMetatrader: () => request<{ ok: boolean; message: string }>("POST", "/closing/metatrader", undefined, 4),
   retryStartup: () => request<null>("POST", "/startup/retry"),
   instruments: () => request<Instrument[]>("GET", "/instruments"),
   searchSymbols: (search: string) => request<Offered[]>("GET", `/symbols?search=${encodeURIComponent(search)}`),

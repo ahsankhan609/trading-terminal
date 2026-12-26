@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { Closing, useClosing } from "@/components/Closing";
 import { CommandBar } from "@/components/CommandBar";
 import { SideMenu } from "@/components/SideMenu";
 import { StatusBar } from "@/components/StatusBar";
 import { api, BackendUnreachable, HIDDEN, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
 import { useShown } from "@/lib/shown";
 import { useStartFacts } from "@/lib/facts";
+import { useScenery } from "@/lib/scenery";
 import { applyLook } from "@/lib/look";
 import { saveDrawings } from "@/chart/useDrawings";
 import { useAlerts } from "@/lib/alerts";
@@ -61,6 +63,7 @@ function useHealth() {
 
 export default function App() {
   const health = useHealth();
+  const quitting = useClosing();
   const [screen, setScreen] = useState<ScreenId>("markets");
   const [selected, setSelected] = useState(() => localStorage.getItem(LAST_INSTRUMENT) ?? "GOLD");
   const shown = useShown();
@@ -70,6 +73,7 @@ export default function App() {
   const [loadError, setLoadError] = useState("");
   const connected = health.state === "connected";
   const facts = useStartFacts(connected && settings !== null, instruments, live, settings?.timezone ?? systemTimezone);
+  const scenery = useScenery(connected);
   /** The checklist is only for the start. Later problems are shown in the bar at the bottom. */
   const [started, setStarted] = useState(false);
   const start = useCallback(() => setStarted(true), []);
@@ -87,7 +91,7 @@ export default function App() {
   const eventShown = useCallback(() => setAsked(null), []);
   useEffect(() => onAskedEvent(showEvent), [showEvent]);
   useEffect(() => {
-    if (connected) saveDrawings();
+    if (connected) void saveDrawings();
   }, [connected]);
   const [part, setPart] = useState("overview");
   const showMacro = useCallback((next: string) => {
@@ -140,6 +144,9 @@ export default function App() {
     setScreen("markets");
   }
 
+  // Quit: the saving screen has the whole window.
+  if (quitting) return <Closing />;
+
   // The start screen has the whole window.
   if (!started) {
     return (
@@ -148,6 +155,7 @@ export default function App() {
         canOpen={settings !== null}
         onReady={start}
         facts={facts}
+        scenery={scenery}
         timezone={settings?.timezone ?? systemTimezone}
       />
     );

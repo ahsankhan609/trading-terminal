@@ -12,7 +12,6 @@ export type StartFacts = {
   /** The events of one day that matter most. */
   events?: { day: Day; list: CalendarEvent[] };
   news?: Pick<Headline, "title" | "publisher" | "published_at" | "urgent">;
-  quote?: { text: string; author: string; source: string };
 };
 
 const KEPT = "start-facts";

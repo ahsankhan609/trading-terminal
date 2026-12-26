@@ -135,6 +135,9 @@
   :root[data-movement="lively"] .stagger > :nth-child(4) { animation-delay: 240ms; }
   :root[data-movement="lively"] .drift { animation: drift 48s ease-in-out infinite alternate; }
 }
+/* The X: the window fades before it goes. */
+#root { transition: opacity 180ms var(--ease); }
+:root[data-closing] #root { opacity: 0; }
 /* A window that is not on screen draws nothing. */
 :root[data-hidden] *, :root[data-hidden] *::before, :root[data-hidden] *::after { animation-play-state: paused !important; }
 :root[data-movement="off"] *, :root[data-movement="off"] *::before, :root[data-movement="off"] *::after {
