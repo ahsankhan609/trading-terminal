@@ -2,6 +2,7 @@
 
 Yahoo's prices are for learning, because they go back many years. Those of IC Markets are where the
 user trades. They only show here whether both mean the same company, and are never mixed.
+What moves an index at home comes from Yahoo, central banks and an exchange: see study_home.py.
 """
 
 import asyncio
@@ -15,13 +16,14 @@ from typing import Any
 import asyncpg
 import httpx
 
-from . import index_members
+from . import index_members, official
 from .database import Database
 from .index_members import ListUnreadable, Spell
-from .jobs import Job, JobFailed
+from .jobs import DATABASE_ERRORS, RETRY, Job, JobFailed
 from .mt5 import Mt5RequestFailed, Mt5Unavailable
 from .prices import Prices
-from .study_markets import AMERICA, market_of, next_ready
+from .study_home import SOURCES, clock
+from .study_markets import AMERICA, next_ready
 from .yahoo import DailyBar, Yahoo, YahooRefused, YahooUnavailable
 
 log = logging.getLogger(__name__)
@@ -30,6 +32,7 @@ BEGINNING = date(2007, 1, 1)  # the list of changes goes back to here
 LIST_EVERY = timedelta(days=7)
 OVERLAP = timedelta(days=10)  # asked for again each time, to see corrections and splits
 PAUSE = 1.0  # seconds between questions to Yahoo
+OFFICIAL_EVERY = timedelta(hours=3)  # they publish at different times of the day
 GIVE_UP = 5  # questions in a row without an answer
 BROKER_DAYS = 120  # enough to compare. More would make MT5 download years of minutes
 SAME_PRICE = 0.02  # how far the closes of Yahoo and IC Markets may usually be apart
@@ -112,12 +115,41 @@ class Study(Job):
         self._yahoo = yahoo
         self._prices = prices
         self.then: Callable[[], None] = lambda: None  # called when new prices are there
+        self._all_read = True  # each series of SOURCES at least once
 
     def after(self, last: datetime) -> datetime:
-        return next_ready(last)
+        """What was never read keeps the models of the indices from learning."""
+        return next_ready(last) if self._all_read else last + timedelta(seconds=RETRY)
+
+    async def _restore(self) -> None:
+        await super()._restore()
+        await self._see_if_all_read()
+
+    async def _see_if_all_read(self) -> None:
+        try:
+            read = await self._database.pool.fetchval(
+                "SELECT count(*) FROM study_series WHERE kind = 'home' AND yahoo_at IS NOT NULL"
+                " AND symbol = ANY($1::text[])",
+                list(SOURCES),
+            )
+        except DATABASE_ERRORS:
+            read = 0  # asking once more than needed does no harm
+        self._all_read = read == len(SOURCES)
+
+    def _due(self, earliest: datetime) -> datetime:
+        """Series that are new in this version of the app do not wait for the next close."""
+        return super()._due(earliest) if self._all_read else earliest
 
     async def work(self) -> dict[str, Any]:
-        parts = [await self._list(), await self._from_yahoo()]
+        parts = [await self._list()]
+        # Both finish, whatever happens to the other: the Riksbank alone takes some minutes.
+        for found in await asyncio.gather(
+            self._from_yahoo(), self._from_officials(), return_exceptions=True
+        ):
+            if isinstance(found, BaseException):
+                raise found
+            parts.append(found)
+        await self._see_if_all_read()
         self.then()
         parts.append(await self._from_broker())
         return {"message": ". ".join(p for p in parts if p)}
@@ -130,6 +162,13 @@ class Study(Job):
             " VALUES ($1, $2, $3, $4, $5) ON CONFLICT (kind, symbol) DO UPDATE"
             " SET yahoo_symbol = excluded.yahoo_symbol, name = excluded.name",
             [(*i, "index", i[0]) for i in INDICES] + [(*f, "factor", None) for f in FACTORS],
+        )
+        await db.executemany(
+            "INSERT INTO study_series (symbol, yahoo_symbol, name, kind, origin)"
+            " VALUES ($1, $2, $3, 'home', $4) ON CONFLICT (kind, symbol) DO UPDATE"
+            " SET yahoo_symbol = excluded.yahoo_symbol, name = excluded.name,"
+            " origin = excluded.origin",
+            [(symbol, s.code or symbol, s.name, s.origin) for symbol, s in SOURCES.items()],
         )
         read = await db.fetchval("SELECT last_ok FROM task_runs WHERE task = 'index_members'")
         now = datetime.now(UTC)
@@ -194,14 +233,14 @@ class Study(Job):
             "  WHERE series_id = s.id AND gone IS NULL) AS there) m"
             " CROSS JOIN LATERAL (SELECT max(day) AS last FROM study_prices"
             "  WHERE series_id = s.id AND source = 'yahoo') p"
-            " WHERE s.yahoo_at IS NULL OR s.kind <> 'share' OR m.there"
+            " WHERE s.origin = 'yahoo' AND (s.yahoo_at IS NULL OR s.kind <> 'share' OR m.there)"
             " ORDER BY m.there DESC, s.kind, s.symbol"
         )
         wanted = [
             r
             for r in rows
             if r["yahoo_at"] is None
-            or r["yahoo_at"] < market_of(r["kind"], r["symbol"]).last_ready(now)
+            or r["yahoo_at"] < clock(r["kind"], r["symbol"]).last_ready(now)
         ]
         without, silent = 0, 0
         for n, row in enumerate(wanted, start=1):
@@ -227,6 +266,37 @@ class Study(Job):
         return f"{len(wanted) - without} price series are up to date" + (
             f", {without} have no prices" if without else ""
         )
+
+    async def _from_officials(self) -> str:
+        """One after the other. The rest does not need them, so a missing answer stops nothing."""
+        db = self._database.pool
+        rows = await db.fetch(
+            "SELECT s.id, s.origin, s.yahoo_symbol, (SELECT max(day) FROM study_prices"
+            "  WHERE series_id = s.id) AS last FROM study_series s WHERE s.origin <> 'yahoo'"
+            " AND (s.yahoo_at IS NULL OR s.yahoo_at < $1) ORDER BY s.yahoo_at NULLS FIRST, s.id",
+            datetime.now(UTC) - OFFICIAL_EVERY,
+        )
+        silent: dict[str, str] = {}
+        async with official.client() as client:
+            for row in rows:
+                origin = row["origin"]
+                if origin in silent:
+                    continue
+                since = row["last"] - OVERLAP if row["last"] else BEGINNING
+                try:
+                    found = await official.read(client, origin, row["yahoo_symbol"], since)
+                except official.OfficialUnavailable as exc:
+                    silent[origin] = str(exc)
+                    continue
+                bars = [DailyBar(day, v, v, v, v, None, None) for day, v in found]
+                await self._save(row["id"], "official", bars)
+                await db.execute(
+                    "UPDATE study_series SET yahoo_at = $2 WHERE id = $1",
+                    row["id"],
+                    datetime.now(UTC),
+                )
+                await asyncio.sleep(official.PAUSE.get(origin, PAUSE) if PAUSE else 0)
+        return " ".join(silent.values()).removesuffix(".")
 
     async def _read(self, row: asyncpg.Record) -> str | None:
         """Save what is new. Returns why there is nothing to learn from."""

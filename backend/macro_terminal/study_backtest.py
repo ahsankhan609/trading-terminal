@@ -57,14 +57,14 @@ def logistic_years(table: Table, target: Target, last: int) -> dict[str, np.ndar
         if not now.any():
             continue
         facts = table.facts[before]
-        model = Logistic(facts)
+        model = Logistic(facts, table.seen)
         up = move[before] > 0
         answer = model.chance(model.learn(facts, up), table.facts[now])
         sizes = model.learn_size(
             facts, table.sizes[before, column], move[before], table.day[before]
         )
         answer.size, answer.low, answer.high = model.range(sizes, table.facts[now])
-        rows = told_by_logistic(answer)
+        rows = told_by_logistic(answer, table.seen)
         if told is None:
             told = np.full((n, rows.shape[1]), np.nan, np.float32)
             why = np.full(table.facts.shape, np.nan, np.float32)

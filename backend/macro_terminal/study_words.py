@@ -8,8 +8,18 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
-from .study_facts import FAR, GROUP_OF, NAMES
-from .study_learn import COLUMNS
+from .study_facts import FAR, SHARE_FACTS
+from .study_home import (
+    AMERICAN,
+    BANKS,
+    CALENDARS,
+    COUNTRIES,
+    HOMES,
+    INDEX_FACTS,
+    OTHERS,
+    SOURCES,
+    Home,
+)
 
 
 class Words(BaseModel):
@@ -199,40 +209,151 @@ GROUPS = {
     "rates": Words(english="Yields, dollar, gold and oil", urdu="Yields، dollar، gold اور oil"),
     "dates": Words(english="Dates", urdu="تاریخیں"),
 }
+HOME_GROUPS = GROUPS | {
+    "strength": Words(english="Against its market", urdu="اپنی market کے مقابلے میں"),
+    "market": Words(english="The market at home", urdu="اپنے ملک کی market"),
+    "rates": Words(
+        english="Yields, currency, gold, oil and copper",
+        urdu="Yields، currency، gold، oil اور copper",
+    ),
+    "dates": Words(english="Dates at home", urdu="اپنے ملک کی تاریخیں"),
+    "america": Words(english="America", urdu="امریکہ"),
+}
+NO_SOURCE = Words(english="no free source", urdu="کوئی مفت source نہیں")
 
 
-def label(name: str) -> Words:
-    """Also of what LightGBM + Logistic took over from Logistic."""
-    if name in FACTS:
-        english, urdu, _ = FACTS[name]
-        return Words(english=english, urdu=urdu)
-    of = name.removeprefix("said_")
-    if of == "odds":
+def _named(symbol: str | None, instead: str) -> str:
+    if symbol is None:
+        return instead
+    return SOURCES[symbol].name if symbol in SOURCES else OTHERS[symbol]
+
+
+type Line = tuple[str, str, Callable[[float], Words], bool]  # and whether there is a source
+
+
+def _home_facts(home: Home) -> dict[str, Line]:
+    """The facts that differ from country to country, with the names of what is looked at."""
+    market = _named(home.region, "")
+    banks, branch = _named(home.banks, "Banks"), _named(home.special, "The main branch")
+    wide = _named(home.wide, "Smaller companies")
+    fear = f" ({_named(home.fear, '')})" if home.fear else ""
+    ten, short = _named(home.ten, "10-year yield"), _named(home.short, "short yield")
+    ours, safest = home.spread or (None, None)
+    ours, safest = _named(ours, "Its yield"), _named(safest, "that of a safer country")
+    bonds, credit = _named(home.bonds, "Government bonds"), _named(home.credit, "Company bonds")
+    money = _named(home.currency, "Its currency")
+    calendar = CALENDARS[home.calendar] if home.calendar else None
+    bank = BANKS[calendar.bank][0] if calendar else "central bank"
+    country = f"{COUNTRIES[home.calendar]} " if home.calendar else ""
+    rival = "S&P 500" if home.region == "USTEC" else market  # it is the wider market of America
+    whole = home.region in ("^STOXX", "USTEC")
+    who = "Shares of the Nasdaq 100" if home.region == "USTEC" else "Branches of Europe"
+    urdu_who = "Nasdaq 100 کے کتنے shares" if home.region == "USTEC" else "Europe کی کتنی branches"
+    if not whole:
+        who, urdu_who = "Shares", "کتنے shares"
+    found: dict[str, Line] = {}
+
+    def add(name: str, english: str, urdu: str, show: Callable, there: object = True) -> None:
+        found[name] = (english, urdu, show, bool(there))
+
+    for n in (5, 20, 60):
+        add(f"against_{n}", f"Against {rival} in {n} days",
+            f"{n} دنوں میں {rival} کے مقابلے میں", _usual)  # fmt: skip
+    for n, english, urdu in ((1, "the last day", "آخری دن"), (5, "the last 5 days", "آخری 5 دن"),
+                             (20, "the last 20 days", "آخری 20 دن")):  # fmt: skip
+        add(f"home_{n}", f"{market}: {english}", f"{market}: {urdu}", _usual)
+        add(f"yield_{n}", f"{ten}: {english}", f"{ten}: {urdu}", _points, home.ten)
+        if n < 20:
+            add(f"currency_{n}", f"{money}: {english}", f"{money}: {urdu}", _usual)
+            add(f"us_{n}", f"S&P 500: {english}", f"S&P 500: {urdu}", _usual)
+    add("home_above_200", f"{market}: distance to its 200-day average",
+        f"{market}: 200 دن کی average سے فاصلہ", _usual)  # fmt: skip
+    add("home_size", f"{market}: how much it usually moves",
+        f"{market}: عام طور پر کتنا move کرتا ہے", _per_day)  # fmt: skip
+    add("breadth", f"{who} above their 50-day average",
+        f"{urdu_who} اپنی 50 دن کی average سے اوپر ہیں", _percent, whole)  # fmt: skip
+    for name, what, there in (("banks_5", banks, home.banks), ("special_5", branch, home.special)):
+        add(name, f"{what} against {market} in 5 days",
+            f"5 دنوں میں {what}، {market} کے مقابلے میں", _usual, there)  # fmt: skip
+    add("wide_5", f"{wide} against this index in 5 days",
+        f"5 دنوں میں {wide}، اس index کے مقابلے میں", _usual, home.wide)  # fmt: skip
+    add("fear", f"Fear in the market{fear}", f"market میں خوف{fear}", _level, home.fear)
+    add("fear_5", f"Change of the fear in 5 days{fear}", f"5 دنوں میں خوف کی تبدیلی{fear}",
+        _change, home.fear)  # fmt: skip
+    add("fear_more", f"Fear against the real moves{fear}",
+        f"خوف، اصل moves کے مقابلے میں{fear}", _times, home.fear)  # fmt: skip
+    add("curve", f"{ten} less the {short}", f"{ten} منفی {short}", _points, home.short)
+    add("spread_5", f"{ours} less {safest}: change in 5 days",
+        f"{ours} منفی {safest}: 5 دنوں کی تبدیلی", _points, home.spread)  # fmt: skip
+    add("bonds_5", f"{bonds} in 5 days", f"5 دنوں میں {bonds}", _usual, home.bonds)
+    add("credit_5", f"{credit} in 5 days", f"5 دنوں میں {credit}", _usual, home.credit)
+    add("copper_5", "Copper in 5 days", "5 دنوں میں copper", _usual)
+    add("to_bank", f"Until the next decision of the {bank}", f"{bank} کے اگلے فیصلے تک",
+        _days(FAR), calendar)  # fmt: skip
+    add("to_jobs", f"Until the next {country}jobs report", f"{country}jobs کی اگلی report تک",
+        _days(FAR), calendar and calendar.jobs)  # fmt: skip
+    add("to_inflation", f"Until the next {country}inflation (CPI)",
+        f"{country}inflation (CPI) کی اگلی report تک", _days(FAR), calendar)  # fmt: skip
+    add("us_fear", "Fear in America (VIX)", "امریکہ میں خوف (VIX)", _level)
+    add("us_fear_5", "Change of the VIX in 5 days", "5 دنوں میں VIX کی تبدیلی", _change)
+    add("us_yield_5", "US 10-year yield: the last 5 days", "US 10-year yield: آخری 5 دن", _points)
+    return found
+
+
+class Seen:
+    """What the models saw of one instrument, and how to say it.
+
+    `names` are those of its version. The first models of the indices, which had no facts of the
+    home country, are explained with the words of the shares.
+    """
+
+    def __init__(self, names: list[str], numbers: list[float], symbol: str) -> None:
+        self._numbers = dict(zip(names, numbers, strict=False))  # the facts come first
+        self._at_home = HOMES[symbol] if "to_bank" in names else None
+        self._american = symbol in AMERICAN
+        self._facts: dict[str, Line] = {n: (*f, True) for n, f in FACTS.items()}
+        self.groups = GROUPS
+        if self._at_home:
+            self._facts |= _home_facts(self._at_home)
+            self.groups = HOME_GROUPS
+            if self._american:  # it is its own home
+                self.groups = {k: v for k, v in HOME_GROUPS.items() if k != "america"}
+
+    def label(self, name: str) -> Words:
+        """Also of what LightGBM + Logistic took over from Logistic."""
+        if name in self._facts:
+            english, urdu, *_ = self._facts[name]
+            return Words(english=english, urdu=urdu)
+        of = name.removeprefix("said_")
+        if of == "odds":
+            return Words(
+                english="What Logistic says: its chance", urdu="Logistic کا کہنا: اس کا chance"
+            )
+        if of == "size":
+            return Words(
+                english="What Logistic says: how far it may move",
+                urdu="Logistic کا کہنا: کتنی دور جا سکتا ہے",
+            )
+        group = (HOME_GROUPS if self._at_home else GROUPS)[of]
         return Words(
-            english="What Logistic says: its chance", urdu="Logistic کا کہنا: اس کا chance"
+            english=f"What Logistic says about: {group.english}",
+            urdu=f"Logistic کا کہنا، اس بارے میں: {group.urdu}",
         )
-    if of == "size":
-        return Words(
-            english="What Logistic says: how far it may move",
-            urdu="Logistic کا کہنا: کتنی دور جا سکتا ہے",
-        )
-    group = GROUPS[of]
-    return Words(
-        english=f"What Logistic says about: {group.english}",
-        urdu=f"Logistic کا کہنا، اس بارے میں: {group.urdu}",
-    )
 
+    def value(self, name: str) -> Words | None:
+        if name not in self._numbers:
+            return None
+        *_, show, there = self._facts[name]
+        if not there:
+            return NO_SOURCE
+        number = self._numbers[name]
+        return None if math.isnan(number) else show(number)
 
-def value(name: str, seen: list[float]) -> Words | None:
-    if name not in FACTS:
-        return None
-    number = seen[NAMES.index(name)]
-    return None if math.isnan(number) else FACTS[name][2](number)
-
-
-def facts(seen: list[float]) -> list[Fact]:
-    return [Fact(name=n, group=GROUP_OF[n], label=label(n), value=value(n, seen)) for n in NAMES]
-
-
-def all_labels() -> list[Words]:
-    return [label(name) for name in COLUMNS]
+    def facts(self) -> list[Fact]:
+        group_of = (INDEX_FACTS if self._at_home else SHARE_FACTS).group_of
+        return [
+            Fact(name=n, group=group_of[n], label=self.label(n), value=self.value(n))
+            for n in self._numbers
+            if group_of[n] in self.groups
+            and not (n == "spread_5" and self._at_home and not self._at_home.spread)
+        ]

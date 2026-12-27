@@ -20,6 +20,8 @@ export type Prediction = {
   said: Said[];
   results: Result[];
   noted: boolean;
+  /** Made by the first models of the indices, which saw American data and not that of the home country. */
+  borrowed: boolean;
 };
 export type Version = { kind: Kind; number: number; learned_until: string; learned_at: string; rows: number };
 export type MissedDay = { kind: Kind; day: string; reason: string; symbols: string[] };

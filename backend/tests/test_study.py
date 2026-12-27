@@ -3,11 +3,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from macro_terminal import index_members, study
+from macro_terminal import index_members, official, study
 from macro_terminal.candles import Candle
 from macro_terminal.index_members import ListUnreadable, Spell
 from macro_terminal.jobs import JobFailed
 from macro_terminal.study import Study, same_company
+from macro_terminal.study_home import SOURCES
 from macro_terminal.study_markets import AMERICA, next_ready
 from macro_terminal.yahoo import DailyBar, DailyBars, YahooRefused, YahooUnavailable, parse_daily
 
@@ -204,6 +205,7 @@ def world(database, monkeypatch):
     monkeypatch.setattr(study, "PAUSE", 0)
     monkeypatch.setattr(study, "INDICES", (("USTEC", "^NDX", "Nasdaq 100"),))
     monkeypatch.setattr(study, "FACTORS", ())
+    monkeypatch.setattr(study, "SOURCES", {})
     monkeypatch.setattr(study, "MIN_DAYS", 2)
     yahoo, prices = FakeYahoo(), FakePrices("AAPL.NAS-24", "AAPL.NAS", "USTEC")
     yahoo.answers["^NDX"] = DailyBars("NASDAQ 100", bars(50, 51), split=False)
@@ -305,3 +307,55 @@ async def test_without_the_broker_the_rest_is_done(world):
     world.prices.offered = []
     assert "IC Markets is not connected" in (await world.job.work())["message"]
     assert await saved(world.db, "AAPL") == [100, 101, 102]
+
+
+async def test_what_moves_an_index_at_home(world, monkeypatch):
+    """From Yahoo and from those who publish it. One that is silent stops nothing."""
+    chosen = {s: SOURCES[s] for s in ("^STOXX", "GB10Y", "GB5Y", "V1X")}
+    monkeypatch.setattr(study, "SOURCES", chosen)
+    world.yahoo.answers["^STOXX"] = DailyBars("STOXX 600", bars(600, 601), split=False)
+    asked, silent = [], {"stoxx"}
+
+    async def read(_client, origin, code, since):
+        asked.append((code, since))
+        if origin in silent:
+            raise official.OfficialUnavailable("STOXX does not answer.")
+        return [(LAST - timedelta(days=1), 4.5), (LAST, 4.6)]
+
+    monkeypatch.setattr(study.official, "read", read)
+    message = (await world.job.work())["message"]
+    assert "STOXX does not answer" in message and "price series are up to date" in message
+    assert await saved(world.db, "^STOXX") == [600, 601]
+    assert await saved(world.db, "GB10Y", "official") == [4.5, 4.6]
+    assert await world.db.fetchval("SELECT yahoo_at FROM study_series WHERE symbol = 'V1X'") is None
+    assert {c for c, _ in asked} == {"GBGVB10Y", "GBGVB5Y", "h_v1x"}
+
+    assert world.job.after(NOW) == NOW + timedelta(minutes=30), "V1X was never read"
+    # Soon after, only the silent one is asked again. Later all of them, for the last days.
+    asked.clear()
+    silent.clear()
+    await world.job.work()
+    assert asked == [("h_v1x", study.BEGINNING)]
+    assert world.job.after(NOW) == next_ready(NOW)
+    await world.db.execute("UPDATE study_series SET yahoo_at = yahoo_at - interval '4 hours'")
+    asked.clear()
+    await world.job.work()
+    assert {since for _, since in asked} == {LAST - study.OVERLAP}
+
+
+async def test_new_series_are_read_at_the_start_and_not_after_the_next_close(world, monkeypatch):
+    """A new version of the app can look at more. On a Saturday the next close is far away."""
+    monkeypatch.setattr(study, "SOURCES", {"GB10Y": SOURCES["GB10Y"]})
+    soon = NOW + timedelta(seconds=45)
+    await world.job._restore()
+    assert world.job._due(soon) == soon, "the first time"
+    await world.db.execute("INSERT INTO task_runs (task, last_ok) VALUES ('study', $1)", NOW)
+    await world.job._restore()
+    assert world.job._due(soon) == soon, "GB10Y was never read"
+    await world.db.execute(
+        "INSERT INTO study_series (symbol, yahoo_symbol, name, kind, origin, yahoo_at)"
+        " VALUES ('GB10Y', 'x', 'x', 'home', 'riksbank', $1)",
+        NOW,
+    )
+    await world.job._restore()
+    assert world.job._due(soon) == max(soon, next_ready(NOW))

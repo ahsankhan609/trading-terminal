@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import lightgbm
 import numpy as np
 
-from .study_facts import GROUPS, NAMES, SIZES
+from .study_facts import SHARE_FACTS, FactSet
 
 LOGISTIC, BOTH, TREES, USUAL = "Logistic", "LightGBM + Logistic", "LightGBM", "Usual direction"
 
@@ -110,13 +110,13 @@ class Answer:
 
 
 class Logistic:
-    def __init__(self, facts: np.ndarray):
+    def __init__(self, facts: np.ndarray, seen: FactSet = SHARE_FACTS):
         self.scale = Scale(facts)
-        self.columns = self.columns_of()
+        self.columns = self.columns_of(seen)
 
     @staticmethod
-    def columns_of() -> list[int]:
-        return [NAMES.index(n) for n in SIZES]
+    def columns_of(seen: FactSet) -> list[int]:
+        return [seen.names.index(n) for n in seen.sizes]
 
     def learn(self, facts: np.ndarray, up: np.ndarray) -> np.ndarray:
         return _fit_logistic(self.scale(facts), up)
@@ -171,9 +171,9 @@ class Trees:
         return size, spread[0] * np.exp(size), spread[1] * np.exp(size)
 
 
-def told_by_logistic(answer: Answer) -> np.ndarray:
+def told_by_logistic(answer: Answer, seen: FactSet = SHARE_FACTS) -> np.ndarray:
     """What LightGBM + Logistic sees besides the facts: the odds, the size, and the reasons."""
-    groups = np.cumsum([0, *(len(names.split()) for names in GROUPS.values())])
+    groups = np.cumsum([0, *(len(names.split()) for names in seen.groups.values())])
     reasons = [answer.why[:, a:b].sum(axis=1) for a, b in zip(groups, groups[1:], strict=False)]
     odds = _logit(np.clip(answer.chance, 1e-4, 1 - 1e-4))
     return np.column_stack([odds, answer.size, *reasons]).astype(np.float32)

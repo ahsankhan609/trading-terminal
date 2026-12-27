@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 
 from . import study_words as words
 from .study_backtest import judge, lead
-from .study_facts import MIN_HISTORY, NAMES
+from .study_facts import MIN_HISTORY
+from .study_home import AMERICAN
 from .study_learn import METHODS
 from .study_markets import market_of
 
@@ -66,6 +67,7 @@ class Row(BaseModel):
     said: list[Said]
     results: list[Result]
     noted: bool
+    borrowed: bool  # by the first models of the indices, which saw America and not the home country
 
 
 class Missed(BaseModel):
@@ -106,7 +108,7 @@ class Today(BaseModel):
     honest: list[Honest]
 
 
-_ROW = """
+_ROW = f"""
     SELECT m.id, s.kind, s.symbol, s.name, m.day, m.made_at, m.live, m.close,
         (SELECT jsonb_agg(jsonb_build_object('ahead', p.ahead, 'against', p.against,
             'method', p.method, 'chance', p.chance, 'low', p.low, 'high', p.high)
@@ -115,8 +117,10 @@ _ROW = """
         (SELECT coalesce(jsonb_agg(jsonb_build_object('ahead', r.ahead, 'day', r.day,
             'move', r.move, 'other', r.other, 'late', r.late) ORDER BY r.ahead), '[]')
          FROM study_results r WHERE r.moment_id = m.id) AS results,
-        EXISTS (SELECT FROM study_notes n WHERE n.moment_id = m.id) AS noted
-    FROM study_moments m JOIN study_series s ON s.id = m.series_id"""
+        EXISTS (SELECT FROM study_notes n WHERE n.moment_id = m.id) AS noted,
+        s.kind = 'index' AND s.symbol NOT IN {AMERICAN} AND 'to_bank' <> ALL(v.facts) AS borrowed
+    FROM study_moments m JOIN study_series s ON s.id = m.series_id
+    JOIN study_versions v ON v.id = m.version_id"""  # noqa: S608 - only our own names
 
 
 async def today(db: asyncpg.Pool) -> Today:
@@ -287,6 +291,9 @@ async def _results(
             for name, method in zip("abc", METHODS, strict=True)
         )
         + " WHERE s.kind = $1 AND m.live = $4 AND NOT r.late"
+        # Models with other facts are other models: each has to prove itself.
+        " AND v.facts = (SELECT facts FROM study_versions WHERE kind = $1 AND live"
+        "  ORDER BY number DESC LIMIT 1)"
         " AND r.move - CASE WHEN $3 THEN r.other ELSE 0 END IS NOT NULL ORDER BY m.day",
         *(kind, ahead, against, live, place),
     )
@@ -403,11 +410,14 @@ def _bands(values: np.ndarray, edges: list[float], names: list[str]) -> Groups:
     return np.where(np.isnan(values), -1, np.digitize(values, edges)), names
 
 
-def _groups(found: dict[str, np.ndarray], method: int, against: bool) -> dict[str, Groups]:
+def _groups(
+    found: dict[str, np.ndarray], kind: Kind, method: int, against: bool
+) -> dict[str, Groups]:
     chance = found[f"c{method}"]
     side = chance > 0.5
     agree = sum((found[f"c{m}"] > 0.5) == side for m in METHODS)
-    event = np.fmin(np.fmin(found["to_fed"], found["to_jobs"]), found["to_inflation"])
+    event = np.fmin.reduce([found[f"to_{name}"] for name in ("fed", "bank", "jobs", "inflation")])
+    fear = "VIX" if kind == "share" else "Fear index"
     symbols, place = np.unique(found["symbol"].astype(str), return_inverse=True)
     sides = ["Said worse", "Said better"] if against else ["Said down", "Said up"]
     return {
@@ -426,7 +436,7 @@ def _groups(found: dict[str, np.ndarray], method: int, against: bool) -> dict[st
         "fear": _bands(
             np.exp(found["fear"]),
             [15, 20, 30],
-            ["VIX below 15", "VIX 15 to 20", "VIX 20 to 30", "VIX above 30"],
+            [f"{fear} below 15", f"{fear} 15 to 20", f"{fear} 20 to 30", f"{fear} above 30"],
         ),
         "event": _bands(event, [1.5, 5.5], ["Today or tomorrow", "In 2 to 5 days", "Later"]),
         "earnings": _bands(
@@ -440,8 +450,8 @@ async def patterns(
     db: asyncpg.Pool, kind: Kind, ahead: int, against: bool, method: int, *, tests: bool
 ) -> Patterns:
     """When a model is right more often. The groups were chosen before looking at any result."""
-    wanted = ("size", "fear", "to_fed", "to_jobs", "to_inflation")
-    more = "".join(f", m.seen[{NAMES.index(n) + 1}] AS {n}" for n in wanted)
+    wanted = ("size", "fear", "to_fed", "to_bank", "to_jobs", "to_inflation")
+    more = "".join(f", m.seen[array_position(v.facts, '{n}')] AS {n}" for n in wanted)
     more += ", ((m.more ->> 'earnings')::date - m.day)::float AS earnings"
     found = await _results(db, kind, ahead, against, live=not tests, more=more)
     if not found:
@@ -450,7 +460,7 @@ async def patterns(
     right, plain = (chance > 0.5) == up, (found["usual"] > 0.5) == up
     sure = np.maximum(chance, 1 - chance)
     result = []
-    for id, (place, names) in _groups(found, method, against).items():
+    for id, (place, names) in _groups(found, kind, method, against).items():
         parts = []
         for n, name in enumerate(names):
             use = place == n
@@ -600,7 +610,8 @@ async def opened(db: asyncpg.Pool, id: int) -> Opened | None:
         "  AND source = 'yahoo' AND day > $2 ORDER BY day LIMIT $4) ORDER BY day",
         *(moment["series_id"], row["day"], BEFORE, AFTER),
     )
-    names, seen = moment["facts"], moment["seen"]
+    names = moment["facts"]
+    seen = words.Seen(names, moment["seen"], row["symbol"])
     return Opened(
         row=Row(**row),
         version=Version(**{k: moment[k] for k in Version.model_fields}),
@@ -610,8 +621,8 @@ async def opened(db: asyncpg.Pool, id: int) -> Opened | None:
                 **{k: w[k] for k in ("ahead", "against", "method")},
                 reasons=[
                     Reason(
-                        label=words.label(names[r]),
-                        value=words.value(names[r], seen),
+                        label=seen.label(names[r]),
+                        value=seen.value(names[r]),
                         points=_points(weight),
                     )
                     for r, weight in zip(w["reasons"], w["weights"], strict=True)
@@ -619,8 +630,8 @@ async def opened(db: asyncpg.Pool, id: int) -> Opened | None:
             )
             for w in why
         ],
-        facts=words.facts(seen),
-        groups=words.GROUPS,
+        facts=seen.facts(),
+        groups=seen.groups,
         more=moment["more"],
         bars=[Bar(**b) for b in bars],
         note=moment["note"],

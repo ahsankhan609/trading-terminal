@@ -148,4 +148,6 @@ class PastTests(_WorkerJob):
             await asyncio.sleep(LOOK_AGAIN)
         said = await self._workers.run("tests", self._tell)
         self.version += 1
+        if said.get("waits"):
+            raise JobFailed(said["message"])  # goes on from here in half an hour
         return {"message": said["message"]}

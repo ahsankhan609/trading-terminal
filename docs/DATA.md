@@ -53,7 +53,7 @@ Where each number in Macro Terminal comes from, and what it cannot do.
 The full description is in [How the predictions work](MODELS.md).
 
 - They are an experiment, and not investment advice. In the tests since 2013, no model found the direction more often than the rule "always the usual direction". The likely range was right in about 8 of 10 cases, as it should be.
-- The models are a logistic regression, LightGBM, and LightGBM that also sees what the logistic regression says. They learn on this computer from daily prices of Yahoo Finance since 2007, and from the dates of big American reports. The first learning and the tests of past years run once in the background, with a low priority.
+- The models are a logistic regression, LightGBM, and LightGBM that also sees what the logistic regression says. They learn on this computer from daily prices of Yahoo Finance since 2007, and from the dates of big reports. The indices are predicted from data of their home countries. The yields come from the Riksbank, which also publishes those of other countries, the ECB and the Bank of Canada, and two fear indices from STOXX. Some countries have no free source for some of it, and the screen says so. The first learning and the tests of past years run once in the background, with a low priority.
 - An index is predicted from the close of its home exchange. At a broker its price goes on moving after that, so its price there can already be somewhere else.
 - Prices of many companies that left the Nasdaq 100 are not available any more, so the tests look a little better than they should.
 - News, sentiment and company figures are saved with each prediction, but not used: the app has too little of their past to learn from.

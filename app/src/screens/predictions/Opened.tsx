@@ -9,7 +9,7 @@ import {
 import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Say } from "@/screens/macro/parts";
-import { GoalBar, Mark, Text, Verdict } from "./parts";
+import { AmericanData, GoalBar, Mark, Text, Verdict } from "./parts";
 import { PathChart } from "./PathChart";
 
 const WHY: Words = {
@@ -44,6 +44,7 @@ export function Opened({ id, goal: chosen, onGoal, onBack, version, timezone }: 
         </p>
       </header>
       <GoalBar goal={goal} onGoal={(next) => onGoal({ ...chosen, ahead: next.ahead, method: next.method, ...(row.kind === "share" && { against: next.against }) })} kinds={false} />
+      {row.borrowed && <AmericanData />}
       <div className="grid gap-2 xl:grid-cols-2">
         <div className="min-w-0 space-y-2">
           <Part title="What the models said"><Answers opened={data} goal={goal} /></Part>

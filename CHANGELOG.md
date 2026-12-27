@@ -4,6 +4,19 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ## [Unreleased]
 
+### Added
+
+- A click on the logo opens the home page.
+
+### Changed
+
+- The indices are predicted from data of their own country: its market, branches, fear index, yields, bonds, currency, and the dates of its central bank, jobs and inflation, with a small group of American facts beside them. In the tests since 2013, the chances of both LightGBM models are clearly better than before, and those of Logistic the same. No model beats the usual direction.
+- Older predictions of indices outside the US say that they were made from American data. The models compete anew.
+
+### Fixed
+
+- Yahoo repeats the last close as the opening price of some indices, such as UK100. The models no longer take it for a real opening.
+
 ## [0.5.3] - 2026-12-27
 
 Three models now predict the shares of the Nasdaq 100 and 21 stock indices for 1 to 3 trading days, on a page of their own and as triangles on the charts. It is a trial to look at, not something to trade on: in the tests, no model beat the simple rule "the usual direction".

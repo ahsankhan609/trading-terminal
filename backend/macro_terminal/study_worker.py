@@ -23,10 +23,11 @@ from .backup_file import connect_to
 from .config import Config
 from .database import prepare
 from .study_backtest import FIRST_TEST, Target, logistic_years, of_year, targets, trees_year
-from .study_facts import BENCHMARK, HORIZONS, MIN_HISTORY, Series, Table, load, outcomes
-from .study_facts import table as table_of
+from .study_facts import BENCHMARK, HORIZONS, MIN_HISTORY, Series, Table, outcomes
+from .study_home import FACTS, SOURCES, clock, load, needed
+from .study_home import table as table_of
 from .study_learn import KINDS
-from .study_markets import AMERICA, market_of
+from .study_markets import market_of
 from .study_models import LOGISTIC, Answer, Trees
 
 THREADS = 2
@@ -76,11 +77,16 @@ class World:
 
     def fresh(self, kind: str, symbol: str, day: date) -> bool:
         """Whether all that the models look at was read after it was final."""
-        needed = AMERICA.last_ready(market_of(kind, symbol).ready(day))
-        shared = [("index", "USTEC"), ("index", "US500")]
-        shared += [k for k in self.series if k[0] == "factor"]
-        return all((self.rows[k]["yahoo_at"] or datetime.min.replace(tzinfo=UTC)) >= needed
-                   for k in shared)  # fmt: skip
+        ready = market_of(kind, symbol).ready(day)
+        looked_at = needed(symbol) if kind == "index" else [BENCHMARK, ("index", "US500")]
+        if kind == "share":
+            looked_at += [k for k in self.series if k[0] == "factor"]
+        return all(
+            k in self.rows
+            and self.rows[k]["yahoo_at"] is not None
+            and self.rows[k]["yahoo_at"] >= clock(*k).last_ready(ready)
+            for k in looked_at
+        )
 
     def next_opening(self, kind: str, symbol: str, day: date) -> datetime:
         """When the session after `day` began, or will begin."""
@@ -93,10 +99,17 @@ class World:
 
 # ---------------------------------------------------------------------- learning
 async def learn(db: asyncpg.Connection) -> None:
-    """The first models of each kind."""
-    missing = [k for k in KINDS if not await _live_version(db, k)]
+    """The first models of each kind, and new ones when they have other facts to look at."""
+    versions = {k: await _live_version(db, k) for k in KINDS}
+    missing = [k for k, v in versions.items() if v is None or not _up_to_date(k, v)]
+    if "index" in missing and await _not_read(db):
+        missing.remove("index")
+        say(message="The indices wait for the prices of their home countries")
+        if not missing:
+            return
     world = await World.read(db) if missing else None
     for kind in missing:
+        number = versions[kind]["number"] + 1 if versions[kind] else 1
         table = table_of(world.series, world.events, kind)
         trees = Trees(THREADS)
 
@@ -108,11 +121,12 @@ async def learn(db: asyncpg.Connection) -> None:
         await db.execute(
             "INSERT INTO study_versions"
             " (kind, live, number, learned_until, rows, facts, usual, models)"
-            " VALUES ($1, true, 1, $2, $3, $4, $5, $6)",
+            " VALUES ($1, true, $2, $3, $4, $5, $6, $7)",
             kind,
+            number,
             table.day[known].max().item(),
             int(known.sum()),
-            list(models.COLUMNS),
+            models.columns(table.seen),
             [m.usual for m in learned],
             models.pack(learned),
         )
@@ -121,10 +135,25 @@ async def learn(db: asyncpg.Connection) -> None:
 
 async def _live_version(db: asyncpg.Connection, kind: str) -> asyncpg.Record | None:
     return await db.fetchrow(
-        "SELECT id, learned_at, models FROM study_versions WHERE kind = $1 AND live"
+        "SELECT id, number, learned_at, facts, models FROM study_versions WHERE kind = $1 AND live"
         " ORDER BY number DESC LIMIT 1",
         kind,
     )
+
+
+def _up_to_date(kind: str, version: asyncpg.Record) -> bool:
+    """Whether it looks at what this version of the app looks at."""
+    return version["facts"] == models.columns(FACTS[kind])
+
+
+async def _not_read(db: asyncpg.Connection) -> bool:
+    """Whether the first reading of the home countries is not finished."""
+    read = await db.fetchval(
+        "SELECT count(*) FROM study_series WHERE kind = 'home' AND yahoo_at IS NOT NULL"
+        " AND symbol = ANY($1::text[])",
+        list(SOURCES),
+    )
+    return read < len(SOURCES)
 
 
 # ---------------------------------------------------------------------- every day
@@ -139,6 +168,8 @@ async def daily(db: asyncpg.Connection, app_started: datetime) -> None:
         version = await _live_version(db, kind)
         if version is None:
             continue
+        if not _up_to_date(kind, version):
+            continue  # the new models have not learned yet
         made += await _predict(db, world, kind, version)
         missed += await _note_missed(db, world, kind, version["learned_at"], app_started)
     parts = [f"{len(made)} new predictions"] if made else []
@@ -384,6 +415,9 @@ async def tests(db: asyncpg.Connection) -> None:
         missing = [y for y in years if (kind, y) not in done]
         if not missing:
             continue
+        if kind == "index" and await _not_read(db):  # the results would be kept for ever
+            say(message="The indices wait for the prices of their home countries", waits=True)
+            return
         table, goals = table_of(world.series, world.events, kind), targets(kind)
         first = []
         for goal in goals:
@@ -428,7 +462,7 @@ async def _test_year(
             "INSERT INTO study_versions (kind, live, number, learned_until, rows, facts, usual)"
             " VALUES ($1, false, $2, $3, $4, $5, $6) RETURNING id",
             *(kind, year, table.day[before].max().item(), int(before.sum())),
-            *(list(models.COLUMNS), usual),
+            *(models.columns(table.seen), usual),
         )
         key = ["kind", "against", "ahead", "method"]
         await db.copy_records_to_table(

@@ -5,6 +5,7 @@ is calculated. Moves are measured with dividends, and most of them in units of t
 usual day, so that a calm and a wild share can be compared.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
@@ -13,9 +14,6 @@ import numpy as np
 
 HORIZONS = (1, 2, 3)  # trading days ahead
 MIN_HISTORY = 61  # days, or there is no usual day to compare with
-# These close with New York, so what New York did on the same day is known. For all others it is
-# still ahead when their day ends.
-AMERICAN = frozenset({"US500", "USTEC", "US30", "US2000", "CA60"})
 BENCHMARK = ("index", "USTEC")  # what the shares are compared with
 # Decisions of the Fed between its planned meetings: nobody could know that they were coming.
 SURPRISES = {date(2008, 1, 22), date(2008, 10, 8), date(2020, 3, 3), date(2020, 3, 15)}
@@ -26,7 +24,7 @@ EVENTS = {
 }
 FAR = 15.0  # an event is not counted further away than this many days
 
-GROUPS = {
+GROUPS = {  # of the shares. Those of the indices are in study_home.py
     "trend": (
         "move_1 move_5 move_20 move_60 move_250 above_20 above_50 above_200 place_250 below_high"
     ),
@@ -40,9 +38,8 @@ GROUPS = {
     "rates": "yield_1 yield_5 yield_20 curve bonds_5 credit_5 dollar_5 gold_5 oil_5",
     "dates": "weekday month_turn to_fed to_jobs to_inflation",
 }
-NAMES = tuple(name for names in GROUPS.values() for name in names.split())
-GROUP_OF = {name: group for group, names in GROUPS.items() for name in names.split()}
-SIZES = tuple(n for n in NAMES if GROUP_OF[n] == "calm") + (
+SIZES = (
+    *GROUPS["calm"].split(),
     "volume_1",
     "volume_5",
     "index_size",
@@ -52,6 +49,26 @@ SIZES = tuple(n for n in NAMES if GROUP_OF[n] == "calm") + (
     "to_jobs",
     "to_inflation",
 )  # what tells how far a price may move, whatever the direction
+
+
+@dataclass(frozen=True)
+class FactSet:
+    """What the models of one kind of instrument see, in this order."""
+
+    groups: dict[str, str]
+    sizes: tuple[str, ...]
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        return tuple(name for names in self.groups.values() for name in names.split())
+
+    @property
+    def group_of(self) -> dict[str, str]:
+        return {name: group for group, names in self.groups.items() for name in names.split()}
+
+
+SHARE_FACTS = FactSet(GROUPS, SIZES)
+NAMES = SHARE_FACTS.names
 
 
 @dataclass
@@ -88,10 +105,11 @@ class Table:
     symbol: np.ndarray  # position in `symbols`
     symbols: list[str]
     day: np.ndarray
-    facts: np.ndarray  # float32, a column for each of NAMES
+    facts: np.ndarray  # float32, a column for each name in `seen`
     moves: np.ndarray  # what came next, for each of HORIZONS, as a logarithm. NaN: not known yet
     others: np.ndarray  # the same of the benchmark
     sizes: np.ndarray  # how much it moved in those days, as a logarithm
+    seen: FactSet = SHARE_FACTS
 
 
 # ---------------------------------------------------------------------- arithmetic
@@ -99,7 +117,7 @@ def _windows(values: np.ndarray, n: int) -> np.ndarray:
     return np.lib.stride_tricks.sliding_window_view(values, n)
 
 
-def _rolling(values: np.ndarray, n: int, how) -> np.ndarray:
+def rolling(values: np.ndarray, n: int, how) -> np.ndarray:
     """`how` over the last n values. NaN where there are fewer."""
     result = np.full(len(values), np.nan)
     if len(values) >= n:
@@ -107,7 +125,7 @@ def _rolling(values: np.ndarray, n: int, how) -> np.ndarray:
     return result
 
 
-def _ago(values: np.ndarray, n: int) -> np.ndarray:
+def ago(values: np.ndarray, n: int) -> np.ndarray:
     result = np.full(len(values), np.nan)
     if len(values) > n:
         result[n:] = values[:-n]
@@ -136,29 +154,29 @@ def _since(happened: np.ndarray, most: float) -> np.ndarray:
 @np.errstate(divide="ignore", invalid="ignore")
 def own_facts(s: Series) -> dict[str, np.ndarray]:
     """What the prices of the instrument itself say."""
-    move, before = returns(s), _ago(s.close, 1)
+    move, before = returns(s), ago(s.close, 1)
     path = _path(move)
-    std = {n: _rolling(move, n, np.std) for n in (5, 20, 60, 250)}
+    std = {n: rolling(move, n, np.std) for n in (5, 20, 60, 250)}
     usual = np.maximum(std[60], 1e-5)
     span = np.log(s.high / s.low)
     volume = np.where(s.volume > 0, s.volume.astype(float), np.nan)
-    volume_20 = _rolling(volume, 20, np.mean)
-    high, low = _rolling(path, 250, np.max), _rolling(path, 250, np.min)
+    volume_20 = rolling(volume, 20, np.mean)
+    high, low = rolling(path, 250, np.max), rolling(path, 250, np.min)
 
     def far(n: int) -> np.ndarray:
-        return (path - _ago(path, n)) / (usual * np.sqrt(n))
+        return (path - ago(path, n)) / (usual * np.sqrt(n))
 
     def above(n: int) -> np.ndarray:
-        return (path - _rolling(path, n, np.mean)) / (usual * np.sqrt(n))
+        return (path - rolling(path, n, np.mean)) / (usual * np.sqrt(n))
 
-    loud = volume / _ago(volume_20, 1)
-    shock = (np.abs(move) > 3 * _ago(usual, 1)) & ((loud > 2) | np.isnan(loud))
+    loud = volume / ago(volume_20, 1)
+    shock = (np.abs(move) > 3 * ago(usual, 1)) & ((loud > 2) | np.isnan(loud))
     return {
         "move_1": move / usual,
         "move_5": far(5),
         "move_20": far(20),
         "move_60": far(60),
-        "move_250": (_ago(path, 20) - _ago(path, 250)) / (usual * np.sqrt(230)),
+        "move_250": (ago(path, 20) - ago(path, 250)) / (usual * np.sqrt(230)),
         "above_20": above(20),
         "above_50": above(50),
         "above_200": above(200),
@@ -167,31 +185,31 @@ def own_facts(s: Series) -> dict[str, np.ndarray]:
         "gap": np.log((s.open + s.dividend) / before) / usual,
         "in_day": np.log(s.close / s.open) / usual,
         "place_in_day": (s.close - s.low) / np.maximum(s.high - s.low, s.close * 1e-6),
-        "best_20": _rolling(move, 20, np.max) / usual,
+        "best_20": rolling(move, 20, np.max) / usual,
         "size": np.log(usual),
         "size_5": np.log(np.maximum(std[5], 1e-5) / usual),
         "size_20": np.log(np.maximum(std[20], 1e-5) / np.maximum(std[250], 1e-5)),
         "range_5": np.log(
-            np.maximum(_rolling(span, 5, np.mean), 1e-5)
-            / np.maximum(_rolling(span, 60, np.mean), 1e-5)
+            np.maximum(rolling(span, 5, np.mean), 1e-5)
+            / np.maximum(rolling(span, 60, np.mean), 1e-5)
         ),
         "since_shock": _since(shock, 90.0),
         "volume_1": np.log(volume / volume_20),
-        "volume_5": np.log(_rolling(volume, 5, np.mean) / _rolling(volume, 60, np.mean)),
+        "volume_5": np.log(rolling(volume, 5, np.mean) / rolling(volume, 60, np.mean)),
     }
 
 
-def _against(s: Series, other: Series) -> dict[str, np.ndarray]:
+def against(s: Series, other: Series) -> dict[str, np.ndarray]:
     """Stronger or weaker than the market. Both have to trade on the same days, or nearly."""
     mine = returns(s)
     theirs = _path(returns(other))[_at(other.day, s.day)]
     theirs = np.diff(theirs, prepend=np.nan)
-    usual = np.maximum(_rolling(mine, 60, np.std), 1e-5)
-    mean_a, mean_b = _rolling(mine, 60, np.mean), _rolling(theirs, 60, np.mean)
-    both = _rolling(mine * theirs, 60, np.mean) - mean_a * mean_b
-    var = np.maximum(_rolling(theirs * theirs, 60, np.mean) - mean_b**2, 1e-10)
+    usual = np.maximum(rolling(mine, 60, np.std), 1e-5)
+    mean_a, mean_b = rolling(mine, 60, np.mean), rolling(theirs, 60, np.mean)
+    both = rolling(mine * theirs, 60, np.mean) - mean_a * mean_b
+    var = np.maximum(rolling(theirs * theirs, 60, np.mean) - mean_b**2, 1e-10)
     ahead = _path(mine) - _path(theirs)
-    facts = {f"against_{n}": (ahead - _ago(ahead, n)) / (usual * np.sqrt(n)) for n in (5, 20, 60)}
+    facts = {f"against_{n}": (ahead - ago(ahead, n)) / (usual * np.sqrt(n)) for n in (5, 20, 60)}
     return facts | {"beta": both / var, "together": both / (usual * np.sqrt(var))}
 
 
@@ -201,12 +219,12 @@ def _at(days: np.ndarray, wanted: np.ndarray, *, before: bool = False) -> np.nda
     return np.maximum(np.searchsorted(days, wanted, side=side) - 1, 0)
 
 
-def _breadth(shares: list[Series], days: np.ndarray) -> np.ndarray:
+def breadth(shares: list[Series], days: np.ndarray) -> np.ndarray:
     """How many members are above their average of 50 days."""
     above, counted = np.zeros(len(days)), np.zeros(len(days))
     for s in shares:
         path = _path(returns(s))
-        mean = _rolling(path, 50, np.mean)
+        mean = rolling(path, 50, np.mean)
         use = s.member & ~np.isnan(mean) & np.isin(s.day, days)
         at = np.searchsorted(days, s.day[use])
         above[at] += path[use] > mean[use]
@@ -215,10 +233,11 @@ def _breadth(shares: list[Series], days: np.ndarray) -> np.ndarray:
 
 
 class Market:
-    """What all instruments have in common."""
+    """What all shares have in common."""
 
     def __init__(self, series: dict[tuple[str, str], Series], events: dict[str, np.ndarray]):
-        self.series, self.events = series, events
+        self.series = series
+        self.events = {name: events[name] for name in EVENTS}
         self.index = series["index", "USTEC"]
         shares = [s for (kind, _), s in series.items() if kind == "share"]
         index = own_facts(self.index)
@@ -228,7 +247,7 @@ class Market:
             "index_20": index["move_20"],
             "index_above_200": index["above_200"],
             "index_size": index["size"],
-            "breadth": _breadth(shares, self.index.day),
+            "breadth": breadth(shares, self.index.day),
         }
 
         self._own: dict[str, dict[str, np.ndarray]] = {}  # of the factors, once for all shares
@@ -241,23 +260,23 @@ class Market:
             self._own[symbol] = own_facts(self._factor(symbol))
         return self._own[symbol][f"move_{n}"]
 
-    def facts(self, days: np.ndarray, *, american: bool) -> dict[str, np.ndarray]:
-        at = _at(self.index.day, days, before=not american)
+    def facts(self, days: np.ndarray) -> dict[str, np.ndarray]:
+        at = _at(self.index.day, days)
         facts = {name: values[at] for name, values in self._new_york.items()}
 
-        def value(symbol: str, how, *, before: bool = not american) -> np.ndarray:
+        def value(symbol: str, how, *, before: bool = False) -> np.ndarray:
             s = self._factor(symbol)
             return how(s)[_at(s.day, days, before=before)]
 
         def change(n: int):
-            return lambda s: s.close - _ago(s.close, n)
+            return lambda s: s.close - ago(s.close, n)
 
         def move(n: int):
             return lambda s: self._move(s.symbol, n)
 
         facts["chips_5"] = value("SEMIS", move(5)) - facts["index_5"]
         facts["fear"] = value("VIX", lambda s: np.log(s.close))
-        facts["fear_5"] = value("VIX", lambda s: np.log(s.close / _ago(s.close, 5)))
+        facts["fear_5"] = value("VIX", lambda s: np.log(s.close / ago(s.close, 5)))
         # Fear against how much the market really moves.
         facts["fear_more"] = facts["fear"] - np.log(100 * np.sqrt(252)) - facts["index_size"]
         for n in (1, 5, 20):
@@ -282,29 +301,17 @@ class Market:
 
 
 def facts_of(s: Series, market: Market) -> np.ndarray:
-    """A row for each day of the instrument, a column for each of NAMES."""
-    american = s.kind == "share" or s.symbol in AMERICAN
-    other = market.index if s.kind == "share" else market.series["index", "US500"]
-    facts = own_facts(s) | market.facts(s.day, american=american)
-    if american:
-        facts |= _against(s, other)
-    else:  # its day is over before New York's: compare with the day before
-        nothing = np.full(len(s.day), np.nan)
-        late = Series(other.symbol, other.kind, other.day + np.timedelta64(1, "D"), *_prices(other))
-        facts |= (
-            _against(s, late)
-            if len(s.day) > MIN_HISTORY
-            else dict.fromkeys(GROUPS["strength"].split(), nothing)
-        )
-    if s.symbol == other.symbol:
-        for name in GROUPS["strength"].split():
-            facts[name] = np.full(len(s.day), np.nan)
-    table = np.column_stack([facts[name] for name in NAMES]).astype(np.float32)
+    """A row for each day of a share, a column for each of NAMES."""
+    return as_table(own_facts(s) | market.facts(s.day) | against(s, market.index), NAMES)
+
+
+def as_table(facts: dict[str, np.ndarray], names: tuple[str, ...]) -> np.ndarray:
+    table = np.column_stack([facts[name] for name in names]).astype(np.float32)
     table[~np.isfinite(table)] = np.nan
     return table
 
 
-def _prices(s: Series) -> tuple[np.ndarray, ...]:
+def prices_of(s: Series) -> tuple[np.ndarray, ...]:
     return s.open, s.high, s.low, s.close, s.volume, s.dividend
 
 
@@ -323,7 +330,7 @@ def outcomes(s: Series, benchmark: Series) -> tuple[np.ndarray, np.ndarray, np.n
     other = _path(returns(benchmark))[_at(benchmark.day, s.day)]
     moves = np.column_stack([_next(path, n) for n in HORIZONS])
     others = np.column_stack([_next(other, n) for n in HORIZONS])
-    before = _ago(s.close, 1)
+    before = ago(s.close, 1)
     gap = np.log((s.open + s.dividend) / before)
     span = np.log(s.high / s.low)
     lively = np.nan_to_num(gap) ** 2 + span**2 / (4 * np.log(2))
@@ -332,9 +339,13 @@ def outcomes(s: Series, benchmark: Series) -> tuple[np.ndarray, np.ndarray, np.n
     return moves, others, 0.5 * np.log(np.maximum(sizes, 1e-8))
 
 
-def table(series: dict[tuple[str, str], Series], events: dict[str, np.ndarray], kind: str) -> Table:
+def table(
+    series: dict[tuple[str, str], Series],
+    kind: str,
+    facts: Callable[[Series], np.ndarray],
+    seen: FactSet,
+) -> Table:
     """All rows of the shares, on the days that they were members, or of the indices."""
-    market = Market(series, events)
     benchmark = series[BENCHMARK]
     symbols, parts = [], []
     for (of, symbol), s in sorted(series.items()):
@@ -346,31 +357,31 @@ def table(series: dict[tuple[str, str], Series], events: dict[str, np.ndarray], 
         if not use.any():
             continue
         moves, others, sizes = outcomes(s, benchmark)
-        found = (facts_of(s, market), moves, others, sizes)
+        found = (facts(s), moves, others, sizes)
         place = np.full(int(use.sum()), len(symbols), np.int32)
         symbols.append(symbol)
         parts.append((place, s.day[use], *(a[use] for a in found)))
     joined = [np.concatenate(columns) for columns in zip(*parts, strict=True)]
     order = np.lexsort((joined[0], joined[1]))  # by day
-    place, day, facts, moves, others, sizes = (a[order] for a in joined)
-    return Table(place, symbols, day, facts, moves, others, sizes)
+    place, day, *rest = (a[order] for a in joined)
+    return Table(place, symbols, day, *rest, seen)
 
 
 # ---------------------------------------------------------------------- from the database
 async def load(
     db: asyncpg.Pool | asyncpg.Connection, since: date | None = None
 ) -> tuple[dict[tuple[str, str], Series], dict[str, np.ndarray]]:
-    """All of Yahoo's prices, or those of the last years, and the days of the big events."""
+    """All prices to learn from, or those of the last years, and the days of the big events."""
     rows = await db.fetch(
         "SELECT id, kind, symbol FROM study_series s WHERE problem IS NULL"
-        " AND EXISTS (SELECT FROM study_prices WHERE series_id = s.id AND source = 'yahoo')"
+        " AND EXISTS (SELECT FROM study_prices WHERE series_id = s.id AND source <> 'icmarkets')"
     )
     spells = await db.fetch("SELECT series_id, joined, gone FROM index_members")
     series = {}
     for row in rows:
         found = await db.fetch(
             "SELECT day, open, high, low, close, volume, dividend FROM study_prices"
-            " WHERE series_id = $1 AND source = 'yahoo' AND day >= $2 ORDER BY day",
+            " WHERE series_id = $1 AND source <> 'icmarkets' AND day >= $2 ORDER BY day",
             row["id"],
             since or date(1990, 1, 1),
         )

@@ -297,6 +297,7 @@ function CallCard({ call, choice, scores, style, onEnter, onLeave }: CardProps) 
           {call.move === null ? "The result is not known yet." : <>What came: <span className="font-semibold">{changeText(call.move)}</span></>}
           {call.late && <span className="text-urgent"> Made too late, so it is not counted.</span>}
         </p>
+        {data?.row.borrowed && <p className="mt-1 text-sm text-urgent">The models used American data, not that of the home country.</p>}
         <p className="mt-1 text-sm text-muted-foreground">
           {score && `Score: how often it was right in the tests of ${score.since}${score.until > score.since ? ` to ${score.until}` : ""}. The usual direction alone: ${chanceText(score.usual_right)}. `}
           Confidence: the chance that the model gives to its own direction.

@@ -3,13 +3,24 @@ import { Select } from "@/components/ui/input";
 import type { Words } from "@/lib/macro";
 import { type Goal, KINDS, METHODS } from "@/lib/predictions";
 import { cn, mixed } from "@/lib/utils";
-import { LanguageContext, Segments } from "@/screens/macro/parts";
+import { LanguageContext, Say, Segments } from "@/screens/macro/parts";
 
 /** A few words in the chosen language, inside a line. */
 export function Text({ words, className }: { words: Words; className?: string }) {
   const english = useContext(LanguageContext) === "english";
   if (english || words.english === words.urdu) return <span className={className}>{words.english}</span>;
   return <span lang="ur" dir="rtl" className={cn("font-urdu text-[1.1em]", className)}>{mixed(words.urdu)}</span>;
+}
+
+const AMERICAN: Words = {
+  english:
+    "Predictions made by the first models use American data. For indices outside the US, they saw the American market, yields, dollar and dates, and not those of the home country. The new models use home data, from the next close on.",
+  urdu:
+    "پہلے models کی predictions امریکی data سے بنی ہیں۔ امریکہ سے باہر کے indices کے لیے بھی انہوں نے امریکی market، yields، dollar اور تاریخیں دیکھیں، اپنے ملک کی نہیں۔ نئے models اگلے close سے اپنے ملک کا data استعمال کرتے ہیں۔",
+};
+
+export function AmericanData() {
+  return <section aria-label="American data" className="surface border-l-4 border-urgent p-4"><Say words={AMERICAN} /></section>;
 }
 
 const DAYS = [

@@ -2,11 +2,12 @@
 
 Everything about the models on the Predictions screen: what they learn from, how they are tested, what they can do and what they cannot. It is an experiment on one computer, and not investment advice.
 
-**In short:** three models look at 50 facts about each share of the Nasdaq 100 and 21 stock indices, after each close. They say how likely a rise is in 1, 2 and 3 trading days, and between which prices the result should be. In tests on 14 years, the price range worked, and the direction did not: no model beat the simple rule "always the usual direction".
+**In short:** three models look at 50 facts about each share of the Nasdaq 100, and 61 about each of 21 stock indices, after each close. They say how likely a rise is in 1, 2 and 3 trading days, and between which prices the result should be. In tests on 14 years, the price range worked, and the direction did not: no model beat the simple rule "always the usual direction".
 
 - [What is predicted](#what-is-predicted)
 - [What they learn from](#what-they-learn-from)
-- [The 50 facts](#the-50-facts)
+- [The 50 facts of a share](#the-50-facts-of-a-share)
+- [The 61 facts of an index](#the-61-facts-of-an-index)
 - [The three models](#the-three-models)
 - [How they are tested](#how-they-are-tested)
 - [Guards against fooling ourselves](#guards-against-fooling-ourselves)
@@ -31,13 +32,13 @@ A prediction is made once a day after each market has closed, only while the nex
 | Instruments | Every company that was in the Nasdaq 100, on the days that it was in it | 21, such as US500, DE40 and JP225 |
 | Period | 2007 until the last close | 2007 until the last close |
 | Rows (one instrument on one day) | about 390,000 | about 104,000 |
-| Source | Yahoo Finance, daily open, high, low, close, volume and dividends | the same |
+| Source | Yahoo Finance, daily open, high, low, close, volume and dividends | the same, and yields and fear indices from the Riksbank, the ECB, the Bank of Canada and STOXX |
 
 All shares are learned **together, by one model**, and not one model for each. That is why a company with little history can be predicted too: it needs only 61 days of its own, and the rest is learned from the others. To make a calm and a wild share comparable, moves are logarithmic returns with dividends, divided by the usual daily move of that share.
 
 Prices of IC Markets are stored beside them but are not used for learning, because the server has nothing before March 2023, and because two sources must never be mixed in one series.
 
-## The 50 facts
+## The 50 facts of a share
 
 Each uses only what was known at that close.
 
@@ -53,6 +54,24 @@ Each uses only what was known at that close.
 | Dates (5) | Weekday, turn of the month, days to the next Fed decision, US jobs report and US inflation | Prices are often calm before a big date and wild after it |
 
 Not used yet, but saved with each prediction: the sentiment and number of news of 7 days, and the next earnings date. The app has rated news only since November 2026, and that is too little to learn from.
+
+## The 61 facts of an index
+
+Trend, the last day, calm or wild, and volume are the same 21 facts as for a share. The others come **from the home country of the index**:
+
+| Group | Facts | UK100, as an example |
+| --- | --- | --- |
+| Strength (5) | Against the wider market around it | STOXX 600 |
+| The market at home (12) | That market in 1, 5 and 20 days, its distance to the average of 200 days and its usual move, how many branches are above their 50-day average, banks, the branch that matters most, smaller companies, and the fear index in 3 ways | European banks, oil and gas companies, FTSE 250, VSTOXX |
+| Yields, currency, gold, oil, copper (12) | The 10-year yield in 1, 5 and 20 days, less the 5-year one, against that of a safer neighbour, government bonds, company bonds, the currency in 1 and 5 days | UK yields, British government and company bonds, the pound |
+| Dates at home (5) | Weekday, turn of the month, days to the next decision of the central bank, jobs report and inflation | Bank of England, UK jobs, UK inflation |
+| America (6) | S&P 500 in 1 and 5 days, VIX and its change, change of the US yield, days to the next Fed decision | Because New York moves the next day everywhere. Empty for the American indices, whose home it is |
+
+- **When a country has no free source,** the nearest region stands in under its real name: the fear index of the UK is VSTOXX, that of Europe. Otherwise the fact is missing, and the screen says "no free source". America never takes its place, only that Hong Kong's yields are those of the US, because its dollar is tied to the US dollar.
+- **Missing:** a fear index for Japan, Hong Kong and South Africa, a yield for Australia and South Africa, and all dates of South Africa. Sweden, Norway and the Netherlands use the dates of the euro area or the ECB.
+- **Opening prices:** Yahoo repeats the last close as the opening price of some indices (UK100 and SA40 on nearly every day). There, the gap and the move from the opening count as unknown.
+
+Until version 0.5.3, all indices were predicted from the 50 facts of the shares, so half of what the models saw of UK100 or DE40 was American. Those predictions stay as they are, with a note.
 
 ## The three models
 
@@ -80,7 +99,7 @@ learn 2007 ... 2013 | 7 days of nothing | predict 2014
 learn 2007 ... 2025 | 7 days of nothing | predict 2026
 ```
 
-That is 14 separate tests, on about 304,000 rows and 3,516 days, instead of one. The rows are never shuffled: a random split would put Tuesday into learning and Monday into testing, and the result would look wonderful and be false.
+That is 14 separate tests, on about 304,000 rows and 3,516 days, instead of one. When models get other facts, they are tested again in the same way, and take over only if they are better than the old ones. The rows are never shuffled: a random split would put Tuesday into learning and Monday into testing, and the result would look wonderful and be false.
 
 The live models then learn from everything until the last close. Their test is what comes next.
 
@@ -90,7 +109,7 @@ A lead counts only when luck explains it in less than 5 of 100 cases. Because al
 
 | Danger | What is done |
 | --- | --- |
-| **Seeing the future** (data leakage) | Every fact uses only prices up to that close. A test cuts all data off at a day, calculates again, and must get exactly the same numbers. 7 days are left out between learning and testing. For Asia and Europe, New York counts only from the day before. Dollar, gold and oil trade on after the close, so they count from the day before too. Fed decisions that nobody expected are not known in advance |
+| **Seeing the future** (data leakage) | Every fact uses only prices up to that close. A test cuts all data off at a day, calculates again, and must get exactly the same numbers. 7 days are left out between learning and testing. For each source and each index, the app compares when both close: for Asia and Europe, New York counts only from the day before. Currencies, gold, oil and copper trade on after the close, and yields are published on the next day, so they count from the day before too. Fed decisions that nobody expected are not known in advance |
 | **Only the winners** (survivorship) | A share counts only on the days on which it was in the index, also those that left it. Prices of many former members are not available any more: they are there for 58% of the members of 2010, 66% of 2015, 89% of 2020 and 98% of 2026. So the older tests look at companies that did rather well |
 | **Learning by heart** (overfitting) | Small trees, large leaves, half of the facts and rows for each tree, small weights, no tuning after the test, and a simple rule as rival |
 | **A changing market** (regime change) | The facts describe the state of the market, such as VIX, trend and breadth. Results are shown for each year apart. There is no automatic alarm yet that says "the market is different now" |
@@ -104,8 +123,11 @@ Direction, for the next day. Percent of all cases that were right:
 | --- | --- | --- | --- | --- |
 | Shares, up or down | **52.0** | 51.5 | 50.5 | 50.4 |
 | Shares, better than the Nasdaq 100 | **51.2** | 51.0 | 51.1 | 51.0 |
+| Indices, up or down, with American facts (before) | **53.4** | 52.1 | 51.3 | 51.4 |
+| Indices, up or down, with the facts of the home country | **53.4** | 52.1 | 51.7 | 52.1 |
 
-- For 2 and 3 days, and for the indices, no model has a lead over the usual direction either that luck could not explain.
+- For 2 and 3 days, no model has a lead over the usual direction either.
+- The home facts made the chances of both LightGBM models clearly better, for 1, 2 and 3 days, and also for the 17 indices outside the US alone. Luck explains it in less than 2 of 100 cases. Logistic stayed the same, and so did the range. The chances are still worse than those of the usual direction. The facts and the rule for judging were written down before this test.
 - The range held 78 to 79% of the results, where 80% is right. In wild years it is too narrow: 72% with LightGBM in 2020.
 - LightGBM is too sure of itself. When it said about 69%, it came true in about 55%. The screen shows this as "True in tests".
 - The order of the shares, best fifth against worst fifth, had a small lead with LightGBM + Logistic: 0.10% a day before costs, and half of it is gone when one can only buy at the next opening. More than half of the shares would change every day, so the costs would eat the rest.

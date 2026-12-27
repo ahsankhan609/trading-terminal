@@ -8,7 +8,7 @@ import {
 import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Say } from "@/screens/macro/parts";
-import { GoalBar, Mark, RangeBar, Verdict } from "./parts";
+import { AmericanData, GoalBar, Mark, RangeBar, Verdict } from "./parts";
 
 const ABOUT: Words = {
   english:
@@ -38,6 +38,7 @@ export function Today({ data, goal, onGoal, onOpen, timezone }: Props) {
         <Say words={ABOUT} />
       </section>
       <GoalBar {...{ goal, onGoal }} />
+      {rows.some((r) => r.borrowed) && <AmericanData />}
       {!version ? (
         <section className="surface p-4">
           {data.state.doing ? <Shapes label="The models are learning." /> : <p>There are no predictions yet. They start by themselves when the prices are loaded.</p>}

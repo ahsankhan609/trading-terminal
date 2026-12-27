@@ -22,10 +22,12 @@ from macro_terminal import study_facts as facts
 from macro_terminal.api import create_app
 from macro_terminal.jobs import JobFailed
 from macro_terminal.predictions import PastTests, Predictions, Workers
-from macro_terminal.study_learn import COLUMNS, METHODS
-from macro_terminal.study_markets import AMERICA
+from macro_terminal.study_home import FACTS as FACT_SETS
+from macro_terminal.study_home import HOMES, INDEX_FACTS, SHARE_FACTS, SOURCES, load, table
+from macro_terminal.study_learn import METHODS, columns
+from macro_terminal.study_markets import AMERICA, FRANKFURT
 from macro_terminal.study_models import Trees
-from macro_terminal.study_words import FACTS, all_labels
+from macro_terminal.study_words import FACTS, Seen
 
 NOW = datetime.now(UTC)
 LAST = AMERICA.last_ready(NOW).date()  # the last day that New York has closed
@@ -48,6 +50,9 @@ def weekdays(until, years=5):
         until - timedelta(days=365 * years), until + timedelta(days=1), dtype="datetime64[D]"
     )
     return [d.item() for d in days[np.is_busday(days)]]
+
+
+PRICED = ("XLF", "^VXN", "HG=F")  # of the sources at home, what the American indices look at
 
 
 async def add_series(db, symbol, kind, seed, *, days, read_at=NOW):
@@ -80,6 +85,9 @@ async def db(database):
         names += [("share", s) for s in SHARES]
         for n, (kind, symbol) in enumerate(names):
             await add_series(conn, symbol, kind, n, days=days)
+        await add_series(conn, "US2000", "index", 99, days=[])  # the others look at it
+        for n, symbol in enumerate(SOURCES, start=100):
+            await add_series(conn, symbol, "home", n, days=days if symbol in PRICED else [])
         yield conn
 
 
@@ -227,25 +235,27 @@ async def test_the_last_years_give_the_same_facts_as_all_years(db):
         " WHERE series_id = (SELECT min(id) FROM study_series WHERE kind = 'share')",
         lately,
     )
-    (some, events), (every, _) = [await facts.load(db, d) for d in (since, None)]
+    (some, events), (every, _) = [await load(db, d) for d in (since, None)]
     first, *_ = weekdays(LAST)
     assert {s.day[0].item() for s in every.values()} == {first}
     assert {s.day[0].item() for s in some.values()} == {
         min(d for d in weekdays(LAST) if d >= since)
     }
-    short, long = [facts.table(series, events, "share") for series in (some, every)]
-    a, b = short.facts[short.day == short.day.max()], long.facts[long.day == long.day.max()]
-    np.testing.assert_allclose(a, b, rtol=1e-3, atol=1e-4)
+    for kind in FACT_SETS:
+        short, long = [table(series, events, kind) for series in (some, every)]
+        a, b = short.facts[short.day == short.day.max()], long.facts[long.day == long.day.max()]
+        np.testing.assert_allclose(a, b, rtol=1e-3, atol=1e-4)
 
 
 async def test_saved_models_say_the_same(db):
-    table = facts.table(*await facts.load(db), "index")
+    rows = table(*await load(db), "index")
     trees = Trees()
-    learned = study_learn.learn_all(table, "index", trees, lambda *_: None)
+    learned = study_learn.learn_all(rows, "index", trees, lambda *_: None)
     again = study_learn.unpack(study_learn.pack(learned))
     for one, other in zip(learned, again, strict=True):
-        first = study_learn.answers(one, table.facts[-20:], trees)
-        second = study_learn.answers(other, table.facts[-20:], trees)
+        assert one.seen == other.seen == INDEX_FACTS
+        first = study_learn.answers(one, rows.facts[-20:], trees)
+        second = study_learn.answers(other, rows.facts[-20:], trees)
         for name in METHODS.values():
             for part in ("chance", "low", "high", "why"):
                 np.testing.assert_allclose(
@@ -423,15 +433,105 @@ def test_nobody_wins_by_luck():
 
 def test_all_that_a_model_sees_has_words():
     assert list(FACTS) == list(facts.NAMES)
-    labels = all_labels()
-    assert len(labels) == len(COLUMNS)
-    for words in labels:
-        assert words.english and any("\u0600" < c < "\u06ff" for c in words.urdu) or words.english
-    seen = [1.0] * len(facts.NAMES)
-    for name in facts.NAMES:
-        assert FACTS[name][2](1.0).english
-    assert study_page.words.facts(seen)[0].value.english == "+1.0 usual moves"
-    assert study_page.words.facts([float("nan")] * len(seen))[0].value is None
+    for symbol, seen in [("AAPL", SHARE_FACTS), *((s, INDEX_FACTS) for s in HOMES)]:
+        names = columns(seen)
+        words = Seen(names, [1.0] * len(seen.names), symbol)
+        for name in names:
+            label = words.label(name)
+            assert label.english and label.urdu
+            assert "None" not in label.english + label.urdu
+        assert {f.group for f in words.facts()} == set(words.groups)
+    assert Seen(["move_1"], [1.0], "AAPL").facts()[0].value.english == "+1.0 usual moves"
+    assert Seen(["move_1"], [float("nan")], "AAPL").facts()[0].value is None
+
+
+def test_the_words_name_what_the_country_looks_at():
+    names = columns(INDEX_FACTS)
+    british = Seen(names, [1.0] * len(INDEX_FACTS.names), "UK100")
+    assert british.label("yield_5").english == "UK 10-year yield: the last 5 days"
+    assert british.label("fear").english == "Fear in the market (VSTOXX, Europe)"
+    assert british.label("to_bank").english == "Until the next decision of the Bank of England"
+    african = Seen(names, [float("nan")] * len(INDEX_FACTS.names), "SA40")
+    assert african.value("fear").english == "no free source"
+    assert african.value("home_1") is None, "it has a source, but no number on this day"
+    american = {f.group for f in Seen(names, [1.0] * len(INDEX_FACTS.names), "US500").facts()}
+    assert "america" not in american, "it is its own home"
+    # The first models of the indices saw American data. That is how they are explained.
+    first = Seen(columns(SHARE_FACTS), [1.0] * len(SHARE_FACTS.names), "UK100")
+    assert first.label("yield_5").english == "US 10-year yield: the last 5 days"
+
+
+ONE_PREDICTION = (
+    "INSERT INTO study_predictions SELECT $1, 1, false, 2, 0.6, -0.01, 0.01, '{3}', '{0.1}'"
+)
+
+
+async def as_before_home_data(db):
+    """The indices have models that look at the facts of the shares, as in version 0.5.3."""
+    await db.execute("DELETE FROM study_versions WHERE kind = 'index'")
+    await db.execute(
+        "INSERT INTO study_versions (kind, live, number, learned_until, rows, facts, usual, models)"
+        " SELECT 'index', true, 1, learned_until, rows, facts, usual, models FROM study_versions"
+        " WHERE kind = 'share'"
+    )
+
+
+async def test_models_with_other_facts_follow_the_old_ones(db, database, learned, said):
+    await as_before_home_data(db)
+    old = await db.fetchval(
+        "INSERT INTO study_moments (series_id, version_id, live, day, close, seen)"
+        " SELECT s.id, v.id, true, $1, 1, array_fill(1::real, ARRAY[50])"
+        " FROM study_series s, study_versions v"
+        " WHERE s.symbol = 'USTEC' AND v.kind = 'index' RETURNING id",
+        LAST - timedelta(days=5),
+    )
+    await db.execute(ONE_PREDICTION, old)
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == len(SHARES), "the old models cannot use the new facts"
+
+    await db.execute("UPDATE study_series SET yahoo_at = NULL WHERE symbol = 'GB10Y'")
+    await study_worker.learn(db)
+    assert "wait for the prices of their home" in said()[-1]["message"]
+    await db.execute("UPDATE study_series SET yahoo_at = now() WHERE symbol = 'GB10Y'")
+    await study_worker.learn(db)
+    versions = await db.fetch("SELECT number, facts FROM study_versions WHERE kind = 'index'"
+                              " AND live ORDER BY number")  # fmt: skip
+    assert [v["number"] for v in versions] == [1, 2]
+    assert versions[1]["facts"] == columns(INDEX_FACTS)
+    assert await db.fetchval("SELECT count(*) FROM study_versions WHERE kind = 'share'") == 1
+    said()
+    await study_worker.learn(db)
+    assert said()[-1]["message"] == "", "only once"
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == 2
+    page = await study_page.opened(database.pool, old)
+    assert page.version.number == 1 and "america" not in page.groups
+    assert not page.row.borrowed, "America is the home of this one"
+
+
+async def test_old_predictions_of_other_countries_are_marked(db, database, learned):
+    await as_before_home_data(db)
+    british = await add_series(db, "UK100", "index", 50, days=weekdays(LAST, 1))
+    id = await db.fetchval(
+        "INSERT INTO study_moments (series_id, version_id, live, day, close, seen)"
+        " SELECT $1, id, true, $2, 1, array_fill(1::real, ARRAY[50]) FROM study_versions"
+        " WHERE kind = 'index' RETURNING id",
+        *(british, LAST),
+    )
+    await db.execute(ONE_PREDICTION, id)
+    page = await study_page.today(database.pool)
+    assert [r.borrowed for r in page.rows] == [True]
+    assert (await study_page.opened(database.pool, id)).row.borrowed
+
+
+async def test_an_index_waits_for_its_own_country_only(db, learned, said):
+    old = FRANKFURT.ready(LAST) - timedelta(hours=1)
+    await db.execute("UPDATE study_series SET yahoo_at = $1 WHERE symbol = '^STOXX'", old)
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == len(SHARES) + 2, "nobody here looks at Europe"
+    world = await study_worker.World.read(db)
+    assert world.fresh("index", "US500", LAST) and world.fresh("share", "S01", LAST)
+    assert not world.fresh("index", "UK100", LAST)
 
 
 # ---------------------------------------------------------------------- the tasks
@@ -495,6 +595,25 @@ async def test_the_past_waits_until_the_models_have_learned(database, monkeypatc
     async with asyncio.timeout(5):
         await task
     assert workers.asked == ["learn", "daily", "tests"]
+
+
+async def test_the_past_of_the_indices_waits_for_their_home_prices(db, database, learned, said):
+    await db.execute("UPDATE study_series SET yahoo_at = NULL WHERE symbol = 'GB10Y'")
+    await study_worker.tests(db)
+    last = said()[-1]
+    assert last["waits"] and "wait for the prices of their home" in last["message"]
+    kinds = await db.fetch("SELECT DISTINCT kind FROM study_versions WHERE NOT live")
+    assert [r["kind"] for r in kinds] == ["share"], "nothing wrong is kept"
+
+    class Waits(Told):
+        async def run(self, what, tell):
+            return last
+
+    await db.execute("INSERT INTO task_runs (task, last_ok) VALUES ('predictions', now())")
+    job = PastTests(database, Waits())
+    await job.once()
+    assert job.last is None and "wait for" in job.error
+    assert job.next < datetime.now(UTC) + timedelta(hours=1), "it tries again soon"
 
 
 def test_a_day_is_missed_only_by_those_that_were_there():
