@@ -286,6 +286,8 @@ export type Headline = {
   sentiment: number | null;
   /** From 0 to 1: whether it moves whole markets. */
   impact: number | null;
+  /** How good or bad the event itself is, from −1 to 1, whatever prices do. Null while FinBERT has not read it. */
+  event_mood: number | null;
   /** Instruments of the watchlist, those that it is directly about first. */
   symbols: string[];
   /** For each of the symbols: false when the news only moves its price. */

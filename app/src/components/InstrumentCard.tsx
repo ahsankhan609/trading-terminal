@@ -1,7 +1,8 @@
 import { Hint } from "@/components/Hint";
-import { CLEAR, signed } from "@/components/Mood";
+import { signed } from "@/components/Mood";
 import { type InstrumentCard as Card, openInstrument } from "@/lib/api";
 import { closesOf, placeIn, priceText, short, useCard, type Which } from "@/lib/instrument";
+import { CLEAR } from "@/lib/meaning";
 import { changeTone, formatPercent, formatPoints } from "@/lib/quotes";
 import { cn } from "@/lib/utils";
 

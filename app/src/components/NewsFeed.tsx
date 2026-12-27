@@ -3,7 +3,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Hint } from "@/components/Hint";
 import { Named } from "@/components/InstrumentCard";
-import { CLEAR, hasEffect, Mood, MoodSymbol, Read, signed, WrittenBy } from "@/components/Mood";
+import { hasEffect, Mood, MoodSymbol, Read, WrittenBy } from "@/components/Mood";
+import { NewsMeaning } from "@/components/NewsMeaning";
 import { panel, useClosing } from "@/components/panel";
 import { Shapes } from "@/components/Shapes";
 import { TickPrice } from "@/components/TickPrice";
@@ -11,7 +12,7 @@ import { Translate } from "@/components/Translate";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api, type Headline, type Instrument, type Live, type Mark, type NewsFilter, type NewsSource, openChart, type RatingRecord, type Story, type Talked } from "@/lib/api";
-import { modelName } from "@/lib/models";
+import { CLEAR } from "@/lib/meaning";
 import { ago, type Asked, readingTime, type Tab, useNewNews, useNews, useNow } from "@/lib/news";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, stateText } from "@/lib/quotes";
 import { formatTime } from "@/lib/time";
@@ -517,7 +518,7 @@ function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsPro
             </div>
           )}
           {story.general && <p className="mt-3 text-muted-foreground">General news: it names no instrument of IC Markets.</p>}
-          <Sentiment story={story} />
+          <NewsMeaning story={story} />
           <Record name={story.publisher} records={story.site} />
           <Record name={story.author} records={story.by} />
           <Why key={story.id} story={story} onWritten={setStory} />
@@ -670,18 +671,6 @@ function Record({ name, records }: { name: string | null; records: RatingRecord[
         {name}: the price followed {day.right} of {day.calls} ratings after {day.after === "day" ? "a day" : "an hour"}.
       </span>{" "}
       {verdict(day)}.
-    </p>
-  );
-}
-
-/** What a model thinks it means for each price. */
-function Sentiment({ story }: { story: Story }) {
-  if (!story.symbols.length && story.sentiment === null) return null;
-  return (
-    <p className="mt-3 flex flex-wrap items-baseline gap-x-4 text-muted-foreground">
-      <span title={`Rated by ${story.rating_model ? modelName(story.rating_model) : "an AI model"}, from −1 to +1. It can be wrong.`}>Sentiment</span>
-      {story.symbols.map((symbol) => <MoodSymbol key={symbol} item={story} symbol={symbol} number />)}
-      {!story.symbols.length && <span><Mood item={story} /> {signed(story.sentiment!)}</span>}
     </p>
   );
 }

@@ -27,6 +27,7 @@ class Job:
     name: str
     about: str
     after_start = AFTER_START
+    quiet = False  # not written into the log each time
 
     def __init__(self, database: Database) -> None:
         self._database = database
@@ -84,7 +85,8 @@ class Job:
             )
             self.last, self.result = now, result
             self.next = self.after(now)
-            log.info("%s: %s", self.name, result.get("message", "done"))
+            if not self.quiet:
+                log.info("%s: %s", self.name, result.get("message", "done"))
         except JobFailed as exc:
             self.error = str(exc)
         except DATABASE_ERRORS:

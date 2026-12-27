@@ -64,6 +64,7 @@ from . import (
     logbook,
     macro,
     macro_report,
+    moods,
     mt5,
     news,
     news_links,
@@ -322,6 +323,7 @@ def create_app(
     later_commenter = comments.LaterCommenter(database, collector)
     top_commenter = comments.TopCommenter(database, collector)
     rating_check = ratings.RatingCheck(database)
+    mood_reader = moods.Moods(database, collector, config.models)
     urgent = alerts.Alerts(database)
     github = FarGitHub(far) if far else GitHub()
     backup, updates = Backup(database, config, laptop=laptop), Updates(database, github, laptop)
@@ -358,6 +360,7 @@ def create_app(
             predicting,
             past_tests,
             rating_check,
+            mood_reader,
             backup,
             updates,
         ],
@@ -445,6 +448,7 @@ def create_app(
             group.create_task(top_commenter.run())
             group.create_task(go_on_with_reports())
             group.create_task(rating_check.run())
+            group.create_task(mood_reader.run())
             group.create_task(ai_use.USE.run(database))
             group.create_task(bell.run())
             group.create_task(work.run())
@@ -1224,6 +1228,7 @@ def create_app(
             "updates",
             "predictions",
             "past_tests",
+            "moods",
         ):
             changes = {"paused_tasks": _with(saved.paused_tasks, task_id, paused)}
         else:

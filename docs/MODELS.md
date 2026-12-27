@@ -132,6 +132,7 @@ Direction, for the next day. Percent of all cases that were right:
 - LightGBM is too sure of itself. When it said about 69%, it came true in about 55%. The screen shows this as "True in tests".
 - The order of the shares, best fifth against worst fifth, had a small lead with LightGBM + Logistic: 0.10% a day before costs, and half of it is gone when one can only buy at the next opening. More than half of the shares would change every day, so the costs would eat the rest.
 - A first try of an ARIMA kind of model (each share alone, from its own last 1 or 5 returns) was right in 51.7 and 51.4% of the cases for shares, and in 51.1 and 50.5% for indices, where the usual direction has 53.4%.
+- The mood of the news from FinBERT is not one of the facts. On 122,905 old headlines about 171 shares (2,102 days from 2010 to 2020), it fitted the move of the same day (rank correlation 0.13), but said nothing about the next one: 0.008, and luck explains that in 15 of 100 cases. The rule for judging was written down before.
 
 This is normal for daily prices of the most watched companies in the world: what is easy to see is already in the price. It is also why the screen says TRIAL.
 

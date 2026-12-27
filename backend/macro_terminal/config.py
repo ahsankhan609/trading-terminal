@@ -47,6 +47,8 @@ class Config(BaseSettings):
 
     backups: Path = HOME / "Macro Terminal backups"
 
+    models: Path = PROJECT_ROOT / "data" / "models"  # loaded once: FinBERT
+
     pages: Path | None = None  # the built interface, if this program also serves it
 
     log_folder: Path | None = None  # of the desktop app: for log lines without a database

@@ -63,6 +63,7 @@ class Headline(BaseModel):
     sentiment: float | None
     ingested_at: datetime
     impact: float | None  # from 0 to 1: whether it moves whole markets
+    event_mood: float | None  # how good the event is, from FinBERT, and not what prices do
     symbols: list[str]  # the instruments of the watchlist it is about, the most important first
     direct: list[bool]  # for each of them: False when the news only moves its price
     moods: list[float | None]  # the sentiment for each of them, from -1 to +1
@@ -668,7 +669,7 @@ GENERAL = (
 COLUMNS = (
     "n.id, n.published_at, n.title, n.publisher, n.source_api AS source, n.url, n.urgent,"  # noqa: S608
     " n.read_at IS NOT NULL AS read, n.sentiment, n.crypto, n.ingested_at,"
-    " n.impact, n.comment, n.comment_source, n.comment_model, n.rating_model,"
+    " n.impact, n.event_mood, n.comment, n.comment_source, n.comment_model, n.rating_model,"
     " (SELECT coalesce(o.publisher, o.title) FROM news o WHERE o.id = n.comment_of)"
     "  AS comment_from,"
     f" ARRAY(SELECT i.symbol{WATCHED}{IN_ORDER}) AS symbols,"

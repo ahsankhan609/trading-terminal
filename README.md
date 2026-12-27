@@ -33,6 +33,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 - 32 free sources, stored once and tagged with the instruments they are about. A story from several websites is shown once.
 - Whole articles, with a sentiment for each instrument: a stronger dollar is good for `USDJPY` and bad for gold.
+- What the news means: how good or bad the event is, and what the price may do, in one sentence. Bad news can lift a price.
 - Short comments in Urdu that explain why news may move a price, translation into over 80 languages, and an alert with sound for urgent news.
 
 ### Instruments
@@ -150,7 +151,7 @@ Browser ──> macro-terminal-app (Docker) ──> macro-terminal-db (Docker)
 
 | Part | Where | Memory, measured |
 | --- | --- | --- |
-| The app: interface, API, news, models | Docker, container `macro-terminal-app` | About 160 MB, and for about 2 hours up to 1.3 GB while the models learn the first time |
+| The app: interface, API, news, models | Docker, container `macro-terminal-app` | About 160 MB, and for about 2 hours up to 1.3 GB while the models learn the first time. About 0.5 GB more for moments, while FinBERT reads headlines |
 | The database | Docker, container `macro-terminal-db` | About 0.4 GB, and up to about 1.5 GB of stored prices kept ready. Linux uses free memory on top of that as a cache and gives it back |
 | The connection to MetaTrader 5, the saved keys, the cloud folders | Windows, `Start Macro Terminal.cmd` | About 60 MB |
 

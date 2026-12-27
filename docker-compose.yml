@@ -53,6 +53,7 @@ services:
       MT_DOCKER: "1"
       MT_BACKUPS: /backups
       MT_LOG_FOLDER: /data
+      MT_MODELS: /data/models
     ports:
       # Loopback only: nobody else on the network can open the app.
       - "127.0.0.1:${MT_WEB_PORT:-8420}:8420"

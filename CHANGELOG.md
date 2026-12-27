@@ -7,6 +7,8 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 ### Added
 
 - A click on the logo opens the home page.
+- "What the news means": an opened news item shows how good or bad the event itself is, what each price may do, and both in one sentence, such as "Bad news, but the price may rise". In English or Urdu. The mouse on a sentiment arrow shows the same sentence.
+- FinBERT, a free model for financial news, reads the headlines on this computer, new ones and those of the last 30 days. It needs no key. Its 438 MB are loaded once.
 
 ### Changed
 

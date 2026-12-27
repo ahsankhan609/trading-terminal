@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bars } from "@/components/EventParts";
 import { Hint } from "@/components/Hint";
 import { dayText, Facts, PriceLine } from "@/components/InstrumentCard";
-import { CLEAR, Mood, MoodSymbol, signed } from "@/components/Mood";
+import { Mood, MoodSymbol, signed } from "@/components/Mood";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,7 @@ import { countdown, openEvent } from "@/lib/calendar";
 import { askedInstrument, onAskedInstrument, short, useCard, type Which } from "@/lib/instrument";
 import { instrumentPath, onBack, show } from "@/lib/address";
 import { applyLook, CHART_FONT } from "@/lib/look";
+import { CLEAR } from "@/lib/meaning";
 import { ago, useNews, useNow } from "@/lib/news";
 import { formatShort, systemTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";

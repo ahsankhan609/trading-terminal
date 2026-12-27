@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { Hint } from "@/components/Hint";
 import type { Headline } from "@/lib/api";
+import { CLEAR, EVENT, eventOf, meaningOf, newsLanguage } from "@/lib/meaning";
 import { modelName } from "@/lib/models";
 import { cn, mixed } from "@/lib/utils";
 
-export const CLEAR = 0.2; // less than this says nothing
 const READ = { article: "the whole article", summary: "a short summary", headline: "only the headline" };
 const OLD = 2 * 86_400_000; // as in comments.py
 
@@ -45,15 +45,14 @@ export function Mood(about: About) {
   return <Explained {...about}><Mark mood={ratingOf(about)} /></Explained>;
 }
 
-/** The instrument in the colour of its sentiment, with the number if there is room. */
-export function MoodSymbol({ item, symbol, number }: { item: Headline; symbol: string; number?: boolean }) {
+/** The instrument in the colour of its sentiment. */
+export function MoodSymbol({ item, symbol }: { item: Headline; symbol: string }) {
   const mood = moodOf(item, symbol);
   return (
     <Explained item={item} symbol={symbol}>
       <span className={toneOf(mood)}>
         {symbol} <Mark mood={mood} />
       </span>
-      {number && mood !== null && ` ${signed(mood)}`}
     </Explained>
   );
 }
@@ -77,6 +76,7 @@ function Tip({ item, symbol }: About) {
       <p className="text-muted-foreground">
         {symbol ?? "Sentiment"} <Mark mood={mood} /> {mood !== null && signed(mood)}
       </p>
+      <Meaning item={item} mood={mood} symbol={symbol} />
       {own && <p lang="ur" dir="rtl" className="mt-2 font-urdu font-semibold">{mixed(own)}</p>}
       {item.comment && <p lang="ur" dir="rtl" className={cn("mt-2 font-urdu", own && "border-t pt-2")}>{mixed(item.comment)}</p>}
       <p className="mt-2 text-sm text-muted-foreground">
@@ -89,6 +89,20 @@ function Tip({ item, symbol }: About) {
               : "Rated: no clear effect on the price."}
       </p>
       {item.rating_model && mood !== null && <p className="text-sm text-muted-foreground">Rated by {modelName(item.rating_model)}{item.rated_from && `, from ${READ[item.rated_from]}`}.</p>}
+    </>
+  );
+}
+
+/** The event and the price in one sentence, because bad news can be good for a price. */
+function Meaning({ item, mood, symbol }: About & { mood: number | null }) {
+  const event = eventOf(item.event_mood);
+  const words = meaningOf(item.event_mood, mood, symbol);
+  if (!event || !words) return null;
+  const urdu = newsLanguage() === "urdu";
+  return (
+    <>
+      <p className="text-muted-foreground">News itself <span className={EVENT[event].tone}>{EVENT[event].name}</span> {signed(item.event_mood!)}</p>
+      <p lang={urdu ? "ur" : "en"} dir={urdu ? "rtl" : undefined} className={cn("mt-1", urdu && "font-urdu")}>{urdu ? mixed(words.urdu) : words.english}</p>
     </>
   );
 }
