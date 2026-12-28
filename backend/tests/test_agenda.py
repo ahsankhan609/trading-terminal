@@ -1,5 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -60,23 +61,177 @@ def test_a_closed_market_is_explained():
     assert not agenda.closes(ETHUSD, holiday)
 
 
-def test_the_header_has_the_last_and_the_next_moment():
-    found = agenda.choose(
+GBPUSD = Instrument(symbol="GBPUSD", asset_class="fx")
+DE40 = Instrument(symbol="DE40", asset_class="index")
+UK100 = Instrument(symbol="UK100", asset_class="index")
+FER = Instrument(symbol="FER.MAD", asset_class="stock")
+
+
+def chosen(instrument, events, now=NOON, zone="UTC"):
+    return agenda.choose(instrument, events, now, ZoneInfo(zone))
+
+
+def titles(events):
+    return [e.title for e in events]
+
+
+def test_today_has_all_of_it_and_next_only_what_follows():
+    found = chosen(
         GOLD,
         [
             event("GDP q/q", hours=-30, actual="4.3%"),
             event("CPI m/m", hours=-2, actual="0.1%"),
             event("CPI y/y", hours=-2, actual="3.4%"),
             event("Fed Chair Speech", hours=-1, kind="event"),
-            event("Retail Sales m/m", hours=5),
+            event("Retail Sales m/m", hours=5, importance="medium"),
+            event("Mortgage Applications", hours=5, importance="low"),
+            event("PPI m/m", hours=30),
             event("New Year", hours=100, kind="holiday", whole_day=True),
             event("Christmas", hours=-12, kind="holiday", whole_day=True),
         ],
-        NOON,
     )
-    assert [e.title for e in found.last] == ["CPI y/y", "CPI m/m"]  # the main one is first
-    assert [e.title for e in found.next] == ["Retail Sales m/m"]
-    assert [e.title for e in found.closed] == ["Christmas"]
+    assert titles(found.today) == ["CPI y/y", "CPI m/m", "Fed Chair Speech", "Retail Sales m/m"]
+    assert found.today[0].actual == "3.4%"
+    assert found.next == []  # something is still to come today
+    assert titles(found.closed) == ["Christmas"]
+
+
+def test_a_currency_that_is_done_for_today_shows_what_comes_next():
+    events_ = [
+        event("Unemployment Claims", hours=-2, actual="181 K"),
+        event("Old Speech", hours=-1, kind="event", currency="EUR"),
+        event("Chicago PMI", hours=50, importance="medium"),
+        event("CPI Flash", hours=30, currency="EUR", importance="medium"),
+        event("Core CPI Flash", hours=30, currency="EUR", importance="medium"),
+        event("Later", hours=60, currency="EUR"),
+    ]
+    found = chosen(EURUSD, events_)
+    assert titles(found.today) == ["Unemployment Claims", "Old Speech"]
+    assert [titles(m) for m in found.next] == [["CPI Flash", "Core CPI Flash"], ["Chicago PMI"]]
+    found = chosen(EURUSD, [*events_, event("Sentiment", hours=3, currency="EUR")])
+    assert [titles(m) for m in found.next] == [["Chicago PMI"]]
+    # What is over and without a result stays in today and never comes again.
+    found = chosen(EURUSD, [event("Speech", hours=-1, kind="event", currency="EUR")])
+    assert (titles(found.today), found.next) == (["Speech"], [])
+    assert chosen(EURUSD, [event("Far", hours=30)]).next[0][0].title == "Far"
+
+
+def test_both_currencies_of_a_pair_are_listed():
+    both = [event("GDP", currency="GBP", importance="medium"), event("CPI")]
+    both += [event("ZEW", currency="EUR", countries=["DE"])]
+    assert titles(chosen(EURUSD, both).today) == ["ZEW", "CPI"]
+    assert titles(chosen(GBPUSD, both).today) == ["GDP", "CPI"]
+
+
+def test_an_index_abroad_lists_its_own_and_only_the_big_american_figures():
+    events_ = [
+        event("Housing", currency="GBP", importance="medium", countries=["GB"]),
+        event("Claims", importance="medium"),
+        event("CPI y/y"),
+        event("Low", currency="GBP", importance="low"),
+    ]
+    assert titles(chosen(UK100, events_).today) == ["Housing", "CPI y/y"]
+
+
+def test_a_german_index_lists_germany_and_the_euro_area():
+    def euro(title, country=None, **more):
+        return event(title, currency="EUR", countries=[country] if country else [], **more)
+
+    events_ = [
+        event("CPI y/y"),
+        euro("ECB Interest Rate Decision", "EU"),
+        euro("German Sales", "DE", importance="medium"),
+        euro("French CPI", "FR"),
+        euro("Italian PMI"),  # from Forex Factory, which names no country
+        euro("German PMI"),
+    ]
+    assert titles(chosen(DE40, events_).today) == [
+        "German Sales",
+        "ECB Interest Rate Decision",
+        "German PMI",
+        "CPI y/y",
+    ]
+    for wide in (EURUSD, Instrument(symbol="STOXX50", asset_class="index")):
+        assert len(chosen(wide, events_).today) == 6
+
+
+def test_a_share_of_madrid_is_at_home_in_spain():
+    assert FER.currencies == {"USD", "EUR"}
+    assert NVDA.currencies == {"USD"}
+    assert Instrument(symbol="META.NAS-24", asset_class="stock").currencies == {"USD"}
+    assert Instrument(symbol="BP.LSE", asset_class="stock").currencies == {"USD", "GBP"}
+    events_ = [
+        event("Spanish CPI", currency="EUR", countries=["ES"], importance="medium"),
+        event("ECB Speech", currency="EUR", countries=["EU"]),
+        event("German CPI", currency="EUR", countries=["DE"]),
+        event("Claims", importance="medium"),
+        event("CPI y/y"),
+        event("Ferrovial earnings", kind="earnings", symbols=["FER.MAD"], whole_day=True),
+    ]
+    assert set(titles(chosen(FER, events_).today)) == {
+        "Spanish CPI",
+        "ECB Speech",
+        "CPI y/y",
+        "Ferrovial earnings",
+    }
+    spain = event("Spain", kind="holiday", currency="EUR", countries=["ES"])
+    germany = event("Germany", kind="holiday", currency="EUR", countries=["DE", "FR"])
+    america = event("America", kind="holiday", countries=["US"])
+    market = event("Closed", kind="market", countries=["US"])
+    assert [agenda.closes(FER, e) for e in (spain, germany, america, market)] == [
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert [agenda.closes(DE40, e) for e in (spain, germany, america)] == [False, True, False]
+    britain = event("Britain", kind="holiday", currency="GBP", countries=["GB"])
+    assert [agenda.closes(UK100, e) for e in (britain, america)] == [True, False]
+    assert agenda.closes(EURUSD, spain) and agenda.closes(EURUSD, america)
+
+
+@pytest.mark.parametrize(
+    ("market", "currency", "about"),
+    [
+        ("EUR", "EUR", ["EURUSD"]),
+        ("GBP", "GBP", ["GBPUSD"]),
+        ("Gold", "USD", ["GOLD"]),
+        ("Silver", "USD", ["SILVER"]),
+        ("Crude Oil", "USD", ["WTI"]),
+        ("Natural Gas", "USD", ["XNGUSD"]),
+        ("S&P 500", "USD", ["US500"]),
+        ("Nasdaq 100", "USD", ["US100"]),
+        ("Copper", "USD", []),
+    ],
+)
+def test_positions_of_traders_count_only_for_their_market(market, currency, about):
+    others = [
+        Instrument(symbol="SILVER", asset_class="metal"),
+        Instrument(symbol="XNGUSD", asset_class="energy"),
+        Instrument(symbol="US500", asset_class="index"),
+    ]
+    title = f"CFTC {market} Non-Commercial Net Positions"
+    bets = event(title, currency=currency, importance="medium")
+    instruments = [GOLD, OIL, EURUSD, GBPUSD, US100, DE40, UK100, FER, NVDA, *others]
+    assert [i.symbol for i in instruments if agenda.lists(i, bets)] == about
+
+
+def test_the_day_is_that_of_the_reader():
+    late = event("Late", hours=8.5)  # 20:30 UTC on 23 December is the 24th in Karachi
+    night = NOON.replace(hour=20)  # 01:00 on the 24th there
+    assert titles(chosen(GOLD, [late], zone="Asia/Karachi").today) == []
+    assert titles(chosen(GOLD, [late], zone="Asia/Karachi").next[0]) == ["Late"]
+    assert titles(chosen(GOLD, [late], night, "Asia/Karachi").today) == ["Late"]
+    assert titles(chosen(GOLD, [late]).today) == ["Late"]
+
+
+def test_a_whole_day_is_the_same_date_everywhere():
+    def whole(title, hours):
+        return event(title, hours=hours, whole_day=True)
+
+    events_ = [whole("Yesterday", -36), whole("Today", -12), whole("Tomorrow", 12)]
+    for zone in ("UTC", "Asia/Karachi", "America/New_York"):
+        assert titles(chosen(GOLD, events_, zone=zone).today) == ["Today"]
 
 
 @pytest.mark.parametrize(
@@ -100,6 +255,20 @@ def test_only_what_is_rarely_luck_is_told():
     assert by_luck(5, 5) == pytest.approx(0.0625)
     assert by_luck(9, 10) < 0.03
     assert by_luck(10, 14) > 0.1
+
+
+def test_a_neighbour_without_a_country_is_known_by_its_title():
+    dax = Instrument(symbol="DE40", asset_class="index")
+    found = [agenda.lists(dax, event(f"{who} CPI m/m", currency="EUR")) for who in
+        ("German", "Belgian", "Dutch", "French")]  # fmt: skip
+    assert found == [True, False, False, False]
+    assert agenda.lists(dax, event("Main Refinancing Rate", currency="EUR"))
+
+
+def test_a_share_without_an_exchange_in_its_name_is_american():
+    visa = Instrument(symbol="V", asset_class="stock")
+    assert (visa.country, visa.currencies) == (None, {"USD"})
+    assert Instrument(symbol="SHOP.TO", asset_class="stock").currencies == {"USD", "CAD"}
 
 
 async def test_a_missing_forecast_and_a_double_entry(database):
@@ -200,7 +369,9 @@ async def test_the_windows_can_ask(database, db_config):
                 break
             await asyncio.sleep(0.05)
         found = (await client.get("/calendar/agenda", params={"symbol": "GOLD"})).json()
-        assert [found["last"][0]["id"], found["next"][0]["id"]] == ["v1", "v2"]
+        assert "v2" in [e["id"] for m in found["next"] for e in m]
+        unknown = {"symbol": "GOLD", "timezone": "Mars/Olympus"}
+        assert (await client.get("/calendar/agenda", params=unknown)).status_code == 422
         start = (now - timedelta(days=9)).isoformat()
         marks = await client.get("/calendar/marks", params={"symbol": "GOLD", "start": start})
         assert [e["id"] for e in marks.json()] == ["v1", "v2"]

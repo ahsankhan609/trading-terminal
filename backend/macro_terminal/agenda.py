@@ -2,8 +2,9 @@
 
 import re
 from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from itertools import groupby
+from zoneinfo import ZoneInfo
 
 import asyncpg
 from pydantic import BaseModel
@@ -11,19 +12,82 @@ from pydantic import BaseModel
 from .events import Event, between
 
 CURRENCIES = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY"}
-# Indices of other countries, by the start of the names that brokers use.
+# Indices of other countries, by the start of the names that brokers use. EU is the whole euro area.
 INDICES = {
-    "EUR": ("DE", "GER", "EU", "STOXX", "F40", "FR", "ES", "IT", "NETH"),
-    "GBP": ("UK",),
-    "JPY": ("JP",),
-    "CHF": ("SWI", "CH2"),
-    "CAD": ("CA6",),
-    "AUD": ("AU",),
-    "CNY": ("CHINA", "CN", "HK"),
+    "DE": ("DE", "GER"),
+    "EU": ("EU", "STOXX"),
+    "FR": ("F40", "FR"),
+    "ES": ("ES",),
+    "IT": ("IT",),
+    "NL": ("NETH",),
+    "GB": ("UK",),
+    "JP": ("JP",),
+    "CH": ("SWI", "CH2"),
+    "CA": ("CA6",),
+    "AU": ("AU",),
+    "CN": ("CHINA", "CN"),
+    "HK": ("HK",),
+}
+# Shares of other countries, by the end of their name at IC Markets.
+SHARES = {
+    "MAD": "ES",
+    "ETR": "DE",
+    "PAR": "FR",
+    "AMS": "NL",
+    "IT": "IT",
+    "BR": "BE",
+    "HE": "FI",
+    "VI": "AT",
+    "LSE": "GB",
+    "SWX": "CH",
+    "TO": "CA",
+    "V": "CA",
+    "TSE": "JP",
+    "HK": "HK",
+    "DK": "DK",
+    "OL": "NO",
+    "PL": "PL",
+    "AD": "AE",
+    "DU": "AE",
+}
+EURO = {"DE", "FR", "ES", "IT", "NL", "BE", "FI", "AT"}
+# The currency of a country, where the calendar has it. Hong Kong moves with China.
+MONEY = dict.fromkeys(EURO | {"EU"}, "EUR") | {
+    "GB": "GBP",
+    "JP": "JPY",
+    "CH": "CHF",
+    "CA": "CAD",
+    "AU": "AUD",
+    "CN": "CNY",
+    "HK": "CNY",
+}
+# Forex Factory names no country, only its titles do.
+ADJECTIVES = {
+    "German": "DE",
+    "French": "FR",
+    "Italian": "IT",
+    "Spanish": "ES",
+    "Dutch": "NL",
+    "Belgian": "BE",
+    "Finnish": "FI",
+    "Austrian": "AT",
+    "Greek": "GR",
+    "Irish": "IE",
+    "Portuguese": "PT",
 }
 ENERGY = re.compile(r"\b(EIA|OPEC|Baker Hughes|Crude Oil|Natural Gas)\b")
+# Bets of large traders on one market. They say little about any other.
+POSITIONS = re.compile(r"CFTC (.+) Non-Commercial Net Positions")
+MARKETS = {
+    "Gold": ("GOLD", "XAUUSD"),
+    "Silver": ("SILVER", "XAGUSD"),
+    "Crude Oil": ("BRENT", "XBRUSD", "WTI", "XTIUSD"),
+    "Natural Gas": ("XNGUSD",),
+    "S&P 500": ("US500",),
+    "Nasdaq 100": ("US100", "USTEC"),
+}
 
-BEFORE = timedelta(days=8)
+BEFORE = timedelta(days=2)  # today began less than this ago, in every time zone
 AHEAD = timedelta(days=15)
 CLOSED_AHEAD = timedelta(days=3)  # on a Friday, the holiday of the Monday after it is known
 DAY = timedelta(days=1)
@@ -54,21 +118,29 @@ class Instrument(BaseModel):
     is_reference: bool = False
 
     @property
+    def country(self) -> str | None:
+        """Where an index or a share is at home, when that is not the United States."""
+        if self.asset_class == "index":
+            return next((c for c, s in INDICES.items() if self.symbol.startswith(s)), None)
+        if self.asset_class in ("stock", "fund"):
+            _, dot, exchange = self.symbol.rpartition(".")
+            return SHARES.get(exchange) if dot else None
+        return None
+
+    @property
     def currencies(self) -> set[str]:
         if self.asset_class == "fx":
             return {self.symbol[:3], self.symbol[3:6]} & CURRENCIES
-        own = set()
-        if self.asset_class == "index":
-            own = {c for c, starts in INDICES.items() if self.symbol.startswith(starts)}
+        own = {MONEY[self.country]} if self.country in MONEY else set()
         return {"USD"} | own  # American figures move everything
 
 
 class Agenda(BaseModel):
-    """What stands in the header of an instrument. Each is one moment, its main event first."""
+    """What stands in the header of an instrument."""
 
-    last: list[Event] = []
-    next: list[Event] = []
-    closed: list[Event] = []
+    today: list[Event] = []  # all of today by time, what is over too
+    next: list[list[Event]] = []  # one moment for each currency that is done for today
+    closed: list[Event] = []  # one moment, its main event first
 
 
 async def instruments(db: asyncpg.Pool, symbol: str | None = None) -> list[Instrument]:
@@ -93,16 +165,52 @@ def moves(instrument: Instrument, event: Event) -> bool:
     return event.currency in instrument.currencies
 
 
+def lists(instrument: Instrument, event: Event) -> bool:
+    """Whether the header of the instrument shows this event. It shows more than what `moves`."""
+    if event.kind == "earnings":
+        return instrument.symbol in event.symbols
+    if event.kind in ("holiday", "market") or event.importance not in ("high", "medium"):
+        return False
+    if ENERGY.search(event.title) and instrument.asset_class != "energy":
+        return False
+    if found := POSITIONS.fullmatch(event.title):
+        return _bets_on(instrument, found[1])
+    if event.currency not in instrument.currencies:
+        return False
+    if instrument.country and event.currency == "USD":
+        return event.importance == "high"  # abroad, only the big American figures count
+    if instrument.country in EURO and event.currency == "EUR":
+        return _of_home(instrument.country, event)
+    return True
+
+
+def _bets_on(instrument: Instrument, market: str) -> bool:
+    if market in CURRENCIES:
+        return instrument.asset_class == "fx" and market in instrument.currencies
+    return instrument.symbol in MARKETS.get(market, ())
+
+
+def _of_home(country: str, event: Event) -> bool:
+    """Whether a euro event is of this country or of the whole area, not of a neighbour."""
+    if event.countries:
+        return bool({country, "EU"} & set(event.countries))
+    return ADJECTIVES.get(event.title.partition(" ")[0], country) == country
+
+
 def closes(instrument: Instrument, event: Event) -> bool:
     """Whether the event is a reason that the instrument trades less, or not at all."""
-    kind, foreign = instrument.asset_class, len(instrument.currencies) > 1
-    american = kind in ("stock", "fund") or (
-        kind == "index" and not instrument.is_reference and not foreign
+    kind, country = instrument.asset_class, instrument.country
+    american = not country and (
+        kind in ("stock", "fund") or (kind == "index" and not instrument.is_reference)
     )
     if event.kind == "market":
         return american
     if event.kind != "holiday" or american or kind == "crypto":
         return False
+    if country and country != "EU":  # the exchange rests only on the holidays of its country
+        return country in event.countries
+    if country:
+        return event.currency == "EUR"
     return event.currency in instrument.currencies
 
 
@@ -123,24 +231,40 @@ def moments(events: Iterable[Event]) -> list[list[Event]]:
     return [sorted(group, key=_rank) for _, group in groupby(ordered, key=lambda e: e.at)]
 
 
-def choose(instrument: Instrument, events: list[Event], now: datetime) -> Agenda:
-    moving = [e for e in events if moves(instrument, e)]
-    over = moments(e for e in moving if e.at <= now and e.actual)
-    coming = moments(e for e in moving if ends(e) > now and not e.actual)
+def _day(event: Event, zone: tzinfo) -> date:
+    """The day on which the reader sees it. A whole day is the same date everywhere."""
+    return (event.at if event.whole_day else event.at.astimezone(zone)).date()
+
+
+def choose(instrument: Instrument, events: list[Event], now: datetime, zone: tzinfo) -> Agenda:
+    def order(e: Event) -> tuple[datetime, bool, bool, int]:
+        return e.at, instrument.country not in e.countries, e.currency == "USD", _rank(e)
+
+    today = now.astimezone(zone).date()
+    listed = sorted((e for e in events if lists(instrument, e)), key=order)
+    now_on = [e for e in listed if _day(e, zone) == today]
+    busy = {e.currency for e in now_on if ends(e) > now and not e.actual}
+    later = [e for e in listed if _day(e, zone) > today and ends(e) > now and not e.actual]
+    coming = [
+        moments(own)[0]
+        for currency in instrument.currencies - busy
+        if (own := [e for e in later if e.currency == currency])
+    ]
     closed = moments(
         e for e in events if closes(instrument, e) and e.at - CLOSED_AHEAD <= now < ends(e)
     )
     return Agenda(
-        last=over[-1] if over else [],
-        next=coming[0] if coming else [],
+        today=now_on,
+        next=sorted(coming, key=lambda moment: order(moment[0])),
         closed=closed[0] if closed else [],
     )
 
 
-async def agenda(db: asyncpg.Pool, instrument: Instrument) -> Agenda:
+async def agenda(db: asyncpg.Pool, instrument: Instrument, timezone: str) -> Agenda:
     now = datetime.now(UTC)
-    events = await between(db, now - BEFORE, now + AHEAD, sorted(instrument.currencies))
-    return choose(instrument, events, now)
+    currencies = sorted(instrument.currencies)
+    events = await between(db, now - BEFORE, now + AHEAD, currencies, medium=True)
+    return choose(instrument, events, now, ZoneInfo(timezone))
 
 
 async def marks(db: asyncpg.Pool, instrument: Instrument, start: datetime) -> list[Event]:

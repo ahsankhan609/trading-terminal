@@ -14,11 +14,13 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 - The indices are predicted from data of their own country: its market, branches, fear index, yields, bonds, currency, and the dates of its central bank, jobs and inflation, with a small group of American facts beside them. In the tests since 2013, the chances of both LightGBM models are clearly better than before, and those of Logistic the same. No model beats the usual direction.
 - Older predictions of indices outside the US say that they were made from American data. The models compete anew.
+- The header of an instrument lists all important events of today for its own currencies, of high and medium importance, instead of one last and one next event. When a currency has nothing left today, its next event is shown. EURUSD shows EUR and USD, UK100 shows GBP, and DE40 shows Germany and the euro area. Indices and shares outside the US show only the American events of high importance.
 
 ### Fixed
 
 - Yahoo repeats the last close as the opening price of some indices, such as UK100. The models no longer take it for a real opening.
 
+- Shares outside the US, such as FER.MAD, are no longer taken for American ones: they have the events and holidays of their own country.
 ## [0.5.3] - 2026-12-27
 
 Three models now predict the shares of the Nasdaq 100 and 21 stock indices for 1 to 3 trading days, on a page of their own and as triangles on the charts. It is a trial to look at, not something to trade on: in the tests, no model beat the simple rule "the usual direction".

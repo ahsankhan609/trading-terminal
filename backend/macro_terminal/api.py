@@ -870,9 +870,11 @@ def create_app(
         return CalendarPage(events=found, problem=calendar.problem)
 
     @app.get("/calendar/agenda")
-    async def instrument_agenda(symbol: str) -> agenda.Agenda:
-        """The last and the next important event, and why it may be closed."""
-        return await agenda.agenda(database.pool, await instrument_of(symbol))
+    async def instrument_agenda(symbol: str, timezone: str = "UTC") -> agenda.Agenda:
+        """What happens today, what comes after it, and why the market may be closed."""
+        if timezone not in available_timezones():
+            raise HTTPException(422, "Unknown time zone.")
+        return await agenda.agenda(database.pool, await instrument_of(symbol), timezone)
 
     @app.get("/calendar/marks")
     async def chart_marks(symbol: str, start: AwareDatetime) -> list[events.Event]:

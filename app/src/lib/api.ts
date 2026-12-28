@@ -223,8 +223,15 @@ export type CalendarEvent = {
   symbols: string[];
 };
 
-/** What stands in the header of an instrument. Each is one moment, its main event first. */
-export type Agenda = { last: CalendarEvent[]; next: CalendarEvent[]; closed: CalendarEvent[] };
+/** What stands in the header of an instrument. */
+export type Agenda = {
+  /** All of today's events of its currencies by time, those already over included. */
+  today: CalendarEvent[];
+  /** For each currency with nothing left today, its next coming moment, the main event first. */
+  next: CalendarEvent[][];
+  /** Why the market may be closed. */
+  closed: CalendarEvent[];
+};
 
 /** What an AI model can do, and what it did today. */
 export type AiModel = {
@@ -783,7 +790,8 @@ export const api = {
   stopAnalysis: (topic: string) => request<Analysis>("POST", "/analyst/stop", { topic }),
   ai: () => request<AiPage>("GET", "/ai"),
   askAnalyst: (topic: string, question: string) => request<Analysis>("POST", "/analyst/questions", { topic, question }),
-  agenda: (symbol: string) => request<Agenda>("GET", `/calendar/agenda?symbol=${encodeURIComponent(symbol)}`),
+  agenda: (symbol: string, timezone: string) =>
+    request<Agenda>("GET", `/calendar/agenda?symbol=${encodeURIComponent(symbol)}&timezone=${encodeURIComponent(timezone)}`),
   /** The important events for a chart of this instrument, the oldest first. */
   chartEvents: (symbol: string, start: Date) =>
     request<CalendarEvent[]>("GET", `/calendar/marks?${new URLSearchParams({ symbol, start: start.toISOString() })}`),

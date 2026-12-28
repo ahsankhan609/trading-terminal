@@ -232,6 +232,30 @@ async def test_details_show_the_past_and_how_prices_moved(database):
     assert await events.details(database.pool, "x") is None
 
 
+async def test_medium_events_only_when_they_are_asked_for(database):
+    for number, level in enumerate(("high", "moderate", "low"), 1):
+        await add(database, number, NOW, name=level)
+        await database.pool.execute(
+            "UPDATE calendar_events SET importance = $2 WHERE id = $1", number, level
+        )
+    for number, level in enumerate(("high", "medium", "low"), 1):
+        await database.pool.execute(
+            "INSERT INTO econ_events (id, source, event_time, currency, title, impact)"
+            " OVERRIDING SYSTEM VALUE VALUES ($1, 'forexfactory', $2, 'GBP', $3, $3)",
+            number,
+            NOW,
+            level,
+        )
+    span = database.pool, NOW, NOW + timedelta(hours=1)
+
+    async def found(*currencies, **more):
+        return sorted(e.id for e in await events.between(*span, *currencies, **more))
+
+    assert await found(["USD", "GBP"]) == ["f1", "v1"]
+    assert await found(["USD", "GBP"], medium=True) == ["f1", "f2", "v1", "v2"]
+    assert len(await found()) == 6
+
+
 async def test_the_screen_gets_its_events(database, db_config):
     day = datetime.combine(NOW.date(), time(), UTC)
     for number, country in ((1, "DE"), (2, "FR")):

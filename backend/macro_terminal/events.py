@@ -249,19 +249,28 @@ def _join_holidays(events: list[Event]) -> list[Event]:
 
 
 async def between(
-    db: asyncpg.Pool, start: datetime, end: datetime, important: list[str] | None = None
+    db: asyncpg.Pool,
+    start: datetime,
+    end: datetime,
+    important: list[str] | None = None,
+    medium: bool = False,
 ) -> list[Event]:
     """Everything in the calendar between two times, the earliest first.
 
-    With currencies, only their events of high importance and their holidays.
+    With currencies, only their events of high importance and their holidays, and with `medium`
+    those of medium importance too.
     """
+    # MetaTrader calls medium "moderate".
+    theirs = ["high", "moderate"] if medium else ["high"]
+    others = ["high", "medium"] if medium else ["high"]
     values = await db.fetch(
         f"{VALUES} WHERE v.event_time >= $1 AND v.event_time < $2 AND v.gone_at IS NULL"
         " AND ($3::text[] IS NULL OR (e.currency = ANY($3)"
-        "  AND (e.importance = 'high' OR e.type = 'holiday')))",
+        "  AND (e.importance = ANY($4::text[]) OR e.type = 'holiday')))",
         start,
         end,
         important,
+        theirs,
     )
     # Its names are different, so an event counts as the same when currency and minute are.
     factory = await db.fetch(
@@ -269,10 +278,11 @@ async def between(
         " AND event_time < $2 AND impact <> 'holiday' AND gone_at IS NULL AND NOT EXISTS ("
         "  SELECT FROM calendar_values v JOIN calendar_events e ON e.id = v.event_id"
         "  WHERE v.event_time = x.event_time AND e.currency = x.currency AND v.gone_at IS NULL)"
-        " AND ($3::text[] IS NULL OR (currency = ANY($3) AND impact = 'high'))",
+        " AND ($3::text[] IS NULL OR (currency = ANY($3) AND impact = ANY($4::text[])))",
         start,
         end,
         important,
+        others,
     )
     # A date can move, so the newest copy that has a quarter counts.
     earnings = await db.fetch(

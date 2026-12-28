@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { type Agenda, api, type CalendarEvent } from "@/lib/api";
+import { formatTime } from "@/lib/time";
 
 const DAY = 24 * 3600_000;
 
@@ -21,6 +22,9 @@ export const nameOfDay = (day: Day, weekday: "long" | "short" = "long") =>
 
 /** The day in which an event is listed. Whole days are the same date everywhere. */
 export const dayOfEvent = (event: CalendarEvent, timezone: string) => dayOf(event.at, event.whole_day ? "UTC" : timezone);
+
+/** "18:30" */
+export const timeOf = (iso: string, timezone: string) => formatTime(iso, timezone).split(", ").at(-1)!;
 
 /** "2 d 4 h", "3 h 05 min" or "4:09" */
 export function countdown(milliseconds: number) {
@@ -55,21 +59,35 @@ export function onAskedEvent(run: (asked: AskedEvent) => void) {
 
 const LATER = 5 * 60_000; // an entry can also be over without a change in the calendar
 
-/** The last and the next important event of an instrument, and why it may be closed. */
-export function useAgenda(symbol: string, version: number | undefined): Agenda | null {
-  const [state, setState] = useState<{ symbol: string; agenda: Agenda } | null>(null);
+/** When the day changes in this zone, if that is within `LATER`. */
+function midnight(now: number, timezone: string) {
+  const today = dayOf(now, timezone);
+  // Every zone's midnight is on a whole minute. Looking at each one also holds when the clocks change.
+  for (let at = now - (now % 60_000) + 60_000; at <= now + LATER; at += 60_000) if (dayOf(at, timezone) !== today) return at;
+  return Infinity;
+}
+
+/** Today's and the next important events of an instrument, and why it may be closed. */
+export function useAgenda(symbol: string, version: number | undefined, timezone: string): Agenda | null {
+  const [state, setState] = useState<{ key: string; agenda: Agenda } | null>(null);
+  const key = `${symbol} ${timezone}`;
   useEffect(() => {
     let stale = false;
     let timer: number;
     async function load() {
-      let wait = LATER;
+      let wait: number;
       try {
-        const agenda = await api.agenda(symbol);
+        const asked = Date.now(); // an event that passes while the answer is on its way still wakes it
+        const agenda = await api.agenda(symbol, timezone);
         if (stale) return;
-        setState({ symbol, agenda });
-        const next = agenda.next[0];
-        const left = next && !next.whole_day ? Date.parse(next.at) - Date.now() : LATER;
-        wait = Math.max(1000, Math.min(LATER, left + 1000));
+        setState({ key, agenda });
+        const coming = [...agenda.today, ...agenda.next.flat()]
+          .filter((event) => !event.whole_day)
+          .map((event) => Date.parse(event.at))
+          .filter((at) => at > asked);
+        const now = Date.now();
+        const wake = Math.min(...coming, midnight(now, timezone));
+        wait = Math.max(1000, Math.min(LATER, wake - now + 1000));
       } catch {
         wait = 5000; // the lines from before stay until the backend answers again
       }
@@ -80,8 +98,8 @@ export function useAgenda(symbol: string, version: number | undefined): Agenda |
       stale = true;
       clearTimeout(timer);
     };
-  }, [symbol, version]);
-  return state?.symbol === symbol ? state.agenda : null;
+  }, [key, symbol, version, timezone]);
+  return state?.key === key ? state.agenda : null;
 }
 
 /** The events of some days. They are asked for again when `version` changes. */
