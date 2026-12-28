@@ -14,7 +14,7 @@ from .events import Event, between
 CURRENCIES = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY"}
 # Indices of other countries, by the start of the names that brokers use. EU is the whole euro area.
 INDICES = {
-    "DE": ("DE", "GER"),
+    "DE": ("DE", "GER", "MidDE", "TecDE"),
     "EU": ("EU", "STOXX"),
     "FR": ("F40", "FR"),
     "ES": ("ES",),
@@ -27,6 +27,9 @@ INDICES = {
     "AU": ("AU",),
     "CN": ("CHINA", "CN"),
     "HK": ("HK",),
+    "SE": ("SE",),
+    "NO": ("NOR",),
+    "ZA": ("SA",),
 }
 # Shares of other countries, by the end of their name at IC Markets.
 SHARES = {

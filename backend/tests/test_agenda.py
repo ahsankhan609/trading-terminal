@@ -7,7 +7,7 @@ import pytest
 from conftest import TOKEN
 from test_events import add
 
-from macro_terminal import agenda, events
+from macro_terminal import agenda, events, study
 from macro_terminal.agenda import Instrument
 from macro_terminal.api import create_app
 from macro_terminal.calendar_alerts import CalendarAlerts, by_luck
@@ -263,6 +263,14 @@ def test_a_neighbour_without_a_country_is_known_by_its_title():
         ("German", "Belgian", "Dutch", "French")]  # fmt: skip
     assert found == [True, False, False, False]
     assert agenda.lists(dax, event("Main Refinancing Rate", currency="EUR"))
+
+
+def test_only_american_indices_are_taken_for_american():
+    home = {s: Instrument(symbol=s, asset_class="index").country for s, _, _ in study.INDICES}
+    assert {s for s, country in home.items() if country is None} == {
+        "USTEC", "US500", "US30", "US2000"}  # fmt: skip
+    assert (home["MidDE50"], home["TecDE30"]) == ("DE", "DE")
+    assert (home["SE30"], home["NOR25"], home["SA40"]) == ("SE", "NO", "ZA")
 
 
 def test_a_share_without_an_exchange_in_its_name_is_american():
