@@ -17,7 +17,7 @@ from .candles import ICMARKETS_CLOCK, utc_to_server
 from .charts import Bar, Timeframe, step
 
 Values = NDArray[np.float64]
-LONG = ("1d", "1w", "1mo")
+LONG = ("1d", "1w", "1mo", "3mo", "6mo", "12mo")
 
 
 class Candles:

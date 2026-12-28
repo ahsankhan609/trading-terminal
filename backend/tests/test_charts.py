@@ -1,6 +1,7 @@
 """Chart data, against a real but temporary database."""
 
-from datetime import UTC, datetime, timedelta
+import calendar
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
@@ -8,7 +9,7 @@ from conftest import TOKEN
 
 from macro_terminal import charts, history
 from macro_terminal.api import create_app
-from macro_terminal.candles import Candle
+from macro_terminal.candles import ICMARKETS_CLOCK, Candle, server_to_utc
 from macro_terminal.history import Series
 from macro_terminal.prices import Loader
 
@@ -77,7 +78,7 @@ async def test_longer_candles_are_put_together(database, gold):
     del hours[0]  # like gold, which opens an hour after midnight
     await history.save(database.pool, gold._replace(timeframe="1h"), hours)
     start = int(START.timestamp())
-    for timeframe, size in {"2h": 2, "6h": 6, "12h": 12}.items():
+    for timeframe, size in {"2h": 2, "3h": 3, "6h": 6, "12h": 12}.items():
         found = await bars(database, gold, timeframe, None, 1000)
         assert [b.time for b in found] == [start + i * size * 3600 for i in range(72 // size)]
         assert found[1][1:] == (size, 2 * size - 0.5, size - 0.5, 2 * size - 0.75, size)
@@ -86,6 +87,128 @@ async def test_longer_candles_are_put_together(database, gold):
             before = datetime.fromtimestamp(found[-1].time, UTC)
             page = await bars(database, gold, timeframe, before, limit)
             assert page == found[-1 - limit : -1]
+
+
+async def test_candles_of_45_minutes(database, gold):
+    quarters = [
+        Candle(START + i * 15 * MINUTE, i, i + 0.5, i - 0.5, i + 0.25, 1, None) for i in range(12)
+    ]
+    await history.save(database.pool, gold._replace(timeframe="15m"), quarters)
+    start = int(START.timestamp())
+    found = await bars(database, gold, "45m", None, 100)
+    assert [b.time for b in found] == [start + i * 2700 for i in range(4)]
+    assert found[1][1:] == (3, 5.5, 2.5, 5.25, 3)
+    before = datetime.fromtimestamp(found[-1].time, UTC)
+    assert await bars(database, gold, "45m", before, 2) == found[1:3]
+
+
+def on_broker_clock(day):
+    """When the broker's day opens: on the evening before in UTC."""
+    return server_to_utc(calendar.timegm(day.timetuple()), ICMARKETS_CLOCK)
+
+
+def weekdays(first, last, price=0):
+    """One daily candle for each, with prices that tell the days apart."""
+    days = (first + timedelta(days=i) for i in range((last - first).days + 1))
+    return [
+        Candle(on_broker_clock(d), p, p + 0.5, p - 0.5, p + 0.25, 1, None)
+        for d in days
+        if d.weekday() < 5
+        for p in [price + (d - date(2020, 1, 1)).days]
+    ]
+
+
+def by_calendar(candles, months):
+    """What the candles of so many months have to be."""
+    groups = {}
+    for c in candles:
+        day = (c.ts + timedelta(hours=12)).date()
+        groups.setdefault((day.year, (day.month - 1) // months), []).append(c)
+    return [
+        (
+            int(on_broker_clock(date(year, part * months + 1, 1)).timestamp()),
+            g[0].open,
+            max(c.high for c in g),
+            min(c.low for c in g),
+            g[-1].close,
+            len(g),
+        )
+        for (year, part), g in groups.items()
+    ]
+
+
+async def pages(database, series, timeframe, limit):
+    """All candles, loaded as a chart that is scrolled back does."""
+    found, before = [], None
+    while page := await bars(database, series, timeframe, before, limit):
+        found = page + found
+        before = datetime.fromtimestamp(page[0].time, UTC)
+        assert len(found) < 1000
+    return found
+
+
+@pytest.mark.parametrize(("timeframe", "months"), [("3mo", 3), ("6mo", 6), ("12mo", 12)])
+async def test_quarters_half_years_and_years(database, gold, timeframe, months):
+    daily = gold._replace(timeframe="1d")
+    days = weekdays(date(2022, 1, 3), date(2026, 5, 29))
+    await history.save(database.pool, daily, days, complete=True)
+    expected = by_calendar(days, months)
+    found = await bars(database, daily, timeframe, None, 1000)
+    assert found == expected
+    # A year begins on the evening before in UTC.
+    assert datetime.fromtimestamp(found[-1].time, UTC).year == 2025 or months != 12
+    for limit in (1, 2, 3, 100):
+        assert await bars(database, daily, timeframe, None, limit) == expected[-limit:]
+        assert await pages(database, daily, timeframe, limit) == expected
+
+
+@pytest.mark.parametrize("first", [date(2025, 2, 20), date(2025, 3, 20), date(2025, 1, 20)])
+async def test_a_first_quarter_that_began_late_is_left_out(database, gold, first):
+    daily = gold._replace(timeframe="1d")
+    days = weekdays(first, date(2025, 12, 31))
+    await history.save(database.pool, daily, days, complete=True)
+    expected = by_calendar(days, 3)[1:]
+    assert await bars(database, daily, "3mo", None, 100) == expected
+    assert await pages(database, daily, "3mo", 2) == expected
+
+
+async def test_quarters_continue_with_the_older_source(database, gold):
+    """The quarter in which the main source starts comes wholly from the older one."""
+    db = database.pool
+    old_id = await db.fetchval("SELECT id FROM instruments WHERE symbol = 'GOLD.MQ'")
+    main = gold._replace(timeframe="1d")
+    new = weekdays(date(2025, 3, 20), date(2025, 12, 31))
+    old = weekdays(date(2024, 1, 2), date(2025, 8, 29), price=10_000)
+    await history.save(db, main, new, complete=True)
+    await history.save(db, main._replace(instrument_id=old_id), old, complete=True)
+    before_april = [c for c in old if c.ts < on_broker_clock(date(2025, 4, 1))]
+    expected = by_calendar(before_april, 3) + by_calendar(new, 3)[1:]
+    row = await db.fetchrow("SELECT * FROM instruments WHERE id = $1", gold.instrument_id)
+    page = await charts.page(db, row, "3mo", None, 100)
+    assert page.bars == expected
+    assert page.older == [charts.Older(source="MetaQuotes", until=page.bars[5].time)]
+    for limit in (1, 2, 3, 4, 5):
+        assert await pages(database, main, "3mo", limit) == expected
+
+
+async def test_an_indicator_on_quarters(database, gold, db_config):
+    days = weekdays(date(2022, 1, 3), date(2025, 12, 31))
+    await history.save(database.pool, gold._replace(timeframe="1d"), days, complete=True)
+    closes = [bar[4] for bar in by_calendar(days, 3)]
+    app = create_app(db_config)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test", headers=AUTH
+        ) as client,
+    ):
+        while (await client.get("/health")).json()["state"] != "connected":
+            pass
+        params = {"symbol": "GOLD", "timeframe": "3mo", "length": 4, "limit": 5}
+        answer = await client.get("/indicators/sma", params=params)
+    assert answer.status_code == 200, answer.text
+    (line,) = answer.json()["lines"].values()
+    assert line == pytest.approx([sum(closes[i - 3 : i + 1]) / 4 for i in range(-5 + 16, 16)])
 
 
 async def test_the_newest_candle_follows_the_minutes(database, gold):
@@ -102,6 +225,8 @@ async def test_the_newest_candle_follows_the_minutes(database, gold):
     assert last[1:] == (0, 9.5, -2, 9.25, 10)
     (month,) = await bars(database, gold, "1mo", None, 10)
     assert month[1:5] == (1, 9.5, -2, 9.25)
+    (quarter,) = await bars(database, gold, "3mo", None, 10)
+    assert quarter[1:5] == (1, 9.5, -2, 9.25)
 
     older = await bars(database, gold, "1d", START + MINUTE, 10)
     assert older[-1][1:] == (0, 3, -2, 1, 2), "an older page is shown as it is stored"
@@ -175,6 +300,12 @@ async def test_years_before_come_from_the_older_source(database, gold):
         ("2026-11-30T22:00", "1mo", "fx", "2026-12-31T22:00"),
         ("2026-10-31T21:00", "1mo", "fx", "2026-11-30T22:00"),  # the clocks change in between
         ("2027-01-01T05:00", "1mo", "fx", "2027-01-29T22:00"),  # it ends on a Sunday
+        ("2026-12-24T14:15", "45m", "metal", "2026-12-24T15:00"),
+        ("2026-12-24T13:00", "3h", "metal", "2026-12-24T16:00"),
+        ("2026-09-30T21:00", "3mo", "fx", "2026-12-31T22:00"),
+        ("2026-12-31T22:00", "6mo", "fx", "2027-06-30T21:00"),
+        ("2025-12-31T22:00", "12mo", "fx", "2026-12-31T22:00"),
+        ("2026-12-31T22:00", "12mo", "fx", "2027-12-31T22:00"),
     ],
 )
 def test_when_a_candle_closes(start, timeframe, asset_class, end):

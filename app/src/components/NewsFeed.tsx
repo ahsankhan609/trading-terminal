@@ -450,7 +450,8 @@ function Row({ item, now, active, moves, onAdd, onOpen }: RowProps) {
 
 type DetailsProps = { id: number; onClose: () => void } & Pick<Props, "instruments" | "live" | "timezone" | "onAdd">;
 
-function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsProps) {
+/** One item with everything about it, also on the Sentiment screen. */
+export function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsProps) {
   const [story, setStory] = useState<Story | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);

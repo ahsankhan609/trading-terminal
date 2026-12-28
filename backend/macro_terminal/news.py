@@ -705,6 +705,7 @@ class Filter(BaseModel):
     full_text: bool = False  # the whole article is here
     saved: bool = False  # by the user
     search: str = ""
+    ids: list[int] | None = None  # only these items
 
     def sql(self, n: str, first: int) -> tuple[str, list]:
         """The conditions for the item `n`, and what belongs to the numbers from `first` on."""
@@ -750,6 +751,8 @@ class Filter(BaseModel):
             add(f"{n}.crypto")
         if self.full_text:
             add(WHOLE.replace("n.", f"{n}."))
+        if self.ids is not None:
+            add(f"{n}.id = ANY({{}}::bigint[])", self.ids)
         if self.saved:
             add(f"{n}.saved_at IS NOT NULL")
         if text := self.search.strip():

@@ -5,10 +5,10 @@ import { api } from "@/lib/api";
  * This keeps a copy in the database, so that they are in the backups, and another browser shows the same.
  */
 const NAMES = new Set([
-  "last-instrument", "prediction-goal", "explain-language", "news-language", "charts:tabs", "charts:page", "indicators", "drawing-bar", "chart-news", "chart-events", "chart-predictions", "news:scope", "news:moves", "news:seen",
+  "last-instrument", "chart-favourites", "prediction-goal", "explain-language", "news-language", "charts:tabs", "charts:page", "indicators", "drawing-bar", "chart-news", "chart-events", "chart-predictions", "news:scope", "news:moves", "news:seen", "sentiment:scope",
   "related-news-open", "translate-to", "calendar:impacts", "macro:report-symbols", "price-history-open",
 ]);
-const GROUPS = ["indicators:", "chart-timeframe:"];
+const GROUPS = ["indicators:"];
 const SEEN = "choices:at"; // the newest change in the database that this browser knows
 const EVERY = 3000;
 const LATEST = 1500; // the pages do not wait longer for them

@@ -421,6 +421,12 @@ export type NewsFilter = {
   search?: string;
 };
 
+/** A news item on the Sentiment screen, with the price before it for each of its symbols. */
+export type Rated = Headline & { prices: (number | null)[]; price_times: (string | null)[] };
+export type SentimentFilter = { everything?: boolean; symbol?: string; against?: boolean };
+/** Different stories of the last 24 hours about one instrument. */
+export type MoodCount = { symbol: string; good: number; bad: number; neutral: number };
+
 /** An instrument outside the watchlist with much more news than usual. */
 export type Talked = { symbol: string; name: string; asset_class: string; today: number; usual: number; mood: number | null };
 export type NewNews = { watchlist: number; all: number; crypto: number };
@@ -438,7 +444,8 @@ export type NewsSource = {
 };
 
 export type Timeframe =
-  | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "1h" | "2h" | "4h" | "6h" | "12h" | "1d" | "1w" | "1mo";
+  | "1m" | "2m" | "3m" | "5m" | "10m" | "15m" | "30m" | "45m" | "1h" | "2h" | "3h" | "4h" | "6h" | "12h"
+  | "1d" | "1w" | "1mo" | "3mo" | "6mo" | "12mo";
 
 /** Start in seconds since 1970, open, high, low, close, volume. */
 export type Bar = [time: number, open: number, high: number, low: number, close: number, volume: number | null];
@@ -740,6 +747,12 @@ export const api = {
     if (filter.moves === false) query.set("moves", "false");
     return request<Headline[]>("GET", `/news?${query}`);
   },
+  sentiment: (filter: SentimentFilter, limit: number, before?: number) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    for (const [key, value] of Object.entries({ ...filter, before })) if (value) query.set(key, String(value));
+    return request<Rated[]>("GET", `/sentiment?${query}`);
+  },
+  sentimentMoods: () => request<MoodCount[]>("GET", "/sentiment/moods"),
   /** How much came to each tab since the time it was looked at. */
   newNews: (seen: Record<keyof NewNews, string>, moves: boolean) =>
     request<NewNews>("GET", `/news/new?${new URLSearchParams({ watchlist: seen.watchlist, everything: seen.all, crypto: seen.crypto, moves: String(moves) })}`),

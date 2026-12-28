@@ -22,7 +22,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 ![Charts: four linked charts in one tab](docs/charts.png)
 
-- 15 timeframes from 1 minute to 1 month, with up to four linked charts in a tab, and layouts that can be saved.
+- 20 timeframes from 1 minute to 12 months in a menu with search and favourites, with up to four linked charts in a tab, and layouts that can be saved.
 - Indicators: SMA, EMA, Bollinger Bands, VWAP, Ichimoku Cloud, RSI, MACD and ATR.
 - Drawings: trend lines, channels, Fibonacci, anchored VWAP, text, measure, and volume profiles with delta, value area and point of control.
 - News and economic results are marked on the candles.
@@ -86,7 +86,7 @@ It runs on Windows only, because MetaTrader 5 does. API keys are free, optional,
 | --- | --- |
 | `/` | The markets |
 | `/charts` | The charts as a screen, at first with Nvidia, and then with the last tabs |
-| `/news`, `/calendar`, `/macro`, `/predictions`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
+| `/news`, `/sentiment`, `/calendar`, `/macro`, `/predictions`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
 | `/chart/GOLD` | The same charts in a browser tab of their own, with gold on top |
 | `/instrument/GOLD` | The page of an instrument. `?broker` is added when it is not in the watchlist |
 

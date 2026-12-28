@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ### Added
 
+- A Sentiment screen: how good or bad each news item is, what the price did after it, and the good and bad stories of 24 hours for each instrument. A switch shows only news after which the price went the other way.
+- A "Chart interval" menu for the timeframes, with a search and favourites that stay above the chart. New are 45m, 3h, 3M, 6M and 12M.
 - A Charts screen in the menu. It opens with Nvidia the first time, and after that with your last tabs. They are the same as in the chart window. What is typed into the bar at the top opens there as a chart.
 - A click on the logo opens the home page.
 - "What the news means": an opened news item shows how good or bad the event itself is, what each price may do, and both in one sentence, such as "Bad news, but the price may rise". In English or Urdu. The mouse on a sentiment arrow shows the same sentence.
@@ -14,13 +16,14 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ### Changed
 
+- A chart always opens with daily candles, instead of the timeframe the instrument was seen in the last time. Open tabs and saved layouts keep theirs.
 - The header of an instrument lists all important events of today for its own currencies, of high and medium importance, instead of one last and one next event. When a currency has nothing left today, its next event is shown. EURUSD shows EUR and USD, UK100 shows GBP, and DE40 shows Germany and the euro area. Indices and shares outside the US show only the American events of high importance.
 - The indices are predicted from data of their own country: its market, branches, fear index, yields, bonds, currency, and the dates of its central bank, jobs and inflation, with a small group of American facts beside them. In the tests since 2013, the chances of both LightGBM models are clearly better than before, and those of Logistic the same. No model beats the usual direction.
 - Older predictions of indices outside the US say that they were made from American data. The models compete anew.
 
 ### Fixed
 
-- Shares outside the US, such as FER.MAD, are no longer taken for American ones: they have the events and holidays of their own country.
+- Shares outside the US, such as FER.MAD, and the indices MidDE50, TecDE30, SE30, NOR25 and SA40 are no longer taken for American ones: they have the events and holidays of their own country.
 - Yahoo repeats the last close as the opening price of some indices, such as UK100. The models no longer take it for a real opening.
 
 ## [0.5.3] - 2026-12-27

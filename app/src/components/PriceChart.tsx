@@ -42,7 +42,7 @@ function timeLabel(shown: number, timeframe: Timeframe) {
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: "UTC", // the time is already moved to the right zone
     weekday: long && timeframe !== "1d" ? undefined : "short",
-    day: timeframe === "1mo" ? undefined : "2-digit",
+    day: secondsOf(timeframe) >= secondsOf("1mo") ? undefined : "2-digit",
     month: "short",
     year: "numeric",
     ...(!long && { hour: "2-digit", minute: "2-digit" }),

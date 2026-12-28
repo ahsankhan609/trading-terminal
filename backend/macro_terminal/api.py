@@ -64,6 +64,7 @@ from . import (
     logbook,
     macro,
     macro_report,
+    mood_page,
     moods,
     mt5,
     news,
@@ -781,6 +782,27 @@ def create_app(
             search=search,
         )
         return await news.headlines(database.pool, wanted, before=before, limit=limit)
+
+    @app.get("/sentiment")
+    async def list_sentiment(
+        everything: bool = False,
+        symbol: str | None = None,
+        against: bool = False,
+        before: int | None = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    ) -> list[mood_page.Rated]:
+        return await mood_page.rated(
+            database.pool,
+            everything=everything,
+            symbol=symbol,
+            against=prices.snapshot().quotes if against else None,
+            before=before,
+            limit=limit,
+        )
+
+    @app.get("/sentiment/moods")
+    async def sentiment_moods() -> list[mood_page.Mood]:
+        return await mood_page.moods(database.pool)
 
     @app.get("/news/new")
     async def new_news(

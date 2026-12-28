@@ -34,6 +34,7 @@ async def test_the_page_carries_the_token_and_the_api_still_needs_it(browser):
         "/instrument/SPCX.NAS-24?broker",
         "/news/12",
         "/macro/figures/cpi",
+        "/sentiment",
     ],
 )
 async def test_each_screen_has_an_address(browser, path):

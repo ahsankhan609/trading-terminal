@@ -361,7 +361,7 @@ const FRAMES: { id: FrameId; label: string }[] = [
   { id: "months", label: "Months" },
 ];
 
-/** On which timeframes it is shown. There is only one of days, weeks and months. */
+/** On which timeframes it is shown. Days, weeks and months have no range: 3M to 12M count as months. */
 function Visibility({ shape, onChange }: Pick<Props, "shape" | "onChange">) {
   const frames = shape.frames ?? ALL_FRAMES;
   const change = (id: FrameId, part: object) => onChange({ ...shape, frames: { ...frames, [id]: { ...frames[id], ...part } } });

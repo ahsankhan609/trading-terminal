@@ -26,6 +26,7 @@ SCREENS = (
     "markets",
     "charts",
     "news",
+    "sentiment",
     "calendar",
     "macro",
     "predictions",

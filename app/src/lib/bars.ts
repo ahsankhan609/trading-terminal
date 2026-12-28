@@ -8,17 +8,52 @@ export const TIMEFRAMES: { id: Timeframe; label: string; seconds: number }[] = [
   { id: "10m", label: "10m", seconds: 600 },
   { id: "15m", label: "15m", seconds: 900 },
   { id: "30m", label: "30m", seconds: 1800 },
+  { id: "45m", label: "45m", seconds: 2700 },
   { id: "1h", label: "1h", seconds: 3600 },
   { id: "2h", label: "2h", seconds: 2 * 3600 },
+  { id: "3h", label: "3h", seconds: 3 * 3600 },
   { id: "4h", label: "4h", seconds: 4 * 3600 },
   { id: "6h", label: "6h", seconds: 6 * 3600 },
   { id: "12h", label: "12h", seconds: 12 * 3600 },
   { id: "1d", label: "1D", seconds: 86400 },
   { id: "1w", label: "1W", seconds: 7 * 86400 },
   { id: "1mo", label: "1M", seconds: 31 * 86400 },
+  { id: "3mo", label: "3M", seconds: 92 * 86400 },
+  { id: "6mo", label: "6M", seconds: 184 * 86400 },
+  { id: "12mo", label: "12M", seconds: 366 * 86400 },
 ];
 
 export const secondsOf = (timeframe: Timeframe) => TIMEFRAMES.find((t) => t.id === timeframe)!.seconds;
+
+/** How many months a candle has, or 0 when it is measured in time. */
+const monthsOf = (timeframe: Timeframe) => (timeframe.endsWith("mo") ? parseInt(timeframe) : 0);
+
+const UNITS: [RegExp, { seconds?: number; months?: number }][] = [
+  [/^(m|min|mins|minute|minutes)$/i, { seconds: 60 }],
+  [/^(h|hr|hrs|hour|hours)$/i, { seconds: 3600 }],
+  [/^(d|day|days)$/i, { seconds: 86400 }],
+  [/^(w|wk|week|weeks)$/i, { seconds: 7 * 86400 }],
+  [/^(mo|mon|month|months)$/i, { months: 1 }],
+  [/^(y|yr|year|years)$/i, { months: 12 }],
+];
+
+/**
+ * The timeframes that a search means, the best one first. A number alone is in minutes, "1m" is a minute and
+ * "1M" a month. A number alone also finds the labels that start with it.
+ */
+export function findTimeframes(query: string) {
+  if (!query.trim()) return TIMEFRAMES;
+  const [, digits = "", word = ""] = /^\s*(\d*)\s*([a-z]*)\s*$/i.exec(query) ?? [];
+  if (!digits && !word) return [];
+  const count = digits ? Number(digits) : 1;
+  const unit = word === "M" ? { months: 1 } : word ? UNITS.find(([names]) => names.test(word))?.[1] : { seconds: 60 };
+  if (!unit) return [];
+  const exact = TIMEFRAMES.filter((t) =>
+    unit.months ? monthsOf(t.id) === count * unit.months : !monthsOf(t.id) && t.seconds === count * unit.seconds!,
+  );
+  const starting = word ? [] : TIMEFRAMES.filter((t) => t.label.startsWith(digits) && !exact.includes(t));
+  return [...exact, ...starting];
+}
 
 /**
  * Turns the start of a candle into the time written below it. The chart has no time zones: it reads
@@ -67,7 +102,8 @@ export function withPrice(last: Bar, price: number, time: number, seconds: numbe
   }
   // Longer candles start on the broker's clock, so those wait for the database.
   if (seconds > 3600) return null;
-  return [Math.floor(time / seconds) * seconds, price, price, price, price, null];
+  // Counted from the last candle: 45 minutes on the broker's clock do not fit the hours of UTC.
+  return [start + Math.floor((time - start) / seconds) * seconds, price, price, price, price, null];
 }
 
 /**

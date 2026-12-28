@@ -14,9 +14,9 @@ import { type Drawing, PriceChart } from "@/components/PriceChart";
 import { AddIndicator } from "@/components/StudyList";
 import { SymbolPicker } from "@/components/SymbolPicker";
 import { TickPrice } from "@/components/TickPrice";
+import { TimeframeMenu } from "@/components/TimeframeMenu";
 import { Shapes } from "@/components/Shapes";
 import { api, type Indicator, type Instrument, type Live, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
-import { TIMEFRAMES } from "@/lib/bars";
 import { chartPath, onBack, show } from "@/lib/address";
 import { applyLook } from "@/lib/look";
 import { changeToday, changeTone, formatPercent, formatPoints, formatPrice, SOURCE_TEXT, stateText } from "@/lib/quotes";
@@ -197,22 +197,7 @@ export function ChartTabs({ page = false, live, instruments: given, timezone, fo
             onPick={known((symbol) => changeCell(shown.key, cell.key, { symbol }))}
           />
           <div className="flex shrink-0 items-center gap-1 px-1.5 pb-1.5">
-            <div role="group" aria-label="Timeframe" className="flex min-w-0 gap-0.5 overflow-x-auto">
-              {TIMEFRAMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={t.id === cell.timeframe}
-                  onClick={() => changeCell(shown.key, cell.key, { timeframe: t.id })}
-                  className={cn(
-                    "h-8 min-w-8 shrink-0 px-1.5 hover:bg-muted",
-                    t.id === cell.timeframe && "bg-selected font-semibold text-primary hover:bg-selected",
-                  )}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <TimeframeMenu value={cell.timeframe} onPick={(timeframe) => changeCell(shown.key, cell.key, { timeframe })} />
             <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />
             <Indicators symbol={cell.symbol} indicators={indicators} studies={cell.studies} onStudies={(studies) => changeCell(shown.key, cell.key, { studies })} />
             <button

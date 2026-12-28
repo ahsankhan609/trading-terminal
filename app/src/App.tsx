@@ -26,6 +26,7 @@ import { NewsFeed } from "@/components/NewsFeed";
 import type { AskedChart } from "@/chart/tabs";
 import { ChartTabs } from "@/screens/ChartWindow";
 import { Predictions } from "@/screens/Predictions";
+import { Sentiment } from "@/screens/Sentiment";
 import { Planned } from "@/screens/Planned";
 import { Settings, type Tab, TABS } from "@/screens/Settings";
 import { Startup } from "@/screens/Startup";
@@ -179,6 +180,12 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
     showInstrument(symbol);
   }
 
+  /** Puts an instrument of IC Markets in the watchlist, from the news. */
+  async function addBrokers(symbol: string) {
+    await api.addInstrument({ symbol, source: "icmarkets" });
+    setInstruments(await api.instruments());
+  }
+
   /** From the bar at the top: on the Charts screen as a chart, and everywhere else on Markets. */
   function showInstrument(symbol: string) {
     if (screen === "charts") return setAskedChart({ symbol });
@@ -245,11 +252,10 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
                 timezone={settings.timezone ?? systemTimezone}
                 off={settings.news_off}
                 onOff={async (news_off) => setSettings(await api.saveSettings({ news_off }))}
-                onAdd={async (symbol) => {
-                  await api.addInstrument({ symbol, source: "icmarkets" });
-                  setInstruments(await api.instruments());
-                }}
+                onAdd={addBrokers}
               />
+            ) : screen === "sentiment" ? (
+              <Sentiment instruments={instruments} live={live} timezone={settings.timezone ?? systemTimezone} onAdd={addBrokers} />
             ) : screen === "calendar" ? (
               <Calendar version={live?.calendar} timezone={settings.timezone ?? systemTimezone} asked={asked} onShown={eventShown} />
             ) : screen === "macro" ? (
