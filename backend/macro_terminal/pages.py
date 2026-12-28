@@ -24,6 +24,7 @@ HOSTS = {"localhost", "127.0.0.1"}
 MARK = "<head>"
 SCREENS = (
     "markets",
+    "charts",
     "news",
     "calendar",
     "macro",

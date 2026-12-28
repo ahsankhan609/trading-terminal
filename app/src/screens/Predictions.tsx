@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { Shapes } from "@/components/Shapes";
-import { api } from "@/lib/api";
+import { api, type Quote } from "@/lib/api";
 import { useLoaded } from "@/lib/macro";
 import { type Goal, METHODS } from "@/lib/predictions";
 import { LanguageContext, Segments, useLanguage } from "@/screens/macro/parts";
@@ -36,11 +36,12 @@ type Props = {
   part: string;
   onPart: (part: string) => void;
   version: number | undefined;
+  quotes: Quote[];
   timezone: string;
 };
 
 /** What three models say about the next days, and how often they were right. */
-export function Predictions({ part, onPart, version, timezone }: Props) {
+export function Predictions({ part, onPart, version, quotes, timezone }: Props) {
   const [language, setLanguage] = useLanguage();
   const [goal, setGoal] = useState(savedGoal);
   const [tests, setTests] = useState(false);
@@ -70,7 +71,7 @@ export function Predictions({ part, onPart, version, timezone }: Props) {
         </div>
         {error && <p role="alert" className="surface px-3 py-1.5 text-destructive">{error}</p>}
         <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto rounded-lg pb-2">
-          {open !== null ? <Opened id={open} {...shared} onBack={() => onPart(from)} timezone={timezone} />
+          {open !== null ? <Opened id={open} {...shared} onBack={() => onPart(from)} onOpen={(id) => onPart(`${id}`)} quotes={quotes} timezone={timezone} />
             : !data ? !error && <div className="surface p-4"><Shapes label="Loading the predictions." /></div>
             : tab === "history" ? <History {...shared} onOpen={show} symbols={data.rows.map((r) => r.symbol)} tests={tests} onTests={setTests} />
             : tab === "contest" ? <Contest {...shared} testing={data.state.testing} />

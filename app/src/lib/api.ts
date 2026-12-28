@@ -1,4 +1,4 @@
-import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, Similar } from "@/lib/predictions";
+import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, PredictionPath, Similar } from "@/lib/predictions";
 import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -779,6 +779,7 @@ export const api = {
   prediction: (id: number) => request<OpenedPrediction>("GET", `/predictions/${id}`),
   similarPredictions: (id: number, { ahead, against, method }: Goal) =>
     request<Similar[]>("GET", `/predictions/${id}/similar?${new URLSearchParams({ ahead: `${ahead}`, against: `${against}`, method: `${method}` })}`),
+  predictionPath: (id: number, method: number) => request<PredictionPath>("GET", `/predictions/${id}/path?method=${method}`),
   savePredictionNote: (id: number, note: string) => request<void>("PUT", `/predictions/${id}/note`, { note }),
   macroReports: () => request<ListedReport[]>("GET", "/macro/reports"),
   macroReport: (id: number) => request<Report>("GET", `/macro/reports/${id}`),

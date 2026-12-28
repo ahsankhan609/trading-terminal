@@ -1,7 +1,7 @@
 import { type ComponentProps, memo, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "@/chart/link";
 import type { Study } from "@/chart/studies";
-import { activeCell, type Cell, gridOf, nameOf, shownCells, type Tab, useTabs } from "@/chart/tabs";
+import { activeCell, type AskedChart, type Cell, gridOf, nameOf, shownCells, type Tab, useTabs } from "@/chart/tabs";
 import type { Tool } from "@/chart/tools";
 import { lookOf, useDrawings } from "@/chart/useDrawings";
 import { Toolbar } from "@/components/ChartTools";
@@ -15,7 +15,7 @@ import { AddIndicator } from "@/components/StudyList";
 import { SymbolPicker } from "@/components/SymbolPicker";
 import { TickPrice } from "@/components/TickPrice";
 import { Shapes } from "@/components/Shapes";
-import { api, type Indicator, type Instrument, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
+import { api, type Indicator, type Instrument, type Live, onOtherWindow, type Quote, type Settings, useLive } from "@/lib/api";
 import { TIMEFRAMES } from "@/lib/bars";
 import { chartPath, onBack, show } from "@/lib/address";
 import { applyLook } from "@/lib/look";
@@ -25,38 +25,34 @@ import { cn } from "@/lib/utils";
 
 const NEWS = "chart-news"; // whether the news is shown on the charts
 const EVENTS = "chart-events";
+const OPENED = "charts:page"; // the page of the charts was opened before
+const START = "NVDA.NAS";
 const KEPT = 4; // tabs that stay as they were while another one is on screen
 
 /** The same object while nothing in it changes, so that the charts are not made again. */
-function useSame<T>(): [T | null, (next: T) => void] {
-  const [value, setValue] = useState<T | null>(null);
-  return [value, useCallback((next: T) => setValue((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)), [])];
+function useSame<T>(value: T): T {
+  const kept = useRef(value);
+  if (kept.current !== value && JSON.stringify(kept.current) !== JSON.stringify(value)) kept.current = value;
+  return kept.current;
 }
 
-/** The charts, in a window of their own: tabs with one to four charts each. */
+/** The charts in a window of their own. */
 export function ChartWindow({ symbol: first }: { symbol: string | null }) {
-  const tabs = useTabs(first);
-  const { shown, changeCell, activate, openChart } = tabs;
-  const cell = shown && activeCell(shown);
-  const symbol = cell?.symbol;
-  useEffect(() => {
-    document.title = symbol ? `${symbol} chart · Macro Terminal` : "Charts · Macro Terminal";
-    show(symbol ? chartPath(symbol) : "/chart", "replace");
-  }, [symbol]);
-  useEffect(() => onBack((page) => page.kind === "chart" && page.symbol && openChart(page.symbol)), [openChart]);
-  const live = useLive(cell?.symbol ?? "");
-  const [instruments, setInstruments] = useSame<Instrument[]>();
-  const [settings, setSettings] = useSame<Settings>();
-  const [indicators, setIndicators] = useSame<Indicator[]>();
+  const [asked, setAsked] = useState<AskedChart | null>(first ? { symbol: first, address: true } : null);
+  const [symbol, setSymbol] = useState("");
+  const live = useLive(symbol);
+  const [instruments, setInstruments] = useState<Instrument[]>();
+  const [settings, setSettings] = useState<Settings>();
   const [error, setError] = useState("");
   const [focus, toggleFocus] = useFocusMode();
-  const [news, setNews] = useState(() => localStorage.getItem(NEWS) !== "false");
-  const [events, setEvents] = useState(() => localStorage.getItem(EVENTS) !== "false");
-  const [calls, setCalls] = useCallChoice();
-  const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
-  const onTool = useCallback((tool: Tool | null) => {
-    setDrawing((d) => ({ ...d, tool, hidden: tool ? false : d.hidden }));
+  useEffect(() => {
+    document.title = symbol ? `${symbol} chart · Macro Terminal` : "Charts · Macro Terminal";
+  }, [symbol]);
+  const shows = useCallback((next: string) => {
+    setSymbol(next);
+    show(next ? chartPath(next) : "/chart", "replace");
   }, []);
+  useEffect(() => onBack((page) => page.kind === "chart" && page.symbol && setAsked({ symbol: page.symbol, address: true })), []);
 
   useEffect(() => {
     let timer: number;
@@ -64,12 +60,11 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
     async function load() {
       clearTimeout(timer);
       try {
-        const [list, saved, known] = await Promise.all([api.instruments(), api.settings(), api.indicators()]);
+        const [list, saved] = await Promise.all([api.instruments(), api.settings()]);
         if (stopped) return;
         applyLook(saved);
         setInstruments(list);
         setSettings(saved);
-        setIndicators(known);
         setError("");
       } catch (e) {
         if (stopped) return;
@@ -84,10 +79,88 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
       clearTimeout(timer);
       ignore();
     };
-  }, [setInstruments, setSettings, setIndicators]);
+  }, []);
+
+  if (!instruments || !settings) return error ? <p className="p-4">{error}</p> : <Shapes kind="cards" className="p-2" />;
+  return (
+    <main className="relative h-full p-1.5">
+      {focus && <LeaveFocus onClick={toggleFocus} />}
+      <ChartTabs
+        {...{ live, instruments, focus, asked }} timezone={settings.timezone ?? systemTimezone} onFocus={toggleFocus} onAsked={() => setAsked(null)}
+        onSymbol={shows} onAdded={async () => setInstruments(await api.instruments())}
+      />
+    </main>
+  );
+}
+
+type Props = {
+  /** A screen of the main window, and not a window of its own. */
+  page?: boolean;
+  live: Live | null;
+  instruments: Instrument[];
+  timezone: string;
+  focus: boolean;
+  onFocus: () => void;
+  /** A chart to show, until `onAsked` says that it is there. */
+  asked: AskedChart | null;
+  onAsked: () => void;
+  /** The active chart is of another instrument now. */
+  onSymbol: (symbol: string) => void;
+  /** Something came into the watchlist: the instruments have to be read again. */
+  onAdded: () => Promise<void>;
+};
+
+/** Tabs with one to four charts each. The page and the window have the same ones. */
+export function ChartTabs({ page = false, live, instruments: given, timezone, focus, onFocus, asked, onAsked, onSymbol, onAdded }: Props) {
+  const instruments = useSame(given);
+  const tabs = useTabs(!page);
+  const { shown, changeCell, activate, openChart } = tabs;
+  const cell = shown && activeCell(shown);
+  const symbol = cell?.symbol;
+  useEffect(() => onSymbol(symbol ?? ""), [onSymbol, symbol]);
+  // Without an address, the page opens with this share the first time and when there is no tab. After that, with the last tabs.
+  const [empty] = useState(page && !asked && (tabs.tabs.length === 0 || !localStorage.getItem(OPENED)));
+  useEffect(() => {
+    if (!empty) return;
+    localStorage.setItem(OPENED, "true");
+    const start = instruments.find((i) => i.symbol.startsWith(START)) ?? instruments[0];
+    if (start) openChart({ symbol: start.symbol });
+  }, [empty, openChart]);
+  useEffect(() => {
+    if (!asked) return;
+    openChart(asked);
+    onAsked();
+  }, [asked, onAsked, openChart]);
+  const [indicators, setIndicators] = useState<Indicator[]>();
+  const [error, setError] = useState("");
+  const [news, setNews] = useState(() => localStorage.getItem(NEWS) !== "false");
+  const [events, setEvents] = useState(() => localStorage.getItem(EVENTS) !== "false");
+  const [calls, setCalls] = useCallChoice();
+  const [drawing, setDrawing] = useState<Drawing>({ tool: null, magnet: false, hidden: false });
+  const onTool = useCallback((tool: Tool | null) => {
+    setDrawing((d) => ({ ...d, tool, hidden: tool ? false : d.hidden }));
+  }, []);
+
+  useEffect(() => {
+    let timer: number;
+    let stopped = false;
+    const load = () => api.indicators().then(
+      (known) => !stopped && setIndicators(known),
+      (e: Error) => {
+        if (stopped) return;
+        setError(e.message);
+        timer = window.setTimeout(load, 1000);
+      },
+    );
+    void load();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
 
   // An address typed by hand can have small letters.
-  const typed = instruments && symbol && !instruments.some((i) => i.symbol === symbol)
+  const typed = symbol && !instruments.some((i) => i.symbol === symbol)
     ? instruments.find((i) => i.symbol.toUpperCase() === symbol.toUpperCase())?.symbol : undefined;
   useEffect(() => {
     if (typed && shown && cell) changeCell(shown.key, cell.key, { symbol: typed });
@@ -99,18 +172,16 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
     recent.current = [shown.key, ...recent.current.filter((k) => k !== shown.key)].slice(0, KEPT);
   }
 
-  if (!instruments || !settings || !indicators) return error ? <p className="p-4">{error}</p> : <Shapes kind="cards" className="p-2" />;
-  const timezone = settings.timezone ?? systemTimezone;
+  if (!indicators) return error ? <p className="p-4">{error}</p> : <Shapes kind="cards" className="p-2" />;
 
   /** A new instrument is added to the watchlist first, and has to be known before its chart opens. */
   const known = (use: (symbol: string) => void) => async (symbol: string) => {
-    if (!instruments.some((i) => i.symbol === symbol)) setInstruments(await api.instruments());
+    if (!instruments.some((i) => i.symbol === symbol)) await onAdded();
     use(symbol);
   };
   const instrument = instruments.find((i) => i.symbol === cell?.symbol);
   return (
-    <div className="relative flex h-full flex-col gap-1.5 p-1.5">
-      {focus && <LeaveFocus onClick={toggleFocus} />}
+    <div className="flex h-full flex-col gap-1.5">
       {/* In focus mode the bars are only hidden, so that they keep what is open in them. */}
       <div className={cn("flex shrink-0 gap-1", focus && "hidden")}>
         <TabStrip tabs={tabs.tabs} shown={shown?.key} onShow={tabs.show} onClose={tabs.close} onMove={tabs.move} />
@@ -180,7 +251,7 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
               onSaved={(name) => tabs.rename(shown.key, name)}
               onDeleted={tabs.forget}
             />
-            <button type="button" title={`Focus mode: only the charts (${FOCUS_KEYS})`} onClick={toggleFocus} className="bar-button">
+            <button type="button" title={`Focus mode: only the charts (${FOCUS_KEYS})`} onClick={onFocus} className="bar-button">
               <FocusIcon />
               <span className="max-[1100px]:sr-only">Focus</span>
             </button>
@@ -190,7 +261,7 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
             <div className={cn("flex min-h-0", focus && "hidden")}>
               <DrawingTools key={cell.symbol} symbol={cell.symbol} drawing={drawing} onDrawing={setDrawing} onTool={onTool} />
             </div>
-            <main className="relative min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1">
               {tabs.tabs
                 .filter((t) => recent.current.includes(t.key))
                 .map((t) => (
@@ -206,11 +277,11 @@ export function ChartWindow({ symbol: first }: { symbol: string | null }) {
                     {...{ instruments, indicators, timezone, drawing, news, events, calls, onTool, changeCell, activate }}
                   />
                 ))}
-            </main>
+            </div>
           </div>
         </>
       ) : (
-        <p className="surface p-4">No chart is open. Click + to open one, or “open chart” in the main window.</p>
+        <p className="surface p-4">No chart is open. Click + to open one.</p>
       )}
     </div>
   );

@@ -6,21 +6,23 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ### Added
 
+- A Charts screen in the menu. It opens with Nvidia the first time, and after that with your last tabs. They are the same as in the chart window. What is typed into the bar at the top opens there as a chart.
 - A click on the logo opens the home page.
 - "What the news means": an opened news item shows how good or bad the event itself is, what each price may do, and both in one sentence, such as "Bad news, but the price may rise". In English or Urdu. The mouse on a sentiment arrow shows the same sentence.
 - FinBERT, a free model for financial news, reads the headlines on this computer, new ones and those of the last 30 days. It needs no key. Its 438 MB are loaded once.
+- The chart of a prediction goes on until now, and its newest candle moves with the live price when the instrument is in the watchlist. The ranges of all earlier predictions stay as dashed lines, with a green or red mark for each: did the price stay inside? A click on a day shows what was said, what came, or how it stands now.
 
 ### Changed
 
+- The header of an instrument lists all important events of today for its own currencies, of high and medium importance, instead of one last and one next event. When a currency has nothing left today, its next event is shown. EURUSD shows EUR and USD, UK100 shows GBP, and DE40 shows Germany and the euro area. Indices and shares outside the US show only the American events of high importance.
 - The indices are predicted from data of their own country: its market, branches, fear index, yields, bonds, currency, and the dates of its central bank, jobs and inflation, with a small group of American facts beside them. In the tests since 2013, the chances of both LightGBM models are clearly better than before, and those of Logistic the same. No model beats the usual direction.
 - Older predictions of indices outside the US say that they were made from American data. The models compete anew.
-- The header of an instrument lists all important events of today for its own currencies, of high and medium importance, instead of one last and one next event. When a currency has nothing left today, its next event is shown. EURUSD shows EUR and USD, UK100 shows GBP, and DE40 shows Germany and the euro area. Indices and shares outside the US show only the American events of high importance.
 
 ### Fixed
 
+- Shares outside the US, such as FER.MAD, are no longer taken for American ones: they have the events and holidays of their own country.
 - Yahoo repeats the last close as the opening price of some indices, such as UK100. The models no longer take it for a real opening.
 
-- Shares outside the US, such as FER.MAD, are no longer taken for American ones: they have the events and holidays of their own country.
 ## [0.5.3] - 2026-12-27
 
 Three models now predict the shares of the Nasdaq 100 and 21 stock indices for 1 to 3 trading days, on a page of their own and as triangles on the charts. It is a trial to look at, not something to trade on: in the tests, no model beat the simple rule "the usual direction".

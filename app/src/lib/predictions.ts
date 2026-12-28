@@ -69,9 +69,13 @@ export type OpenedPrediction = {
   facts: SeenFact[];
   groups: Record<string, Words>;
   more: { news?: number; mood?: number; earnings?: string };
-  bars: { day: string; open: number; high: number; low: number; close: number }[];
   note: string;
 };
+/** What one model said at the end of one day, for the chart of a prediction. */
+export type Step = Pick<Prediction, "id" | "day" | "live" | "close" | "said" | "results">;
+export type DayBar = { day: string; open: number; high: number; low: number; close: number };
+/** The candles from before a prediction until now. With a symbol of the watchlist they are the broker's, and have live prices. */
+export type PredictionPath = { symbol: string | null; bars: DayBar[]; trail: Step[] };
 export type Similar = { of: "instrument" | "all"; rows: number; days: number; live: number; right: number | null; move: number | null };
 
 /** What the models said at the end of one day, for the chart of the instrument. */

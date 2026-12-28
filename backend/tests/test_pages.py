@@ -27,7 +27,14 @@ async def test_the_page_carries_the_token_and_the_api_still_needs_it(browser):
 
 
 @pytest.mark.parametrize(
-    "path", ["/chart/GOLD", "/instrument/SPCX.NAS-24?broker", "/news/12", "/macro/figures/cpi"]
+    "path",
+    [
+        "/chart/GOLD",
+        "/charts/NVDA.NAS",
+        "/instrument/SPCX.NAS-24?broker",
+        "/news/12",
+        "/macro/figures/cpi",
+    ],
 )
 async def test_each_screen_has_an_address(browser, path):
     answer = await browser.get(path)

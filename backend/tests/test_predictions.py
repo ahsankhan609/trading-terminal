@@ -25,7 +25,7 @@ from macro_terminal.predictions import PastTests, Predictions, Workers
 from macro_terminal.study_home import FACTS as FACT_SETS
 from macro_terminal.study_home import HOMES, INDEX_FACTS, SHARE_FACTS, SOURCES, load, table
 from macro_terminal.study_learn import METHODS, columns
-from macro_terminal.study_markets import AMERICA, FRANKFURT
+from macro_terminal.study_markets import AMERICA, FRANKFURT, Market
 from macro_terminal.study_models import Trees
 from macro_terminal.study_words import FACTS, Seen
 
@@ -43,6 +43,18 @@ def small_models(monkeypatch):
     monkeypatch.setattr(study_backtest, "FIRST_LOGISTIC", first)
     monkeypatch.setattr(study_worker, "FIRST_TEST", LAST.year - 1)
     monkeypatch.setattr(study_worker, "SHOWN_SINCE", LAST.year)
+
+
+@pytest.fixture(autouse=True)
+def before_the_next_session(monkeypatch):
+    """While a market is open, no prediction can be made. The tests have to pass at every hour."""
+    real = Market.opening
+
+    def opening(market, day):
+        running = real(market, day) <= datetime.now(UTC) < market.ready(day)
+        return market.ready(day) if running else real(market, day)
+
+    monkeypatch.setattr(Market, "opening", opening)
 
 
 def weekdays(until, years=5):
@@ -320,7 +332,6 @@ async def test_past_years(db, database, learned, said):
     assert opened.row.live is False
     assert len(opened.why) == 18 and all(len(w.reasons) == 5 for w in opened.why)
     assert len(opened.facts) == len(facts.NAMES)
-    assert opened.bars[-1].day >= late.day
     alike = await study_page.similar(pool, late.id, 1, True, 2)
     assert [s.of for s in alike] == ["instrument", "all"]
     assert alike[0].rows <= alike[1].rows
@@ -342,6 +353,49 @@ async def test_past_years(db, database, learned, said):
         "a live one replaces a test"
     )
     assert (await study_page.calls(pool, "GOLD", 1)).kind is None
+
+
+async def test_the_chart_of_a_prediction(db, database, learned, said):
+    pool = database.pool
+    await study_worker.daily(db, STARTED)
+    first = await db.fetchrow(
+        "SELECT m.id, m.day, m.close, m.series_id FROM study_moments m"
+        " JOIN study_series s ON s.id = m.series_id WHERE s.symbol = 'S01'"
+    )
+    day = await another_day(db)
+    await study_worker.daily(db, STARTED)
+
+    # Without live prices: the daily candles, until the newest one.
+    path = await study_page.path(pool, first["id"], 2)
+    assert path.symbol is None
+    assert path.bars[-1].day == day
+    assert path.bars[0].day >= first["day"] - study_page.BEFORE
+    assert path.trail[0].id == first["id"]
+    assert [s.ahead for s in path.trail[0].said] == [1, 2, 3]
+    assert {(s.method, s.against) for s in path.trail[0].said} == {(2, False)}
+    assert [r.day for r in path.trail[0].results] == [day]
+    assert await study_page.path(pool, 999_999, 2) is None
+
+    # The broker's candles alone, when it has live prices and the same share.
+    await add_to_watchlist(db, "S01.NAS-24", "S01.NAS-24")
+    assert (await study_page.path(pool, first["id"], 2)).symbol is None, "not loaded yet"
+    await db.execute(
+        "INSERT INTO candles (instrument_id, timeframe, ts, bid_open, bid_high, bid_low, bid_close)"
+        " SELECT i.id, '1d', (p.day - 1) + time '22:00' AT TIME ZONE 'UTC',"
+        "  p.close, p.close, p.close, p.close * 1.001"
+        " FROM study_prices p, instruments i WHERE p.series_id = $1 AND i.symbol = 'S01.NAS-24'"
+        " AND p.day > $2",
+        *(first["series_id"], first["day"] - timedelta(days=20)),
+    )
+    path = await study_page.path(pool, first["id"], 2)
+    assert path.symbol == "S01.NAS-24"
+    assert path.bars[-1].day == day
+    found = next(b for b in path.bars if b.day == first["day"])
+    assert found.close == pytest.approx(first["close"] * 1.001)
+
+    # After a split, the broker's old candles have other prices than the prediction.
+    await db.execute("UPDATE candles SET bid_close = bid_close / 2")
+    assert (await study_page.path(pool, first["id"], 2)).symbol is None
 
 
 async def add_to_watchlist(db, symbol, broker_symbol):
@@ -406,6 +460,9 @@ async def test_the_addresses_of_the_page(db, db_config, learned, said):
         saved = await client.put(f"/predictions/{id}/note", json={"note": "Mine"})
         assert saved.status_code == 200
         assert (await get(f"/{id}"))["note"] == "Mine"
+        assert (await get(f"/{id}/path?method=2"))["trail"][-1]["id"] == id
+        await get(f"/{id}/path?method=4", 422)
+        await get("/999999/path?method=2", 404)
 
         await add_to_watchlist(db, "S01", "S01.NAS")
         assert len((await get("/chart?symbol=S01&ahead=3"))["calls"]) == 1

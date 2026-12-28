@@ -85,8 +85,9 @@ It runs on Windows only, because MetaTrader 5 does. API keys are free, optional,
 | Address | Shows |
 | --- | --- |
 | `/` | The markets |
+| `/charts` | The charts as a screen, at first with Nvidia, and then with the last tabs |
 | `/news`, `/calendar`, `/macro`, `/predictions`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
-| `/chart/GOLD` | The charts, with gold on top |
+| `/chart/GOLD` | The same charts in a browser tab of their own, with gold on top |
 | `/instrument/GOLD` | The page of an instrument. `?broker` is added when it is not in the watchlist |
 
 ## Privacy and security

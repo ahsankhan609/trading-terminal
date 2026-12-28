@@ -1,5 +1,6 @@
 export const SCREENS = [
   { id: "markets", name: "Markets", code: "MKT" },
+  { id: "charts", name: "Charts", code: "CHART" },
   { id: "news", name: "News", code: "NEWS" },
   { id: "calendar", name: "Calendar", code: "CAL" },
   { id: "macro", name: "Macro", code: "MACRO" },

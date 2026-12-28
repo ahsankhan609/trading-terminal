@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 /** Simple line drawings on a grid of 24 by 24. */
 const ICONS: Partial<Record<ScreenId, string>> = {
   markets: "M6 3v3M6 15v3M4 6h4v9H4zM17 6v3M17 17v4M15 9h4v8h-4z",
+  charts: "M4 4v16h16M8 9v2M8 15v2M7 11h2v4H7zM13 6v2M13 13v2M12 8h2v5h-2zM18 5v1.5M18 11v2M17 6.5h2V11h-2z",
   news: "M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M7.5 9h6M7.5 12.5h6M7.5 16h3",
   calendar: "M4 6h16v14H4zM4 10.5h16M8 3.5V7M16 3.5V7M8 14h2M14 14h2M8 17h2",
   macro: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-6.5 5.5-6.5 12.5 0 18M12 3c6.5 5.5 6.5 12.5 0 18",

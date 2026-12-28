@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+import { api, type Quote } from "@/lib/api";
 import { dayText, useLoaded, type Words } from "@/lib/macro";
 import {
   changeText, chanceText, type Goal, METHODS, methodName, moveOf, type OpenedPrediction, pointsText, priceText, saidOf, toneOf, USUAL, wasRight,
@@ -10,7 +10,7 @@ import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Say } from "@/screens/macro/parts";
 import { AmericanData, GoalBar, Mark, Text, Verdict } from "./parts";
-import { PathChart } from "./PathChart";
+import { Path } from "./Path";
 
 const WHY: Words = {
   english: "These reasons say what moved the model. They do not say what moves the market.",
@@ -21,10 +21,10 @@ const UNUSED: Words = {
   urdu: "یہ اس prediction کے ساتھ محفوظ ہے، مگر models اسے ابھی استعمال نہیں کرتے، کیونکہ app کے پاس اس کا پرانا data ابھی کم ہے۔",
 };
 
-type Props = { id: number; goal: Goal; onGoal: (goal: Goal) => void; onBack: () => void; version: number | undefined; timezone: string };
+type Props = { id: number; goal: Goal; onGoal: (goal: Goal) => void; onBack: () => void; onOpen: (id: number) => void; version: number | undefined; quotes: Quote[]; timezone: string };
 
 /** One prediction, with everything that the models saw. */
-export function Opened({ id, goal: chosen, onGoal, onBack, version, timezone }: Props) {
+export function Opened({ id, goal: chosen, onGoal, onBack, onOpen, version, quotes, timezone }: Props) {
   const { data, error, key } = useLoaded(`${id}/${version}`, () => api.prediction(id));
   const back = <Button variant="outline" onClick={onBack}>Back</Button>;
   if (error || !data || !key.startsWith(`${id}/`)) {
@@ -48,7 +48,7 @@ export function Opened({ id, goal: chosen, onGoal, onBack, version, timezone }: 
       <div className="grid gap-2 xl:grid-cols-2">
         <div className="min-w-0 space-y-2">
           <Part title="What the models said"><Answers opened={data} goal={goal} /></Part>
-          <Part title="Where the price may go"><Path opened={data} goal={goal} /></Part>
+          <Part title="Where the price may go"><Path key={id} {...{ row, goal, version, quotes, timezone, onOpen }} /></Part>
           <Part title="How similar earlier ones ended"><Alike id={id} goal={goal} /></Part>
           <Part title="Your note"><Note id={id} saved={data.note} /></Part>
         </div>
@@ -104,24 +104,6 @@ function Answers({ opened: { row, usual }, goal }: { opened: OpenedPrediction; g
         </tbody>
       </table>
     </div>
-  );
-}
-
-function Path({ opened, goal }: { opened: OpenedPrediction; goal: Goal }) {
-  const { row } = opened;
-  const ranges = useMemo(() => row.said.filter((s) => !s.against && s.method === goal.method), [row, goal.method]);
-  const range = ranges.find((r) => r.ahead === goal.ahead);
-  const after = opened.bars.some((b) => b.day > row.day);
-  return (
-    <>
-      <PathChart {...{ opened, ranges }} />
-      {range && (
-        <p className="mt-2">
-          After {goal.ahead === 1 ? "1 day" : `${goal.ahead} days`}, 8 of 10 results should be between {priceText(row.close * Math.exp(range.low))} and {priceText(row.close * Math.exp(range.high))} ({changeText(range.low)} to {changeText(range.high)}).
-          <span className="text-muted-foreground"> The dashed lines are this range. {after && `The candles after ${dayText(row.day)} came later: the models did not see them.`}</span>
-        </p>
-      )}
-    </>
   );
 }
 

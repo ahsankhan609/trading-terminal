@@ -1012,6 +1012,12 @@ def create_app(
             raise HTTPException(404, "There is no such prediction.")
         return found
 
+    @app.get("/predictions/{id}/path")
+    async def path_of_prediction(id: int, method: study_page.Method) -> study_page.Path:
+        if (found := await study_page.path(database.pool, id, method)) is None:
+            raise HTTPException(404, "There is no such prediction.")
+        return found
+
     @app.get("/predictions/{id}/similar")
     async def similar_predictions(
         id: int, ahead: study_page.Ahead, method: study_page.Method, against: bool = False

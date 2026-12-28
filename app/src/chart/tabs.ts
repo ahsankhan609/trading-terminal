@@ -93,18 +93,42 @@ export const askForChart = (symbol: string) => localStorage.setItem(ASKED, symbo
 
 const add = ({ tabs }: State, tab: Tab): State => ({ tabs: [...tabs, tab], shown: tab.key });
 
-/** The tabs of the chart window, with `first` on top. They are saved with every change. */
-export function useTabs(first: string | null) {
+/** A chart that is asked for: by a click, by typing, or by an address. */
+export type AskedChart = {
+  symbol: string;
+  /** An address says what was on screen. That can be one chart of a layout, which then stays. */
+  address?: boolean;
+};
+
+const read = (text: string | null) => (JSON.parse(text ?? "null") as State | null)?.tabs;
+
+/**
+ * The tabs of the charts. They are saved with every change, and the page and the window have the same ones.
+ * Only the window opens what `askForChart` asks for.
+ */
+export function useTabs(isWindow: boolean) {
   const [state, setState] = useState(savedTabs);
   useEffect(() => localStorage.setItem(TABS, JSON.stringify(state)), [state]);
+  // Which tab is on screen can be different in the other window.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key !== TABS || !read(event.newValue)) return;
+      const { tabs } = savedTabs();
+      setState((s) => (JSON.stringify(s.tabs) === JSON.stringify(tabs) ? s : { ...s, tabs }));
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, []);
 
   const change = useCallback((key: string, make: (tab: Tab) => Tab) => {
     setState((s) => ({ ...s, tabs: s.tabs.map((t) => (t.key === key ? make(t) : t)) }));
   }, []);
 
   /** Shows the tab that has only this instrument, or a new one. An address typed by hand can have small letters. */
-  const openChart = useCallback((symbol: string) => {
+  const openChart = useCallback(({ symbol, address }: AskedChart) => {
     setState((s) => {
+      const now = s.tabs.find((t) => t.key === s.shown) ?? s.tabs[0];
+      if (address && now && activeCell(now).symbol.toUpperCase() === symbol.toUpperCase()) return s;
       const same = (t: Tab) => t.cells[0]!.symbol.toUpperCase() === symbol.toUpperCase();
       const open = s.tabs.find((t) => t.grid === "1" && !t.name && same(t));
       return open ? { ...s, shown: open.key } : add(s, newChart(symbol));
@@ -116,13 +140,13 @@ export function useTabs(first: string | null) {
       const symbol = localStorage.getItem(ASKED);
       if (!symbol) return;
       localStorage.removeItem(ASKED);
-      openChart(symbol);
+      openChart({ symbol });
     };
-    if (first) openChart(first);
+    if (!isWindow) return;
     take();
     window.addEventListener("storage", take); // changes that another window made
     return () => window.removeEventListener("storage", take);
-  }, [openChart, first]);
+  }, [openChart, isWindow]);
 
   /** Changes one chart, and the ones that go along with it. */
   const changeCell = useCallback(

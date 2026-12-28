@@ -1,13 +1,14 @@
 """What the Predictions page shows. It only reads, except for the user's own notes."""
 
 from collections.abc import Callable, Iterable
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 import asyncpg
 import numpy as np
 from pydantic import BaseModel, Field
 
+from . import charts
 from . import study_words as words
 from .study_backtest import judge, lead
 from .study_facts import MIN_HISTORY
@@ -25,7 +26,8 @@ LUCK = 0.05
 ROWS = 60  # of one page of the history
 FEW_DAYS = 30  # a pattern of fewer is marked
 NEAR = 0.03  # a similar prediction has nearly the same chance
-BEFORE, AFTER = 90, 5  # days on the chart
+BEFORE = timedelta(days=130)  # on the chart, before the prediction
+SAME_PRICE = 0.05  # more between two sources is a split, or another thing
 
 
 class Version(BaseModel):
@@ -562,14 +564,6 @@ class Why(BaseModel):
     reasons: list[Reason]
 
 
-class Bar(BaseModel):
-    day: date
-    open: float
-    high: float
-    low: float
-    close: float
-
-
 class Opened(BaseModel):
     row: Row
     version: Version
@@ -578,7 +572,6 @@ class Opened(BaseModel):
     facts: list[words.Fact]
     groups: dict[str, words.Words]
     more: dict[str, Any]
-    bars: list[Bar]
     note: str
 
 
@@ -603,13 +596,6 @@ async def opened(db: asyncpg.Pool, id: int) -> Opened | None:
         " WHERE moment_id = $1 ORDER BY against, ahead, method",
         id,
     )
-    bars = await db.fetch(
-        "(SELECT day, open, high, low, close FROM study_prices WHERE series_id = $1"
-        "  AND source = 'yahoo' AND day <= $2 ORDER BY day DESC LIMIT $3) UNION ALL"
-        " (SELECT day, open, high, low, close FROM study_prices WHERE series_id = $1"
-        "  AND source = 'yahoo' AND day > $2 ORDER BY day LIMIT $4) ORDER BY day",
-        *(moment["series_id"], row["day"], BEFORE, AFTER),
-    )
     names = moment["facts"]
     seen = words.Seen(names, moment["seen"], row["symbol"])
     return Opened(
@@ -633,11 +619,103 @@ async def opened(db: asyncpg.Pool, id: int) -> Opened | None:
         facts=seen.facts(),
         groups=seen.groups,
         more=moment["more"],
-        bars=[Bar(**b) for b in bars],
         note=moment["note"],
     )
 
 
+# ---------------------------------------------------------------------- its chart
+class Bar(BaseModel):
+    day: date
+    open: float
+    high: float
+    low: float
+    close: float
+
+
+class Step(BaseModel):
+    """What one model said at the end of one day, and what came."""
+
+    id: int
+    day: date
+    live: bool
+    close: float
+    said: list[Said]  # up or down, for 1, 2 and 3 days
+    results: list[Result]
+
+
+class Path(BaseModel):
+    symbol: str | None  # in the watchlist, when the candles are the broker's: they have live prices
+    bars: list[Bar]  # of one source, the oldest first
+    trail: list[Step]  # one for each day, the oldest first
+
+
+async def path(db: asyncpg.Pool, id: int, method: int) -> Path | None:
+    """The candles from before a prediction until now, with all predictions of these days."""
+    asked = await db.fetchrow(
+        "SELECT m.series_id, m.day, m.close, s.broker_symbol FROM study_moments m"
+        " JOIN study_series s ON s.id = m.series_id WHERE m.id = $1",
+        id,
+    )
+    if asked is None:
+        return None
+    since = asked["day"] - BEFORE
+    symbol, bars = await _brokers_bars(db, asked, since)
+    if symbol is None:
+        rows = await db.fetch(
+            "SELECT day, open, high, low, close FROM study_prices"
+            " WHERE series_id = $1 AND source = 'yahoo' AND day >= $2 ORDER BY day",
+            *(asked["series_id"], since),
+        )
+        bars = [Bar(**r) for r in rows]
+    trail = await db.fetch(
+        "SELECT DISTINCT ON (m.day) m.id, m.day, m.live, m.close,"
+        " (SELECT coalesce(jsonb_agg(jsonb_build_object('ahead', p.ahead, 'against', p.against,"
+        "   'method', p.method, 'chance', p.chance, 'low', p.low, 'high', p.high)"
+        "   ORDER BY p.ahead), '[]') FROM study_predictions p"
+        "  WHERE p.moment_id = m.id AND p.method = $3 AND NOT p.against) AS said,"
+        " (SELECT coalesce(jsonb_agg(jsonb_build_object('ahead', r.ahead, 'day', r.day,"
+        "   'move', r.move, 'other', r.other, 'late', r.late) ORDER BY r.ahead), '[]')"
+        "  FROM study_results r WHERE r.moment_id = m.id) AS results"
+        " FROM study_moments m WHERE m.series_id = $1 AND m.day >= $2"
+        # The one that is open, or a live one before a test.
+        " ORDER BY m.day, m.id = $4 DESC, m.live DESC",
+        *(asked["series_id"], since, method, id),
+    )
+    return Path(symbol=symbol, bars=bars, trail=[Step(**t) for t in trail])
+
+
+async def _brokers_bars(
+    db: asyncpg.Pool, asked: asyncpg.Record, since: date
+) -> tuple[str | None, list[Bar]]:
+    """Daily candles of the broker, if it sends live prices for this instrument."""
+    instrument = await db.fetchrow(
+        "SELECT * FROM instruments WHERE in_watchlist AND feed = 'icmarkets'"
+        " AND regexp_replace(broker_symbol, '-24$', '') = regexp_replace($1, '-24$', '')"
+        " ORDER BY broker_symbol = $1 DESC LIMIT 1",
+        asked["broker_symbol"],
+    )
+    if instrument is None:
+        return None, []
+    days = (datetime.now(UTC).date() - since).days + 1
+    page = await charts.page(db, instrument, "1d", None, days)
+    start = page.older[0].until if page.older else 0  # sources are never mixed
+    bars = [
+        # The day opens on the evening before in UTC, so the middle of it has the right date.
+        Bar(
+            day=datetime.fromtimestamp(b.time + 43200, UTC).date(),
+            **{k: getattr(b, k) for k in ("open", "high", "low", "close")},
+        )
+        for b in page.bars
+        if b.time >= start
+    ]
+    bars = [b for b in bars if b.day >= since]
+    close = next((b.close for b in bars if b.day == asked["day"]), None)
+    if close is None or abs(close / asked["close"] - 1) > SAME_PRICE:
+        return None, []
+    return instrument["symbol"], bars
+
+
+# ---------------------------------------------------------------------- others like it
 class Similar(BaseModel):
     """Earlier predictions with nearly the same chance, and how they ended."""
 

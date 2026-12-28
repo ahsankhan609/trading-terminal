@@ -6,7 +6,7 @@ import { LeaveFocus, useFocusMode } from "@/components/Focus";
 import { SideMenu } from "@/components/SideMenu";
 import { StatusBar } from "@/components/StatusBar";
 import { WelcomeBack } from "@/components/WelcomeBack";
-import { api, BackendUnreachable, HIDDEN, type Health, type Instrument, type Offered, onOtherWindow, type Settings as SettingsData, useLive } from "@/lib/api";
+import { api, BackendUnreachable, HIDDEN, type Health, type Instrument, type Offered, onOtherWindow, type Quote, type Settings as SettingsData, useLive } from "@/lib/api";
 import { useShown } from "@/lib/shown";
 import { useStartFacts } from "@/lib/facts";
 import { useScenery } from "@/lib/scenery";
@@ -23,6 +23,8 @@ import { Calendar } from "@/screens/Calendar";
 import { Macro } from "@/screens/Macro";
 import { Markets } from "@/screens/Markets";
 import { NewsFeed } from "@/components/NewsFeed";
+import type { AskedChart } from "@/chart/tabs";
+import { ChartTabs } from "@/screens/ChartWindow";
 import { Predictions } from "@/screens/Predictions";
 import { Planned } from "@/screens/Planned";
 import { Settings, type Tab, TABS } from "@/screens/Settings";
@@ -68,6 +70,7 @@ function useHealth() {
   return health;
 }
 
+const NO_QUOTES: Quote[] = [];
 const settingsTab = (part: string): Tab => TABS.find((t) => t.id === part)?.id ?? "tasks";
 
 export default function App({ first }: { first: Extract<Page, { kind: "main" }> }) {
@@ -77,7 +80,11 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
   const [screen, setScreen] = useState<ScreenId>(first.screen);
   const [selected, setSelected] = useState(() => localStorage.getItem(LAST_INSTRUMENT) ?? "GOLD");
   const shown = useShown();
-  const live = useLive(shown ? selected : HIDDEN);
+  /** The instrument of the active chart on the Charts screen, and one that is to be opened there. */
+  const [charted, setCharted] = useState((first.screen === "charts" && first.part) || "");
+  const [askedChart, setAskedChart] = useState<AskedChart | null>(charted ? { symbol: charted, address: true } : null);
+  const chartShown = useCallback(() => setAskedChart(null), []);
+  const live = useLive(!shown ? HIDDEN : (screen === "charts" && charted) || selected);
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [loadError, setLoadError] = useState("");
@@ -113,12 +120,14 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
   useEffect(() => {
     const now = SCREENS.find((s) => s.id === screen)!;
     document.title = screen === "markets" ? "Macro Terminal" : `${now.name} · Macro Terminal`;
-    const inside = screen === "macro" && part !== "overview" ? part : screen === "predictions" && predicted !== "today" ? predicted : screen === "settings" ? tab : "";
-    show(screenPath(screen, inside));
-  }, [screen, part, predicted, tab]);
+    const inside = screen === "macro" && part !== "overview" ? part : screen === "predictions" && predicted !== "today" ? predicted : screen === "settings" ? tab : screen === "charts" ? charted : "";
+    // Back leaves the charts, and does not go through all instruments that were on them.
+    show(screenPath(screen, inside), screen === "charts" && location.pathname.startsWith("/charts") ? "replace" : "push");
+  }, [screen, part, predicted, tab, charted]);
   useEffect(() => onBack((page) => {
     if (page.kind !== "main") return;
     setScreen(page.screen);
+    if (page.screen === "charts" && page.part) setAskedChart({ symbol: page.part, address: true });
     if (page.screen === "macro") setPart(page.part || "overview");
     if (page.screen === "predictions") setPredicted(page.part || "today");
     if (page.screen === "settings") setTab(settingsTab(page.part));
@@ -167,6 +176,12 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
   async function add(found: Offered) {
     const { symbol } = await api.addInstrument(found);
     setInstruments(await api.instruments());
+    showInstrument(symbol);
+  }
+
+  /** From the bar at the top: on the Charts screen as a chart, and everywhere else on Markets. */
+  function showInstrument(symbol: string) {
+    if (screen === "charts") return setAskedChart({ symbol });
     setSelected(symbol);
     setScreen("markets");
   }
@@ -200,10 +215,7 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
           onFocusMode={toggleFocus}
           instruments={instruments}
           onScreen={setScreen}
-          onInstrument={(symbol) => {
-            setSelected(symbol);
-            setScreen("markets");
-          }}
+          onInstrument={showInstrument}
           onAdd={add}
           bell={<Bell newest={live?.bell ?? 0} unseen={live?.unseen ?? 0} timezone={settings?.timezone ?? systemTimezone} onOpen={openAlert} />}
         />
@@ -219,6 +231,13 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
               </div>
             ) : "phase" in current ? (
               <Planned {...current} />
+            ) : screen === "charts" ? (
+              <div className="h-full px-2">
+                <ChartTabs
+                  page live={live} instruments={instruments} timezone={settings.timezone ?? systemTimezone} focus={focus} onFocus={toggleFocus}
+                  asked={askedChart} onAsked={chartShown} onSymbol={setCharted} onAdded={async () => setInstruments(await api.instruments())}
+                />
+              </div>
             ) : screen === "news" ? (
               <NewsFeed
                 instruments={instruments}
@@ -236,7 +255,7 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
             ) : screen === "macro" ? (
               <Macro part={part} onPart={setPart} version={live?.macro} instruments={instruments} timezone={settings.timezone ?? systemTimezone} />
             ) : screen === "predictions" ? (
-              <Predictions part={predicted} onPart={setPredicted} version={live?.predictions} timezone={settings.timezone ?? systemTimezone} />
+              <Predictions part={predicted} onPart={setPredicted} version={live?.predictions} quotes={live?.quotes ?? NO_QUOTES} timezone={settings.timezone ?? systemTimezone} />
             ) : screen === "settings" ? (
               <Settings
                 settings={settings}
