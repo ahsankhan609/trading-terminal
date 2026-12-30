@@ -10,7 +10,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -18,15 +18,17 @@ import asyncpg
 import numpy as np
 import psutil
 
+from . import study_goods
 from . import study_learn as models
 from .backup_file import connect_to
 from .config import Config
 from .database import prepare
 from .study_backtest import FIRST_TEST, Target, logistic_years, of_year, targets, trees_year
 from .study_facts import BENCHMARK, HORIZONS, MIN_HISTORY, Series, Table, outcomes
-from .study_home import FACTS, SOURCES, clock, load, needed
+from .study_goods import GOODS, Past, both
+from .study_home import SOURCES, clock, load, needed
 from .study_home import table as table_of
-from .study_learn import KINDS
+from .study_learn import FACTS, KINDS
 from .study_markets import market_of
 from .study_models import LOGISTIC, Answer, Trees
 
@@ -48,12 +50,14 @@ def say(**what: Any) -> None:
 
 @dataclass
 class World:
-    """All prices, and what the database knows of their owners."""
+    """All prices, and what the database knows of their owners. Gold, silver, oil and gas have
+    those of IC Markets here, on which they are predicted and judged."""
 
     series: dict[tuple[str, str], Series]
     events: dict[str, np.ndarray]
     rows: dict[tuple[str, str], asyncpg.Record]
     spells: dict[int, list[tuple[date, date]]]
+    goods: study_goods.World | None = None
 
     @classmethod
     async def read(cls, db: asyncpg.Connection, since: date | None = None) -> World:
@@ -63,14 +67,30 @@ class World:
         for r in await db.fetch("SELECT series_id, joined, gone FROM index_members"):
             until = r["gone"] or date.max
             spells.setdefault(r["series_id"], []).append((r["joined"] or date.min, until))
-        return cls(series, events, {(r["kind"], r["symbol"]): r for r in rows}, spells)
+        goods = await study_goods.load(db, series, events, broker=True)
+        for symbol, s in goods.goods.items():
+            kind = GOODS[symbol].group
+            series[kind, symbol] = replace(s, kind=kind)
+        return cls(series, events, {(r["kind"], r["symbol"]): r for r in rows}, spells, goods)
+
+    def table(self, kind: str) -> Table:
+        """What the models are asked about."""
+        if kind in study_goods.FACTS:
+            return study_goods.table(self.goods, kind)
+        return table_of(self.series, self.events, kind)
+
+    async def school(self, db: asyncpg.Connection, kind: str) -> Table:
+        """What they learn from."""
+        if kind in study_goods.FACTS:
+            return study_goods.table(await study_goods.load(db, self.series, self.events), kind)
+        return self.table(kind)
 
     def owner(self, kind: str, symbol: str) -> asyncpg.Record:
         return self.rows[kind, symbol]
 
     def present(self, kind: str, symbol: str, day: date) -> bool:
         """Whether it is predicted on this day."""
-        if kind == "index":
+        if kind != "share":
             return True
         spells = self.spells.get(self.owner(kind, symbol)["id"], [])
         return any(joined <= day < gone for joined, gone in spells)
@@ -78,7 +98,10 @@ class World:
     def fresh(self, kind: str, symbol: str, day: date) -> bool:
         """Whether all that the models look at was read after it was final."""
         ready = market_of(kind, symbol).ready(day)
-        looked_at = needed(symbol) if kind == "index" else [BENCHMARK, ("index", "US500")]
+        if kind in study_goods.FACTS:  # its own prices are only here when they are final
+            looked_at = list(study_goods.FACTORS)
+        else:
+            looked_at = needed(symbol) if kind == "index" else [BENCHMARK, ("index", "US500")]
         if kind == "share":
             looked_at += [k for k in self.series if k[0] == "factor"]
         return all(
@@ -94,13 +117,20 @@ class World:
         after = np.searchsorted(days, np.datetime64(day), side="right")
         if after < len(days):
             return market.opening(days[after].item())
+        if kind in study_goods.FACTS:
+            return market.next_opening(day, self.goods.read_at[symbol])
         return market.next_opening(day, self.owner(kind, symbol)["yahoo_at"])
+
+
+async def _kinds(db: asyncpg.Connection) -> list[str]:
+    """Without those that have no older history to learn from."""
+    return [k for k in KINDS if k not in study_goods.FACTS or await study_goods.there(db, k)]
 
 
 # ---------------------------------------------------------------------- learning
 async def learn(db: asyncpg.Connection) -> None:
     """The first models of each kind, and new ones when they have other facts to look at."""
-    versions = {k: await _live_version(db, k) for k in KINDS}
+    versions = {k: await _live_version(db, k) for k in await _kinds(db)}
     missing = [k for k, v in versions.items() if v is None or not _up_to_date(k, v)]
     if "index" in missing and await _not_read(db):
         missing.remove("index")
@@ -110,7 +140,7 @@ async def learn(db: asyncpg.Connection) -> None:
     world = await World.read(db) if missing else None
     for kind in missing:
         number = versions[kind]["number"] + 1 if versions[kind] else 1
-        table = table_of(world.series, world.events, kind)
+        table = await world.school(db, kind)
         trees = Trees(THREADS)
 
         def tell(done: int, total: int, kind=kind) -> None:
@@ -130,7 +160,10 @@ async def learn(db: asyncpg.Connection) -> None:
             [m.usual for m in learned],
             models.pack(learned),
         )
-    say(message=f"{len(missing)} groups of models have learned" if missing else "")
+    say(
+        message=f"{len(missing)} groups of models have learned" if missing else "",
+        learned=len(missing),
+    )
 
 
 async def _live_version(db: asyncpg.Connection, kind: str) -> asyncpg.Record | None:
@@ -175,7 +208,33 @@ async def daily(db: asyncpg.Connection, app_started: datetime) -> None:
     parts = [f"{len(made)} new predictions"] if made else []
     parts += [f"{judged} results"] if judged else []
     parts += [f"{missed} missed"] if missed else []
-    say(message=", ".join(parts) or "Nothing new", made=len(made), judged=judged, missed=missed)
+    say(
+        message=", ".join(parts) or "Nothing new",
+        made=len(made),
+        judged=judged,
+        missed=missed,
+        waits=await _waits(db, world),
+    )
+
+
+async def _waits(db: asyncpg.Connection, world: World) -> bool:
+    """Whether gold, silver, oil or gas can still be predicted today, but had no final prices."""
+    now = datetime.now(UTC)
+    for kind in study_goods.FACTS:
+        if not await _live_version(db, kind):
+            continue
+        for symbol in [s for s, good in GOODS.items() if good.group == kind]:
+            if (kind, symbol) not in world.series:
+                continue
+            market = market_of(kind, symbol)
+            day = market.last_ready(now).astimezone(market.zone).date()
+            if now < market.next_opening(day, now) and not await db.fetchval(
+                "SELECT EXISTS (SELECT FROM study_moments WHERE live AND series_id = $1"
+                " AND day = $2)",
+                *(world.owner(kind, symbol)["id"], day),
+            ):
+                return True
+    return False
 
 
 async def _judge(db: asyncpg.Connection, world: World) -> int:
@@ -249,7 +308,7 @@ async def _predict(
     if not wanted:
         return []
     say(doing=f"Predicting {len(wanted)} {KINDS[kind]}")
-    table = table_of(world.series, world.events, kind)
+    table = world.table(kind)
     last = np.array([wanted.get(s, date.min) for s in table.symbols], dtype="datetime64[D]")
     rows = np.flatnonzero(table.day == last[table.symbol])
     trees = Trees(THREADS)
@@ -378,7 +437,7 @@ async def _note_missed(
             continue
         owner = world.owner(kind, symbol)["id"]
         own = set(s.day[s.day >= np.datetime64(since)].tolist())
-        days = own if kind == "index" else benchmark
+        days = benchmark if kind == "share" else own
         for day in days:
             if (owner, day) in there or not world.present(kind, symbol, day):
                 continue
@@ -399,7 +458,7 @@ async def _note_missed(
 # ---------------------------------------------------------------------- the past
 async def tests(db: asyncpg.Connection) -> None:
     """Each past year, predicted by models that learned only from the years before it."""
-    world = await World.read(db)
+    kinds = await _kinds(db)
     done = {
         (r["kind"], r["number"])
         for r in await db.fetch("SELECT kind, number FROM study_versions WHERE NOT live")
@@ -410,43 +469,63 @@ async def tests(db: asyncpg.Connection) -> None:
         return
     last = learned.year  # after it, the live predictions are the test
     years = range(last, FIRST_TEST - 1, -1)  # the newest first: these are shown one by one
-    total, count = len(KINDS) * len(years), len(done)
-    for kind in KINDS:
-        missing = [y for y in years if (kind, y) not in done]
+    total, count = len(kinds) * len(years), len(done)
+    open_years = {k: [y for y in years if (k, y) not in done] for k in kinds}
+    world = await World.read(db) if any(open_years.values()) else None
+    for kind, missing in open_years.items():
         if not missing:
             continue
         if kind == "index" and await _not_read(db):  # the results would be kept for ever
             say(message="The indices wait for the prices of their home countries", waits=True)
             return
-        table, goals = table_of(world.series, world.events, kind), targets(kind)
+        of, goals = await _past(db, world, kind), targets(kind)
         first = []
         for goal in goals:
             say(doing=f"Testing Logistic on the {KINDS[kind]}", done=count, total=total)
-            answer = logistic_years(table, goal, last)
-            answer["why"] = answer["why"][of_year(table, SHOWN_SINCE)[1].argmax() :]
+            answer = logistic_years(of.school, goal, last)
+            answer["why"] = answer["why"][of_year(of.school, SHOWN_SINCE)[1].argmax() :]
             first.append(answer)
         for year in missing:
             say(doing=f"Testing {year} for the {KINDS[kind]}", done=count, total=total)
-            await _test_year(db, world, kind, table, goals, first, year)
+            await _test_year(db, world, kind, of, goals, first, year)
             count += 1
     say(message=f"The years {FIRST_TEST} to {last} are tested")
+
+
+async def _past(db: asyncpg.Connection, world: World, kind: str) -> Past:
+    """The years that are shown one by one are asked about on the prices that the charts have."""
+    table = await world.school(db, kind)
+    if kind in study_goods.FACTS:
+        return both(table, world.table(kind), np.datetime64(f"{SHOWN_SINCE}-01-01"))
+    every = np.ones(len(table.day), bool)
+    return Past(table, table, every, every)
 
 
 async def _test_year(
     db: asyncpg.Connection,
     world: World,
     kind: str,
-    table: Table,
+    of: Past,
     goals: list[Target],
     first: list[dict[str, np.ndarray]],
     year: int,
 ) -> None:
+    table = of.table
     before, now = of_year(table, year)
+    before &= of.older
+    asked = of.counts[now]  # of the rows of this year
+    now &= of.counts
     shown, rows = year >= SHOWN_SINCE, np.flatnonzero(now)
     skipped = len(table.day) - len(first[0]["why"])  # the rows before the shown years
     days, steps, found, usual = [], [], [], []
     for goal, said in zip(goals, first, strict=True):
-        answers = trees_year(table, goal, year, said["told"], threads=THREADS, why=shown)
+        answers = {
+            name: Answer(a.chance[asked], a.why[asked] if shown else None, a.low[asked],
+                         a.high[asked])
+            for name, a in trees_year(
+                of.school, goal, year, said["told"], threads=THREADS, why=shown
+            ).items()
+        }  # fmt: skip
         why = said["why"][rows - skipped] if shown else None
         answers[LOGISTIC] = Answer(said["chance"][now], why, said["low"][now], said["high"][now])
         found.append(answers)

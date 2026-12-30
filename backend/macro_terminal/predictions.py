@@ -23,6 +23,8 @@ log = logging.getLogger(__name__)
 STARTED = datetime.now(UTC)
 READING_TAKES = timedelta(minutes=10)  # the prices come first, and they start this when they are in
 CORES = "2"  # the laptop is used while the models learn
+LOOK_FOR_PRICES = timedelta(minutes=20)  # and then after twice as long each time, up to
+LONGEST_WAIT = timedelta(hours=3)  # on holidays and weekends there are none
 LOOK_AGAIN = 20.0  # seconds
 LINE = 1 << 20  # the longest line that is read from the worker
 
@@ -102,10 +104,13 @@ class Predictions(_WorkerJob):
 
     def __init__(self, database: Database, workers: Workers) -> None:
         super().__init__(database, workers)
-        self.then: Callable[[], None] = lambda: None
+        self.then: Callable[[bool], None] = lambda learned: None
+        self._wait: timedelta | None = None
 
     def after(self, last: datetime) -> datetime:
-        return next_ready(last) + READING_TAKES
+        """Sooner while the last prices of gold, silver, oil or gas are not loaded yet."""
+        usual = next_ready(last) + READING_TAKES
+        return min(usual, last + self._wait) if self._wait else usual
 
     def prices_are_in(self) -> None:
         if not self.paused:
@@ -115,8 +120,12 @@ class Predictions(_WorkerJob):
         """The first time it learns, which takes a few minutes."""
         learned = await self._workers.run("learn", self._tell)
         result = await self._workers.run("daily", self._tell)
+        if result.pop("waits", False):
+            self._wait = min(self._wait * 2, LONGEST_WAIT) if self._wait else LOOK_FOR_PRICES
+        else:
+            self._wait = None
         self.version += 1
-        self.then()
+        self.then(bool(learned.get("learned")))
         result["message"] = ". ".join(m for m in (learned["message"], result["message"]) if m)
         return result
 
@@ -124,14 +133,14 @@ class Predictions(_WorkerJob):
 class PastTests(_WorkerJob):
     id = "past_tests"
     name = "Tests from the past"
-    about = "Tests the models on every year since 2013. Only once, in an hour or two"
+    about = "Tests new models on every year since 2013. Only once, in an hour or two"
     after_start = 900.0  # or as soon as the models have learned
 
     def after(self, last: datetime) -> datetime:
-        return last + timedelta(days=30)  # finds nothing to do, unless a new kind was added
+        return last + timedelta(days=1)  # finds nothing to do, unless a test was interrupted
 
-    def first_time(self) -> None:
-        if self.last is None and not self.paused and not self.running:
+    def new_models(self, learned: bool) -> None:
+        if (learned or self.last is None) and not self.paused and not self.running:
             self.run_now()
 
     def _tell(self, said: dict[str, Any]) -> None:

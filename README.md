@@ -56,7 +56,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 ![Predictions: the likely range of each share after 1, 2 and 3 days, by three models](docs/predictions.png)
 
-- After each close, three models say where the shares of the Nasdaq 100 and 21 stock indices may be after 1, 2 and 3 trading days, with their reasons in English or Urdu.
+- After each close, three models say where the shares of the Nasdaq 100, 21 stock indices, gold, silver, oil and natural gas may be after 1, 2 and 3 trading days, with their reasons in English or Urdu.
 - On the charts, triangles show where a model said Buy or Sell. Point at one to see what each model said, why, and what came.
 - Every prediction is kept and can never be changed. The models compete, and only live results count.
 - **Honest result so far:** in tests on 14 years, the likely range held as it should, but no model found the direction more often than the simple rule "the usual direction". [All details](docs/MODELS.md).
@@ -196,4 +196,4 @@ The Tauri app in `app/src-tauri` still works, but it is not developed any furthe
 
 ## Data and disclaimer
 
-Each data source needs your own account and is used under its own terms. This is a personal research tool. It never places orders, and nothing in it is financial advice.
+Each data source needs your own account and is used under its own terms. Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). This is a personal research tool. It never places orders, and nothing in it is financial advice.

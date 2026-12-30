@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import asyncpg
 import numpy as np
@@ -16,7 +16,7 @@ from .study_home import AMERICAN
 from .study_learn import METHODS
 from .study_markets import market_of
 
-Kind = Literal["share", "index"]
+Kind = Literal["share", "index", "metals", "energy"]
 Ahead = Annotated[int, Field(ge=1, le=3)]
 Method = Annotated[int, Field(ge=1, le=3)]  # one of METHODS
 
@@ -69,7 +69,13 @@ class Row(BaseModel):
     said: list[Said]
     results: list[Result]
     noted: bool
+    after: float  # hours from the close until it was made
     borrowed: bool  # by the first models of the indices, which saw America and not the home country
+
+
+def _row(found: asyncpg.Record) -> Row:
+    closed = market_of(found["kind"], found["symbol"]).closing(found["day"])
+    return Row(**found, after=(found["made_at"] - closed).total_seconds() / 3600)
 
 
 class Missed(BaseModel):
@@ -150,7 +156,7 @@ async def today(db: asyncpg.Pool) -> Today:
     )
     return Today(
         versions=[Version(**v) for v in versions],
-        rows=[Row(**r) for r in rows],
+        rows=[_row(r) for r in rows],
         missed=await _missed(db, "m.day > current_date - 12", newest=True),
         too_new=[r["symbol"] for r in too_new],
         honest=[Honest(**h) for h in honest],
@@ -237,7 +243,7 @@ async def history(db: asyncpg.Pool, f: Filters) -> History:
         f" LIMIT {ROWS} OFFSET {f.skip}",
         *values,
     )
-    return History(count=count, rows=[Row(**r) for r in rows], missed=missed)
+    return History(count=count, rows=[_row(r) for r in rows], missed=missed)
 
 
 # ---------------------------------------------------------------------- contest
@@ -419,7 +425,7 @@ def _groups(
     side = chance > 0.5
     agree = sum((found[f"c{m}"] > 0.5) == side for m in METHODS)
     event = np.fmin.reduce([found[f"to_{name}"] for name in ("fed", "bank", "jobs", "inflation")])
-    fear = "VIX" if kind == "share" else "Fear index"
+    fear = "Fear index" if kind == "index" else "VIX"
     symbols, place = np.unique(found["symbol"].astype(str), return_inverse=True)
     sides = ["Said worse", "Said better"] if against else ["Said down", "Said up"]
     return {
@@ -521,8 +527,8 @@ async def calls(db: asyncpg.Pool, symbol: str, ahead: int) -> Calls:
         "SELECT s.id, s.kind, s.symbol FROM study_series s JOIN instruments i"
         " ON regexp_replace(s.broker_symbol, '-24$', '')"
         " = regexp_replace(i.broker_symbol, '-24$', '')"
-        " WHERE i.symbol = $1 AND s.kind IN ('share', 'index')",
-        symbol,
+        " WHERE i.symbol = $1 AND s.kind = ANY($2::text[])",
+        *(symbol, list(get_args(Kind))),
     )
     if series is None:
         return Calls(kind=None, calls=[], scores=[])
@@ -599,7 +605,7 @@ async def opened(db: asyncpg.Pool, id: int) -> Opened | None:
     names = moment["facts"]
     seen = words.Seen(names, moment["seen"], row["symbol"])
     return Opened(
-        row=Row(**row),
+        row=_row(row),
         version=Version(**{k: moment[k] for k in Version.model_fields}),
         usual=moment["usual"],
         why=[

@@ -235,7 +235,7 @@ async def test_all_years_once_and_then_only_the_new_days(world):
     assert await saved(world.db, "AAPL", "icmarkets") == [50, 51]
     assert await saved(world.db, "GOLD") == [], "these are the prices of another company"
     assert "Barrick" in await world.db.fetchval(
-        "SELECT problem FROM study_series WHERE symbol = 'GOLD'"
+        "SELECT problem FROM study_series WHERE symbol = 'GOLD' AND kind = 'share'"
     )
     assert sorted(world.prices.asked) == ["AAPL.NAS", "USTEC"], "the market with more history"
     assert await world.db.fetchval("SELECT count(*) FROM instruments") == before

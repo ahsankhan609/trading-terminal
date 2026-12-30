@@ -13,6 +13,7 @@ from conftest import TOKEN
 from macro_terminal import (
     predictions,
     study_backtest,
+    study_goods,
     study_learn,
     study_models,
     study_page,
@@ -25,7 +26,8 @@ from macro_terminal.predictions import PastTests, Predictions, Workers
 from macro_terminal.study_home import FACTS as FACT_SETS
 from macro_terminal.study_home import HOMES, INDEX_FACTS, SHARE_FACTS, SOURCES, load, table
 from macro_terminal.study_learn import METHODS, columns
-from macro_terminal.study_markets import AMERICA, FRANKFURT, Market
+from macro_terminal.study_markets import AMERICA, FRANKFURT, AllDay, Market
+from macro_terminal.study_markets import GOODS as GOODS_MARKET
 from macro_terminal.study_models import Trees
 from macro_terminal.study_words import FACTS, Seen
 
@@ -48,13 +50,18 @@ def small_models(monkeypatch):
 @pytest.fixture(autouse=True)
 def before_the_next_session(monkeypatch):
     """While a market is open, no prediction can be made. The tests have to pass at every hour."""
-    real = Market.opening
 
-    def opening(market, day):
-        running = real(market, day) <= datetime.now(UTC) < market.ready(day)
-        return market.ready(day) if running else real(market, day)
+    def patch(of):
+        real = of.opening
 
-    monkeypatch.setattr(Market, "opening", opening)
+        def opening(market, day):
+            running = real(market, day) <= datetime.now(UTC) < market.ready(day)
+            return market.ready(day) if running else real(market, day)
+
+        monkeypatch.setattr(of, "opening", opening)
+
+    patch(AllDay)
+    patch(Market)
 
 
 def weekdays(until, years=5):
@@ -490,7 +497,8 @@ def test_nobody_wins_by_luck():
 
 def test_all_that_a_model_sees_has_words():
     assert list(FACTS) == list(facts.NAMES)
-    for symbol, seen in [("AAPL", SHARE_FACTS), *((s, INDEX_FACTS) for s in HOMES)]:
+    goods = ((s, study_goods.FACTS[g.group]) for s, g in study_goods.GOODS.items())
+    for symbol, seen in [("AAPL", SHARE_FACTS), *((s, INDEX_FACTS) for s in HOMES), *goods]:
         names = columns(seen)
         words = Seen(names, [1.0] * len(seen.names), symbol)
         for name in names:
@@ -591,6 +599,168 @@ async def test_an_index_waits_for_its_own_country_only(db, learned, said):
     assert not world.fresh("index", "UK100", LAST)
 
 
+# ---------------------------------------------------------------------- gold, silver, oil and gas
+@pytest.fixture
+async def metals(db, monkeypatch):
+    """Gold and silver: an older history, and three years at the broker until the last close."""
+    monkeypatch.setattr(study_learn, "KINDS", {"metals": "metals"})
+    monkeypatch.setattr(study_worker, "KINDS", {"metals": "metals"})
+    last = GOODS_MARKET.last_ready(NOW).astimezone(GOODS_MARKET.zone).date()
+    ids = {r["symbol"]: r["id"] for r in await db.fetch("SELECT id, symbol FROM instruments")}
+    columns = ["instrument_id", "timeframe", "ts", *(f"bid_{k}" for k in ("open", "high", "low"))]
+    columns += ["bid_close", "volume"]
+    for seed, symbol in enumerate(("GOLD", "SILVER")):
+        await db.execute(
+            "INSERT INTO study_series (symbol, kind, name, yahoo_symbol, broker_symbol, origin)"
+            " SELECT $1, 'metals', $1, broker_symbol, broker_symbol, 'icmarkets' FROM instruments"
+            " WHERE symbol = $1",
+            symbol,
+        )
+        days = weekdays(last)
+        close = 100 * np.exp(np.cumsum(np.random.default_rng(seed).normal(0, 0.01, len(days))))
+        for name, more, first in ((f"{symbol}.MQ", 1.0, 0), (symbol, 1.001, len(days) - 780)):
+            rows = [
+                (ids[name], "1d", opened(d), *(float(c * more * k) for k in (1, 1.01, 0.99, 1)), 5)
+                for d, c in zip(days[first:], close[first:], strict=True)
+            ]
+            await db.copy_records_to_table("candles", records=rows, columns=columns)
+        await add_quarter(db, symbol, last)
+    return last
+
+
+def opened(day):
+    """When a day of gold begins: at 17:00 of the day before in New York."""
+    return GOODS_MARKET.closing(day - timedelta(days=1))
+
+
+async def add_quarter(db, symbol, day):
+    """The last quarter of an hour of a day, which ends at its close."""
+    await db.execute(
+        "INSERT INTO candles (instrument_id, timeframe, ts, bid_open, bid_high, bid_low,"
+        " bid_close, volume) SELECT instrument_id, '15m', $2, bid_open, bid_high, bid_low,"
+        " bid_close, 5 FROM candles WHERE timeframe = '1d' AND ts = $3 AND instrument_id ="
+        " (SELECT id FROM instruments WHERE symbol = $1)",
+        *(symbol, GOODS_MARKET.closing(day) - timedelta(minutes=15), opened(day)),
+    )
+
+
+async def test_gold_learns_from_old_prices_and_is_predicted_from_the_brokers(
+    db, database, metals, said
+):
+    pool = database.pool
+    await db.execute("DELETE FROM candles WHERE timeframe = '15m'")
+    await study_worker.learn(db)
+    assert said()[-1]["learned"] == 1
+    await study_worker.daily(db, STARTED)
+    told = said()[-1]
+    assert told["made"] == 0 and told["waits"], "the newest daily candle may not be final"
+
+    for symbol in ("GOLD", "SILVER"):
+        await add_quarter(db, symbol, metals)
+    await study_worker.daily(db, STARTED)
+    told = said()[-1]
+    assert told["made"] == 2 and not told["waits"]
+    page = await study_page.today(pool)
+    gold = next(r for r in page.rows if r.symbol == "GOLD")
+    broker = await db.fetchval(
+        "SELECT bid_close FROM candles WHERE timeframe = '1d' AND ts = $1 AND instrument_id ="
+        " (SELECT id FROM instruments WHERE symbol = 'GOLD')",
+        opened(metals),
+    )
+    assert (gold.kind, gold.day) == ("metals", metals)
+    assert gold.close == pytest.approx(broker), "not the price of the older history"
+    since = gold.made_at - GOODS_MARKET.closing(metals)
+    assert gold.after == pytest.approx(since.total_seconds() / 3600)
+    whole = await study_page.opened(pool, gold.id)
+    assert len(whole.facts) == len(study_goods.FACTS["metals"].names)
+    assert "vwap" in {f.name for f in whole.facts}
+
+    # The next day decides, and only when it is over.
+    day = next(d for d in weekdays(metals + timedelta(days=4)) if d > metals)
+    await db.execute(
+        "INSERT INTO candles (instrument_id, timeframe, ts, bid_open, bid_high, bid_low,"
+        " bid_close, volume) SELECT instrument_id, '1d', $2, bid_open, bid_high, bid_low,"
+        " bid_close * 1.02, 5 FROM candles c JOIN instruments i ON i.id = c.instrument_id"
+        " WHERE timeframe = '1d' AND ts = $1 AND i.symbol IN ('GOLD', 'SILVER')",
+        *(opened(metals), opened(day)),
+    )
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["judged"] == 0
+
+
+async def test_the_past_of_gold(db, database, metals, said):
+    await study_worker.learn(db)
+    said()
+    await study_worker.tests(db)
+    rows = await db.fetch(
+        "SELECT m.day, m.close, c.bid_close, r.move FROM study_moments m"
+        " JOIN study_series s ON s.id = m.series_id JOIN instruments i ON i.symbol = s.symbol"
+        " JOIN candles c ON c.instrument_id = i.id AND c.timeframe = '1d'"
+        "  AND ((c.ts AT TIME ZONE 'America/New_York') + interval '7 hours')::date = m.day"
+        " LEFT JOIN study_results r ON r.moment_id = m.id AND r.ahead = 1 WHERE NOT m.live"
+    )
+    assert rows and all(r["close"] == pytest.approx(r["bid_close"]) for r in rows)
+    assert min(r["day"] for r in rows).year == LAST.year, "older years are only added up"
+    years = await db.fetch(
+        "SELECT DISTINCT extract(year FROM day)::int, max(count) OVER () FROM study_test_days"
+    )
+    assert {tuple(y) for y in years} == {(LAST.year - 1, 2), (LAST.year, 2)}, "each day once"
+    said()
+    await study_worker.tests(db)
+    assert len(said()) == 1, "nothing is tested twice"
+    calls = await study_page.calls(database.pool, "GOLD", 1)
+    assert calls.kind == "metals" and len(calls.scores) == 3
+
+
+async def test_without_the_older_history_nothing_is_learned(db, metals, said):
+    await db.execute("DELETE FROM candles WHERE instrument_id = (SELECT id FROM instruments"
+                     " WHERE symbol = 'SILVER.MQ')")  # fmt: skip
+    await study_worker.learn(db)
+    assert said()[-1]["learned"] == 0
+
+
+async def test_nothing_happens_before_they_are_listed(db, metals, said):
+    """After an update, the tests of the past can come before the prices that list them."""
+    await db.execute("DELETE FROM study_series WHERE kind = 'metals'")
+    await db.execute(
+        "INSERT INTO study_versions (kind, live, number, learned_until, rows, facts, usual, models)"
+        " VALUES ('share', true, 1, $1, 1, '{}', '{}', '')",
+        LAST,
+    )
+    await study_worker.learn(db)
+    assert said()[-1]["learned"] == 0
+    await study_worker.tests(db)
+    assert not await db.fetchval("SELECT count(*) FROM study_versions WHERE NOT live")
+
+
+def test_gold_can_be_predicted_until_eight():
+    friday = date(2026, 7, 10)
+    assert GOODS_MARKET.closing(friday) == datetime(2026, 7, 10, 21, tzinfo=UTC)
+    read = datetime(2026, 7, 10, 23, tzinfo=UTC)
+    assert GOODS_MARKET.next_opening(friday, read) == datetime(2026, 7, 13, 8, tzinfo=UTC)
+
+
+async def test_the_predictions_look_again_for_prices(database):
+    waits = True
+
+    class Waits(Told):
+        async def run(self, what, tell):
+            return await super().run(what, tell) | {"waits": waits and what == "daily"}
+
+    job = Predictions(database, Waits())
+    friday = datetime(2026, 7, 11, 1, tzinfo=UTC)  # after all have closed
+    waited = []
+    for _ in range(5):
+        await job.work()
+        waited.append(job.after(friday) - friday)
+    first = predictions.LOOK_FOR_PRICES
+    assert waited == [first, 2 * first, 4 * first, 8 * first, predictions.LONGEST_WAIT]
+    assert "waits" not in await job.work()
+    waits = False
+    await job.work()
+    assert job.after(friday) - friday > timedelta(days=1)
+
+
 # ---------------------------------------------------------------------- the tasks
 async def test_the_worker_is_a_process_of_its_own(database, db_config):
     told = []
@@ -618,7 +788,7 @@ class Told:
 async def test_prices_start_the_predictions_unless_they_are_paused(database):
     workers = Told()
     job, tests = Predictions(database, workers), PastTests(database, workers)
-    job.then = tests.first_time
+    job.then = tests.new_models
     task = asyncio.create_task(job.run())
     await asyncio.sleep(0.2)
     job.paused = True
@@ -637,8 +807,10 @@ async def test_prices_start_the_predictions_unless_they_are_paused(database):
     assert tests._now.is_set(), "the past years come after the first predictions"
     await tests.once()
     tests._now.clear()
-    tests.first_time()
+    tests.new_models(False)
     assert not tests._now.is_set(), "only once"
+    tests.new_models(True)
+    assert tests._now.is_set(), "new models are tested too"
 
 
 async def test_the_past_waits_until_the_models_have_learned(database, monkeypatch):

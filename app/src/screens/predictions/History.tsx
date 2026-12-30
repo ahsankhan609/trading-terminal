@@ -23,8 +23,8 @@ export function History({ goal, onGoal, onOpen, symbols, version, tests, onTests
   const [skip, setSkip] = useState(0);
   const [found, setFound] = useState<PredictionHistory | null>(null);
   const [error, setError] = useState("");
-  // Indices are not compared with the Nasdaq 100.
-  const against = goal.against && kind !== "index";
+  // Only shares are compared with the Nasdaq 100.
+  const against = goal.against && (kind === "" || kind === "share");
   const key = JSON.stringify([goal.ahead, against, goal.method, kind, symbol, came, since, until, tests, version]);
   useEffect(() => setSkip(0), [key]);
   useEffect(() => {
@@ -49,8 +49,8 @@ export function History({ goal, onGoal, onOpen, symbols, version, tests, onTests
     <div className="space-y-2">
       <GoalBar goal={{ ...goal, kind: kind || "share" }} onGoal={(next) => onGoal({ ...goal, ahead: next.ahead, against: next.against, method: next.method })} kinds={false} />
       <div className="flex flex-wrap items-center gap-2">
-        <Select aria-label="Shares or indices" value={kind} onChange={(e) => setKind(e.target.value as Kind | "")} className="w-44 bg-card">
-          <option value="">{against ? "All shares" : "Shares and indices"}</option>
+        <Select aria-label="What was predicted" value={kind} onChange={(e) => setKind(e.target.value as Kind | "")} className="w-44 bg-card">
+          <option value="">{against ? "All shares" : "Everything"}</option>
           {KINDS.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
         </Select>
         <Input aria-label="Instrument" placeholder="Instrument" list="predicted-symbols" value={symbol} onChange={(e) => setSymbol(e.target.value)} className="w-32 bg-card" />
@@ -91,8 +91,8 @@ export function History({ goal, onGoal, onOpen, symbols, version, tests, onTests
                 </thead>
                 <tbody>
                   {found.rows.map((row) => {
-                    // An index in a list with shares has only up or down.
-                    const own = row.kind === "index" ? { ...asked, against: false } : asked;
+                    // All others in a list with shares have only up or down.
+                    const own = row.kind === "share" ? asked : { ...asked, against: false };
                     const move = moveOf(row, own);
                     const said = saidOf(row, own);
                     const late = row.results.some((r) => r.ahead === goal.ahead && r.late);

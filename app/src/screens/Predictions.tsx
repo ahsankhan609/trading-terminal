@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { api, type Quote } from "@/lib/api";
 import { useLoaded } from "@/lib/macro";
-import { type Goal, METHODS } from "@/lib/predictions";
+import { type Goal, KINDS, METHODS } from "@/lib/predictions";
 import { LanguageContext, Segments, useLanguage } from "@/screens/macro/parts";
 import { Contest } from "@/screens/predictions/Contest";
 import { History } from "@/screens/predictions/History";
@@ -24,7 +24,7 @@ const FIRST: Goal = { kind: "share", ahead: 1, against: true, method: 2 };
 function savedGoal(): Goal {
   try {
     const saved = { ...FIRST, ...JSON.parse(localStorage.getItem(GOAL) ?? "{}") } as Goal;
-    const known = [1, 2, 3].includes(saved.ahead) && METHODS.some((m) => m.id === saved.method) && ["share", "index"].includes(saved.kind);
+    const known = [1, 2, 3].includes(saved.ahead) && METHODS.some((m) => m.id === saved.method) && KINDS.some((k) => k.id === saved.kind);
     return known ? { ...saved, against: saved.kind === "share" && Boolean(saved.against) } : FIRST;
   } catch {
     return FIRST;

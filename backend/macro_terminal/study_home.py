@@ -15,7 +15,7 @@ import numpy as np
 
 from . import study_facts
 from .study_facts import (
-    FAR,
+    BENCHMARK,
     GROUPS,
     SHARE_FACTS,
     SURPRISES,
@@ -28,6 +28,7 @@ from .study_facts import (
     breadth,
     own_facts,
     prices_of,
+    until,
 )
 from .study_markets import AMERICA, FRANKFURT, HONG_KONG, MARKETS, Market, market_of
 
@@ -56,7 +57,6 @@ AMERICAN = ("US500", "USTEC", "US30", "US2000")  # at home in America
 
 TOO_OLD = 10  # days. A number is not used longer than this
 COPIED = 0.1  # of the last 250 days: then the opening prices of this index say nothing
-EARLY = np.timedelta64(15, "D")  # before the first date of a calendar, nothing is known
 
 
 # ---------------------------------------------------------------------- where it comes from
@@ -489,16 +489,16 @@ def facts_of(s: Series, world: World) -> np.ndarray:
     facts["month_turn"] = ((of_month <= 3) | (of_month >= 28)).astype(float)
     if home.calendar:
         bank = CALENDARS[home.calendar].bank
-        facts["to_bank"] = _until(world.events.get(f"{bank} bank"), days)
-        facts["to_inflation"] = _until(world.events.get(f"{home.calendar} prices"), days)
-        facts["to_jobs"] = _until(world.events.get(f"{home.calendar} jobs"), days)
+        facts["to_bank"] = until(world.events.get(f"{bank} bank"), days)
+        facts["to_inflation"] = until(world.events.get(f"{home.calendar} prices"), days)
+        facts["to_jobs"] = until(world.events.get(f"{home.calendar} jobs"), days)
     if not american:
         for n in (1, 5):
             facts[f"us_{n}"] = move("US500", n)
         facts["us_fear"] = level("VIX", np.log)
         facts["us_fear_5"] = level("VIX", change(5, np.log))
         facts["us_yield_5"] = level("US10Y", change(5))
-        facts["to_fed"] = _until(world.events.get("US bank"), days)
+        facts["to_fed"] = until(world.events.get("US bank"), days)
 
     other = "US500" if american else region
     if s.symbol != other and len(rival := world.of(other).day):
@@ -517,23 +517,13 @@ def _copied(s: Series) -> np.ndarray:
     return (same - np.where(n > 250, ago(same, 250), 0)) / np.minimum(n, 250) > COPIED
 
 
-def _until(dates: np.ndarray | None, days: np.ndarray) -> np.ndarray:
-    """Days until the next of these dates."""
-    if dates is None or not len(dates):
-        return np.full(len(days), np.nan)
-    following = np.searchsorted(dates, days, side="right")
-    known = following < len(dates)
-    away = np.full(len(days), FAR)
-    away[known] = (dates[following[known]] - days[known]).astype(int)
-    return np.where(days < dates[0] - EARLY, np.nan, np.minimum(away, FAR))
-
-
 def table(series: dict[tuple[str, str], Series], events: dict[str, np.ndarray], kind: str) -> Table:
     """All rows of one kind, with what its models see."""
+    benchmark = series[BENCHMARK]
     if kind == "share":
         market = study_facts.Market(series, events)
         return study_facts.table(
-            series, kind, lambda s: study_facts.facts_of(s, market), SHARE_FACTS
+            series, kind, lambda s: study_facts.facts_of(s, market), SHARE_FACTS, benchmark
         )
     world = World(series, events)
-    return study_facts.table(series, kind, lambda s: facts_of(s, world), INDEX_FACTS)
+    return study_facts.table(series, kind, lambda s: facts_of(s, world), INDEX_FACTS, benchmark)

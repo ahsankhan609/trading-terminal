@@ -8,12 +8,18 @@ from dataclasses import dataclass
 import lightgbm
 import numpy as np
 
+from . import study_goods, study_home
 from .study_backtest import Target, logistic_years, targets
 from .study_facts import HORIZONS, FactSet, Table
-from .study_home import FACTS
 from .study_models import BOTH, LOGISTIC, TREES, Answer, Logistic, Scale, Trees, told_by_logistic
 
-KINDS = {"share": "Nasdaq 100 shares", "index": "stock indices"}
+KINDS = {
+    "share": "Nasdaq 100 shares",
+    "index": "stock indices",
+    "metals": "metals",
+    "energy": "oil and gas prices",
+}
+FACTS = study_home.FACTS | study_goods.FACTS
 METHODS = {1: LOGISTIC, 2: BOTH, 3: TREES}  # as in the table study_predictions
 REASONS = 5  # kept of each prediction
 

@@ -89,7 +89,7 @@ export function CallsMenu({ choice, onChoice }: { choice: CallChoice; onChoice: 
             <li><Triangle side="buy" /> live <Triangle side="buy" filled={false} className="ml-3" /> a test</li>
           </ul>
           <p className="text-muted-foreground">
-            A trial, and not advice. There are predictions for the shares of the Nasdaq 100 and 21 stock indices, on charts up to 1 day.
+            A trial, and not advice. There are predictions for the shares of the Nasdaq 100, 21 stock indices, gold, silver, oil and gas, on charts up to 1 day.
           </p>
         </div>
       )}

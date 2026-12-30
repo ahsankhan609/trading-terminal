@@ -57,7 +57,7 @@ export function Path({ row, goal, version, quotes, timezone, onOpen }: Props) {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground">
-          {!data.symbol ? "Yahoo's daily candles. Instruments of your watchlist have live prices here." : quote ? <>IC Markets, now <span className="text-foreground">{priceText(quote.bid)}</span>. {stateText(quote, timezone)}.</> : "IC Markets. Waiting for the live price."}
+          {!data.symbol ? "Yahoo's daily candles. Instruments of your watchlist have live prices here." : quote ? <>IC Markets, now <span className="text-foreground">{priceText(quote.bid, row.kind)}</span>. {stateText(quote, timezone)}.</> : "IC Markets. Waiting for the live price."}
         </p>
         <div role="group" aria-label="What the chart shows" className="segmented w-fit bg-background">
           {PARTS.map(({ id, name }) => <button key={id} type="button" aria-pressed={shown[id]} onClick={() => toggle(id)}>{name}</button>)}
@@ -75,7 +75,7 @@ export function Path({ row, goal, version, quotes, timezone, onOpen }: Props) {
             {mark.step.id !== row.id && <Button variant="outline" onClick={() => onOpen(mark.step.id)}>Open it</Button>}
           </div>
         </div>
-        <Ended mark={mark} ahead={goal.ahead} quote={quote} />
+        <Ended kind={row.kind} mark={mark} ahead={goal.ahead} quote={quote} />
       </section>
       {error && <p role="alert" className="text-destructive">{error}</p>}
     </div>
@@ -83,14 +83,14 @@ export function Path({ row, goal, version, quotes, timezone, onOpen }: Props) {
 }
 
 /** What was said, and what came or is so now. */
-function Ended({ mark: { step, range, ends, inside, late }, ahead, quote }: { mark: Mark; ahead: number; quote: Quote | undefined }) {
+function Ended({ mark: { step, range, ends, inside, late }, ahead, kind, quote }: { mark: Mark; kind: Prediction["kind"]; ahead: number; quote: Quote | undefined }) {
   const came = step.results.find((r) => r.ahead === ahead);
   const now = !came && quote ? Math.log(quote.bid / step.close) : null;
   const within = now !== null && now >= range.low && now <= range.high;
   return (
     <>
       <p>
-        It said: {chanceText(range.chance)} to rise, and with a chance of 80% between {priceText(step.close * Math.exp(range.low))} and {priceText(step.close * Math.exp(range.high))} after {ahead === 1 ? "1 day" : `${ahead} days`}, on {dayText(ends)}.
+        It said: {chanceText(range.chance)} to rise, and with a chance of 80% between {priceText(step.close * Math.exp(range.low), kind)} and {priceText(step.close * Math.exp(range.high), kind)} after {ahead === 1 ? "1 day" : `${ahead} days`}, on {dayText(ends)}.
       </p>
       <p aria-live="polite">
         {came ? (

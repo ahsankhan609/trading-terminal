@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
+from . import study_goods
 from .study_facts import FAR, SHARE_FACTS
 from .study_home import (
     AMERICAN,
@@ -64,6 +65,10 @@ def _points(v: float) -> Words:
 
 def _number(v: float) -> Words:
     return _same(f"{v:.1f}")
+
+
+def _signed(v: float) -> Words:
+    return _same(f"{v:+.1f}")
 
 
 def _level(v: float) -> Words:
@@ -300,6 +305,82 @@ def _home_facts(home: Home) -> dict[str, Line]:
     return found
 
 
+GOODS_GROUPS = {k: v for k, v in GROUPS.items() if k not in ("volume", "strength")} | {
+    "market": Words(
+        english="Shares, fear, copper and credit", urdu="Shares، خوف، copper اور credit"
+    ),
+    "rates": Words(english="Dollar and yields", urdu="Dollar اور yields"),
+    "funds": Words(english="What the large funds hold", urdu="بڑے funds کے پاس کیا ہے"),
+    "technical": Words(english="Technical indicators", urdu="Technical indicators"),
+}
+METALS = Words(english="Real yields and inflation", urdu="Real yields اور inflation")
+ENERGY = Words(english="Stocks, seasons and oil against oil", urdu="ذخیرے، موسم اور oil کا فرق")
+
+
+def _share(v: float) -> Words:
+    return _same(f"{v:+.0%}")
+
+
+def _goods_facts(symbol: str) -> dict[str, Line]:
+    """The facts that only gold, silver, oil and gas have."""
+    good = study_goods.GOODS[symbol]
+    metals, gas = good.group == "metals", symbol == "XNGUSD"
+    fear = "of gold (GVZ)" if metals else "of oil (OVX)"
+    urdu_fear = "gold کا خوف (GVZ)" if metals else "oil کا خوف (OVX)"
+    stocks, urdu_stocks = ("Gas", "gas") if gas else ("Oil", "oil")
+    other = "WTI" if symbol != "WTI" else "Brent"
+    found: dict[str, Line] = {}
+
+    def add(name: str, english: str, urdu: str, show: Callable, there: object = True) -> None:
+        found[name] = (english, urdu, show, bool(there))
+
+    add("shares_5", "S&P 500 in 5 days", "5 دنوں میں S&P 500", _usual)
+    add("copper_5", "Copper in 5 days", "5 دنوں میں copper", _usual)
+    add("dollar_1", "The dollar: the last day", "Dollar: آخری دن", _usual)
+    add("dollar_20", "The dollar in 20 days", "20 دنوں میں dollar", _usual)
+    add("funds", "Bets of the funds on a rise less those on a fall, of all contracts",
+        "Funds کی rise پر شرطیں منفی fall پر شرطیں، سارے contracts میں سے", _share)  # fmt: skip
+    add("funds_4", "Change of these bets in 4 weeks", "4 ہفتوں میں ان شرطوں کی تبدیلی", _share)
+    add("funds_place", "These bets between the low (0%) and high (100%) of 3 years",
+        "3 سال کے low (0%) اور high (100%) کے درمیان یہ شرطیں", _percent)  # fmt: skip
+    add("own_fear", f"Fear in the options {fear}", f"Options میں {urdu_fear}", _level)
+    add("own_fear_5", f"Change of the fear {fear} in 5 days", f"5 دنوں میں {urdu_fear}: تبدیلی",
+        _change)  # fmt: skip
+    if metals:
+        for n in (5, 20):
+            add(f"real_{n}", f"US yield after inflation (10 years): the last {n} days",
+                f"Inflation کے بعد US yield (10 سال): آخری {n} دن", _points)  # fmt: skip
+            add(f"inflation_{n}", f"Inflation that the bond market expects: the last {n} days",
+                f"Bond market کی متوقع inflation: آخری {n} دن", _points)  # fmt: skip
+        add("ratio_20", "Gold against silver in 20 days", "20 دنوں میں gold، silver کے مقابلے میں",
+            _usual)  # fmt: skip
+        add("ratio_place", "Gold against silver, between the low (0%) and high (100%) of the year",
+            "Gold بمقابلہ silver، سال کے low (0%) اور high (100%) کے درمیان", _percent)  # fmt: skip
+        add("vwap", "Close against the average price of the day (VWAP)",
+            "دن کی average price (VWAP) کے مقابلے میں close", _usual)  # fmt: skip
+    else:
+        add("stocks_1", f"{stocks} in US storage: the last week, against the season",
+            f"US میں {urdu_stocks} کا ذخیرہ: آخری ہفتہ، موسم کے مقابلے میں", _usual)  # fmt: skip
+        add("stocks_8", f"{stocks} in US storage: 8 weeks, against the season",
+            f"US میں {urdu_stocks} کا ذخیرہ: 8 ہفتے، موسم کے مقابلے میں", _usual)  # fmt: skip
+        add("to_stocks", "Until the next storage report", "ذخیرے کی اگلی report تک", _days(FAR))
+        add("spread", "Brent against WTI", "Brent، WTI کے مقابلے میں", _change, not gas)
+        add("spread_5", "Brent against WTI: change in 5 days",
+            "Brent، WTI کے مقابلے میں: 5 دنوں کی تبدیلی", _change, not gas)  # fmt: skip
+        add("other_5", f"{other} in 5 days", f"5 دنوں میں {other}", _usual)
+        add("summer", "Season: winter (−1) to summer (+1)", "موسم: سردی (−1) سے گرمی (+1)", _signed)
+        add("spring", "Season: autumn (−1) to spring (+1)", "موسم: خزاں (−1) سے بہار (+1)", _signed)
+    add("adx", "Strength of the trend (ADX 14)", "Trend کی طاقت (ADX 14)", _number)
+    add("atr", "Daily range with gaps (ATR 14), against a usual move",
+        "Gaps سمیت daily range (ATR 14)، عام move کے مقابلے میں", _times)  # fmt: skip
+    add("rsi", "RSI 14", "RSI 14", _number)
+    add("above_100", "Distance to its 100-day average (SMA)", "100 دن کی average (SMA) سے فاصلہ",
+        _usual)  # fmt: skip
+    add("averages", "50-day average (EMA) against that of 200 days",
+        "50 دن کی average (EMA)، 200 دن والی کے مقابلے میں", _usual)  # fmt: skip
+    return found
+
+
 class Seen:
     """What the models saw of one instrument, and how to say it.
 
@@ -318,6 +399,11 @@ class Seen:
             self.groups = HOME_GROUPS
             if self._american:  # it is its own home
                 self.groups = {k: v for k, v in HOME_GROUPS.items() if k != "america"}
+        self._good = study_goods.GOODS[symbol].group if "funds_4" in names else None
+        if self._good:
+            self._facts |= _goods_facts(symbol)
+            self.groups = GOODS_GROUPS | {"own": METALS if self._good == "metals" else ENERGY}
+        self._all_groups = HOME_GROUPS if self._at_home else self.groups
 
     def label(self, name: str) -> Words:
         """Also of what LightGBM + Logistic took over from Logistic."""
@@ -334,7 +420,7 @@ class Seen:
                 english="What Logistic says: how far it may move",
                 urdu="Logistic کا کہنا: کتنی دور جا سکتا ہے",
             )
-        group = (HOME_GROUPS if self._at_home else GROUPS)[of]
+        group = self._all_groups[of]
         return Words(
             english=f"What Logistic says about: {group.english}",
             urdu=f"Logistic کا کہنا، اس بارے میں: {group.urdu}",
@@ -350,7 +436,10 @@ class Seen:
         return None if math.isnan(number) else show(number)
 
     def facts(self) -> list[Fact]:
-        group_of = (INDEX_FACTS if self._at_home else SHARE_FACTS).group_of
+        if self._good:
+            group_of = study_goods.FACTS[self._good].group_of
+        else:
+            group_of = (INDEX_FACTS if self._at_home else SHARE_FACTS).group_of
         return [
             Fact(name=n, group=group_of[n], label=self.label(n), value=self.value(n))
             for n in self._numbers

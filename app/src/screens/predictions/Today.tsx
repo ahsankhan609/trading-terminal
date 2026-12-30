@@ -3,7 +3,7 @@ import { Hint } from "@/components/Hint";
 import { Shapes } from "@/components/Shapes";
 import { dayText, type Words } from "@/lib/macro";
 import {
-  changeText, chanceText, type Goal, honestChance, METHODS, moveOf, type NewestPredictions, type Prediction, priceText, saidOf, toneOf, wasRight,
+  changeText, chanceText, type Goal, honestChance, isGood, lateText, METHODS, moveOf, type NewestPredictions, type Prediction, priceText, saidOf, toneOf, wasRight,
 } from "@/lib/predictions";
 import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,15 @@ const ABOUT: Words = {
   urdu:
     "یہ صرف ایک آزمائش ہے، مشورہ نہیں۔ 2013 سے اب تک کے tests میں کوئی model اس سادہ اصول سے بہتر نہیں نکلا کہ \"ہمیشہ عام direction\"۔ " +
     "جو چیز کام آئی وہ range ہے: 10 میں سے تقریباً 8 نتیجے اس کے اندر رہے۔ اس لیے پہلے range دیکھیں، اور ترتیب اور direction کو ایک تجربہ سمجھیں جسے ہم دیکھ رہے ہیں۔",
+};
+
+const ABOUT_GOODS: Words = {
+  english:
+    "This is a trial, and not advice. In tests on all years since 2013, the range was a little better than a simple one, and nearly 8 of 10 results were inside it. For silver and gas it was often too narrow. " +
+    "The direction is not proven: a small lead for oil on older prices was gone on those of IC Markets. So look at the range first.",
+  urdu:
+    "یہ صرف ایک آزمائش ہے، مشورہ نہیں۔ 2013 سے اب تک کے tests میں range ایک سادہ range سے تھوڑی بہتر رہی، اور 10 میں سے تقریباً 8 نتیجے اس کے اندر رہے۔ silver اور gas کے لیے یہ اکثر تنگ نکلی۔ " +
+    "direction ثابت نہیں: پرانی prices پر oil کی چھوٹی سی برتری IC Markets کی prices پر نہیں رہی۔ اس لیے پہلے range دیکھیں۔",
 };
 
 type Props = { data: NewestPredictions; goal: Goal; onGoal: (goal: Goal) => void; onOpen: (id: number) => void; timezone: string };
@@ -35,7 +44,7 @@ export function Today({ data, goal, onGoal, onOpen, timezone }: Props) {
           <Mark live />
           <State data={data} timezone={timezone} />
         </div>
-        <Say words={ABOUT} />
+        <Say words={isGood(goal.kind) ? ABOUT_GOODS : ABOUT} />
       </section>
       <GoalBar {...{ goal, onGoal }} />
       {rows.some((r) => r.borrowed) && <AmericanData />}
@@ -58,7 +67,7 @@ export function Today({ data, goal, onGoal, onOpen, timezone }: Props) {
       )}
       {version && (
         <p className="px-1 text-muted-foreground">
-          Models No. {version.number} learned from {version.rows.toLocaleString("en-US")} days until {dayText(version.learned_until)}. Prices come from Yahoo, as closed on the home exchange.
+          Models No. {version.number} learned from {version.rows.toLocaleString("en-US")} days until {dayText(version.learned_until)}. {isGood(goal.kind) ? "They learned from older prices of MetaQuotes and Yahoo, and predict from those of IC Markets at 17:00 in New York." : "Prices come from Yahoo, as closed on the home exchange."}
         </p>
       )}
     </div>
@@ -121,12 +130,17 @@ function List({ rows, goal, honest, onOpen }: { rows: Prediction[]; goal: Goal; 
                 <td className={cn(CELL, "max-w-56 truncate")}>
                   <button type="button" className="font-semibold hover:text-primary" onClick={(e) => { e.stopPropagation(); onOpen(row.id); }}>{row.symbol}</button>{" "}
                   <span className="text-muted-foreground">{row.name}</span>
+                  {lateText(row) && (
+                    <Hint tip={() => `Made ${lateText(row)} after the close, when trading had begun again. The models saw only what was known at the close.`}>
+                      <span className="ml-2 rounded-full border border-input px-2 text-[0.8rem] whitespace-nowrap text-muted-foreground">+{lateText(row)}</span>
+                    </Hint>
+                  )}
                 </td>
                 {days.length > 1 && <td className={CELL}>{dayText(row.day)}</td>}
-                <td className={cn(CELL, "text-right")}>{priceText(row.close)}</td>
+                <td className={cn(CELL, "text-right")}>{priceText(row.close, row.kind)}</td>
                 <td className={cn(CELL, "pr-0")}><RangeBar low={wide.low} high={wide.high} most={most} result={goal.against ? null : move} /></td>
                 <td className={CELL}>
-                  {priceText(row.close * Math.exp(wide.low))} to {priceText(row.close * Math.exp(wide.high))}{" "}
+                  {priceText(row.close * Math.exp(wide.low), row.kind)} to {priceText(row.close * Math.exp(wide.high), row.kind)}{" "}
                   <span className="hidden text-muted-foreground 2xl:inline">{changeText(wide.low, 1)} to {changeText(wide.high, 1)}</span>
                 </td>
                 <td className={cn(CELL, "text-right font-semibold", toneOf(said.chance))}>{chanceText(said.chance)}</td>

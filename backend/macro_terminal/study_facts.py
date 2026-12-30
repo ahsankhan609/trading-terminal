@@ -23,6 +23,7 @@ EVENTS = {
     "inflation": "CPI m/m",
 }
 FAR = 15.0  # an event is not counted further away than this many days
+EARLY = np.timedelta64(15, "D")  # before the first date of a calendar, nothing is known
 
 GROUPS = {  # of the shares. Those of the indices are in study_home.py
     "trend": (
@@ -300,6 +301,17 @@ class Market:
         return facts
 
 
+def until(dates: np.ndarray | None, days: np.ndarray) -> np.ndarray:
+    """Days until the next of these dates."""
+    if dates is None or not len(dates):
+        return np.full(len(days), np.nan)
+    following = np.searchsorted(dates, days, side="right")
+    known = following < len(dates)
+    away = np.full(len(days), FAR)
+    away[known] = (dates[following[known]] - days[known]).astype(int)
+    return np.where(days < dates[0] - EARLY, np.nan, np.minimum(away, FAR))
+
+
 def facts_of(s: Series, market: Market) -> np.ndarray:
     """A row for each day of a share, a column for each of NAMES."""
     return as_table(own_facts(s) | market.facts(s.day) | against(s, market.index), NAMES)
@@ -324,10 +336,12 @@ def _next(path: np.ndarray, n: int) -> np.ndarray:
 
 
 @np.errstate(divide="ignore", invalid="ignore")
-def outcomes(s: Series, benchmark: Series) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def outcomes(s: Series, benchmark: Series | None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The moves of the next days, those of the benchmark, and how lively the days were."""
     path = _path(returns(s))
-    other = _path(returns(benchmark))[_at(benchmark.day, s.day)]
+    other = np.full(len(s.day), np.nan)
+    if benchmark is not None:
+        other = _path(returns(benchmark))[_at(benchmark.day, s.day)]
     moves = np.column_stack([_next(path, n) for n in HORIZONS])
     others = np.column_stack([_next(other, n) for n in HORIZONS])
     before = ago(s.close, 1)
@@ -344,9 +358,9 @@ def table(
     kind: str,
     facts: Callable[[Series], np.ndarray],
     seen: FactSet,
+    benchmark: Series | None,
 ) -> Table:
-    """All rows of the shares, on the days that they were members, or of the indices."""
-    benchmark = series[BENCHMARK]
+    """All rows of the shares, on the days that they were members, or of another kind."""
     symbols, parts = [], []
     for (of, symbol), s in sorted(series.items()):
         if of != kind or len(s.day) < MIN_HISTORY:

@@ -3,7 +3,7 @@ import { Progress } from "@/components/Steps";
 import { Hint } from "@/components/Hint";
 import { api } from "@/lib/api";
 import { dayText, useLoaded, type Words } from "@/lib/macro";
-import { changeText, type Contest as ContestData, chanceText, type Goal, METHODS, methodName, pointsText, USUAL, type YearScore } from "@/lib/predictions";
+import { changeText, type Contest as ContestData, chanceText, type Goal, isGood, METHODS, methodName, pointsText, USUAL, type YearScore } from "@/lib/predictions";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Say } from "@/screens/macro/parts";
 import { GoalBar } from "./parts";
@@ -21,6 +21,13 @@ const PAST: Words = {
     "Each year was predicted by models that had learned only from the years before it. Prices of many companies that left the index are missing, so these numbers look a little too good. They never count in the contest.",
   urdu:
     "ہر سال کی prediction ایسے models نے کی جنہوں نے صرف اس سے پہلے کے سالوں سے سیکھا تھا۔ index سے نکل جانے والی بہت سی companies کی prices موجود نہیں، اس لیے یہ نمبر تھوڑے زیادہ اچھے لگتے ہیں۔ یہ مقابلے میں کبھی نہیں گنے جاتے۔",
+};
+
+const PAST_GOODS: Words = {
+  english:
+    "Each year was predicted by models that had learned only from the years before it. Until 2024 the prices are older ones: MetaQuotes for gold and silver, futures from Yahoo for oil and gas. From 2025 on they are those of IC Markets, on which the live predictions are made too. In the older years, the direction of oil looks better than chance. On the prices of IC Markets this lead was gone.",
+  urdu:
+    "ہر سال کی prediction ایسے models نے کی جنہوں نے صرف اس سے پہلے کے سالوں سے سیکھا تھا۔ 2024 تک prices پرانی ہیں: gold اور silver کے لیے MetaQuotes، oil اور gas کے لیے Yahoo کے futures۔ 2025 سے یہ IC Markets کی prices ہیں، جن پر live predictions بھی بنتی ہیں۔ پرانے سالوں میں oil کی direction اتفاق سے بہتر نظر آتی ہے۔ IC Markets کی prices پر یہ برتری نہیں رہی۔",
 };
 
 type Props = { goal: Goal; onGoal: (goal: Goal) => void; version: number | undefined; testing: string };
@@ -45,7 +52,7 @@ export function Contest({ goal, onGoal, version, testing }: Props) {
           <section aria-label="Tests from the past" className="surface space-y-3 py-4">
             <h2 className="px-4 text-[1.077rem] font-semibold">Tests from the past</h2>
             {data.years.length ? <Years years={data.years} ranked={kind === "share"} /> : <p className="px-4 text-muted-foreground">{testing ? `${testing}.` : "The past years are not tested yet."}</p>}
-            <div className="px-4"><Say words={PAST} /></div>
+            <div className="px-4"><Say words={isGood(kind) ? PAST_GOODS : PAST} /></div>
           </section>
         </>
       )}

@@ -22,6 +22,7 @@ from .index_members import ListUnreadable, Spell
 from .jobs import DATABASE_ERRORS, RETRY, Job, JobFailed
 from .mt5 import Mt5RequestFailed, Mt5Unavailable
 from .prices import Prices
+from .study_goods import GOODS
 from .study_home import SOURCES, clock
 from .study_markets import AMERICA, next_ready
 from .yahoo import DailyBar, Yahoo, YahooRefused, YahooUnavailable
@@ -170,6 +171,12 @@ class Study(Job):
             " origin = excluded.origin",
             [(symbol, s.code or symbol, s.name, s.origin) for symbol, s in SOURCES.items()],
         )
+        await db.executemany(
+            "INSERT INTO study_series (symbol, yahoo_symbol, name, kind, broker_symbol, origin)"
+            " VALUES ($1, $2, $3, $4, $2, 'icmarkets') ON CONFLICT (kind, symbol) DO UPDATE"
+            " SET name = excluded.name",
+            [(symbol, g.broker, g.name, g.group) for symbol, g in GOODS.items()],
+        )
         read = await db.fetchval("SELECT last_ok FROM task_runs WHERE task = 'index_members'")
         now = datetime.now(UTC)
         if read and now - read < LIST_EVERY:
@@ -272,7 +279,8 @@ class Study(Job):
         db = self._database.pool
         rows = await db.fetch(
             "SELECT s.id, s.origin, s.yahoo_symbol, (SELECT max(day) FROM study_prices"
-            "  WHERE series_id = s.id) AS last FROM study_series s WHERE s.origin <> 'yahoo'"
+            "  WHERE series_id = s.id) AS last FROM study_series s"
+            " WHERE s.origin NOT IN ('yahoo', 'icmarkets')"
             " AND (s.yahoo_at IS NULL OR s.yahoo_at < $1) ORDER BY s.yahoo_at NULLS FIRST, s.id",
             datetime.now(UTC) - OFFICIAL_EVERY,
         )

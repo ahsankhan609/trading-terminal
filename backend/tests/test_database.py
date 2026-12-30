@@ -46,6 +46,8 @@ async def test_schema_matches_the_plan(database):
         "study_test_chances",
         "study_test_days",
         "study_versions",
+        "weather_forecasts",
+        "weather_seen",
         "gaps",
         "news",
         "news_instruments",

@@ -2,12 +2,13 @@
 
 Everything about the models on the Predictions screen: what they learn from, how they are tested, what they can do and what they cannot. It is an experiment on one computer, and not investment advice.
 
-**In short:** three models look at 50 facts about each share of the Nasdaq 100, and 61 about each of 21 stock indices, after each close. They say how likely a rise is in 1, 2 and 3 trading days, and between which prices the result should be. In tests on 14 years, the price range worked, and the direction did not: no model beat the simple rule "always the usual direction".
+**In short:** three models look at 50 facts about each share of the Nasdaq 100, 61 about each of 21 stock indices, and 53 or 54 about gold, silver, oil and natural gas, after each close. They say how likely a rise is in 1, 2 and 3 trading days, and between which prices the result should be. In tests on 14 years, the price range worked, and the direction did not: no model beat the simple rule "always the usual direction".
 
 - [What is predicted](#what-is-predicted)
 - [What they learn from](#what-they-learn-from)
 - [The 50 facts of a share](#the-50-facts-of-a-share)
 - [The 61 facts of an index](#the-61-facts-of-an-index)
+- [Gold, silver, oil and gas](#gold-silver-oil-and-gas)
 - [The three models](#the-three-models)
 - [How they are tested](#how-they-are-tested)
 - [Guards against fooling ourselves](#guards-against-fooling-ourselves)
@@ -73,6 +74,35 @@ Trend, the last day, calm or wild, and volume are the same 21 facts as for a sha
 
 Until version 0.5.3, all indices were predicted from the 50 facts of the shares, so half of what the models saw of UK100 or DE40 was American. Those predictions stay as they are, with a note.
 
+## Gold, silver, oil and gas
+
+One set of models for gold and silver, and one for WTI, Brent and natural gas (NYMEX futures, XNGUSD).
+
+| | Gold and silver | Oil and gas |
+| --- | --- | --- |
+| They learn from | MetaQuotes, spot prices since 2006 and 2008 | Yahoo Finance, futures since 2006, joined without the jumps between contracts |
+| They are asked about, and judged on | IC Markets, at the close of 17:00 in New York | the same |
+| Facts | 53 | 54 |
+
+IC Markets has no prices before March 2023, which is too short to learn from. The two sources stay in series of their own.
+
+| Group | Facts |
+| --- | --- |
+| Trend, the last day, calm or wild (19) | The same as for a share |
+| Shares, fear, copper and credit (5) | S&P 500, VIX and its change, copper, bonds of risky companies |
+| Dollar and yields (7) | The dollar and the US 10-year yield in 1, 5 and 20 days, 10 years minus 3 months |
+| What the large funds hold (3) | Their net bets on a rise from the weekly COT report, the change in 4 weeks, and the place within 3 years |
+| Only gold and silver (8) | Yields after inflation, expected inflation, gold against silver, and the fear index of gold (GVZ) |
+| Only oil and gas (10) | The weekly US stocks against what is usual in that season, days to the next report, Brent against WTI, the other oil, the season, and the fear index of oil (OVX) |
+| Technical indicators (5 or 6) | ADX 14, ATR 14, RSI 14, distance to the average of 100 days, EMA 50 against EMA 200, and for gold and silver the close against the average price of the day (VWAP) |
+| Dates (5) | As for a share |
+
+- **When.** They trade nearly all day, so there is no quiet time between two sessions. A prediction may be made until 08:00 UTC of the next trading day. The models see only what was known at 17:00 in New York, and the page shows how many hours later it was made. After that the day is missed.
+- **Only finished days.** A daily candle counts when the last quarter of an hour before 17:00 is there and ends at the same price.
+- **The technical indicators** stayed because they made the range a little better: 0.4% for gold and silver and 0.7% for oil and gas. They made the direction no better. The other averages, EMA instead of SMA and MACD were left out: they say nearly the same as the facts of the trend.
+- **A model of its own for each instrument** was tested too, and its chances were worse for all five.
+- **OPEC meetings** are missing: the calendar has no dates of them.
+
 ## The three models
 
 | Model | What it is | Settings |
@@ -127,6 +157,9 @@ Direction, for the next day. Percent of all cases that were right:
 | Indices, up or down, with the facts of the home country | **53.4** | 52.1 | 51.7 | 52.1 |
 
 - For 2 and 3 days, no model has a lead over the usual direction either.
+- **Gold, silver and gas:** no model found the direction better than the usual one.
+- **Oil, and why we do not trust it:** on Yahoo's futures since 2013, LightGBM was right in 53.0% for WTI on the next day, where the usual direction has 49.1%, and luck explains that in less than 1 of 1,000 cases. But asked about the prices of IC Markets since March 2024, it was right in 50.6%, and the usual direction in 50.7%. On Yahoo's prices of the same days it was 54.2%. The likely reason is that Yahoo's day ends with the settlement at 14:30, and that of IC Markets at 17:00.
+- **Their range** was better than a plain one from the usual daily move: with Logistic for the next day by 1.3% (silver) to 4.6% (WTI). On the prices of IC Markets it held about 79 to 82% for oil, 78 to 81% for gold, 77% for gas, and only 71 to 75% for silver.
 - The home facts made the chances of both LightGBM models clearly better, for 1, 2 and 3 days, and also for the 17 indices outside the US alone. Luck explains it in less than 2 of 100 cases. Logistic stayed the same, and so did the range. The chances are still worse than those of the usual direction. The facts and the rule for judging were written down before this test.
 - The range held 78 to 79% of the results, where 80% is right. In wild years it is too narrow: 72% with LightGBM in 2020.
 - LightGBM is too sure of itself. When it said about 69%, it came true in about 55%. The screen shows this as "True in tests".

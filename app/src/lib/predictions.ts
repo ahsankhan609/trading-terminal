@@ -1,6 +1,6 @@
 import type { Words } from "@/lib/macro";
 
-export type Kind = "share" | "index";
+export type Kind = "share" | "index" | "metals" | "energy";
 /** What is asked: which days ahead, up or down or against the Nasdaq 100, and which model answers. */
 export type Goal = { kind: Kind; ahead: number; against: boolean; method: number };
 
@@ -20,6 +20,8 @@ export type Prediction = {
   said: Said[];
   results: Result[];
   noted: boolean;
+  /** Hours from the close until it was made. */
+  after: number;
   /** Made by the first models of the indices, which saw American data and not that of the home country. */
   borrowed: boolean;
 };
@@ -99,7 +101,15 @@ export const methodName = (id: number) => METHODS.find((m) => m.id === id)?.name
 export const KINDS: { id: Kind; name: string }[] = [
   { id: "share", name: "Nasdaq 100 shares" },
   { id: "index", name: "Indices" },
+  { id: "metals", name: "Gold and silver" },
+  { id: "energy", name: "Oil and gas" },
 ];
+/** Gold, silver, oil and gas: they trade nearly all day, and their prices are those of IC Markets. */
+export const isGood = (kind: Kind) => kind === "metals" || kind === "energy";
+const BREAK = 1; // hour without trading after their close
+/** "7 h": how long after the close it was made, when trading had begun again. */
+export const lateText = ({ kind, live, after }: Pick<Prediction, "kind" | "live" | "after">): string | null =>
+  live && isGood(kind) && after > BREAK ? `${Math.round(after)} h` : null;
 
 type Asked = Pick<Goal, "ahead" | "against" | "method">;
 export const saidOf = (row: Prediction, goal: Asked) =>
@@ -121,8 +131,8 @@ export function changeText(log: number, digits = 2) {
   const clean = Number(percent.toFixed(digits)) === 0 ? 0 : percent;
   return `${clean < 0 ? "−" : "+"}${Math.abs(clean).toFixed(digits)}%`;
 }
-export function priceText(price: number) {
-  const digits = price >= 10_000 ? 0 : price >= 2000 ? 1 : 2;
+export function priceText(price: number, kind: Kind = "share") {
+  const digits = price >= 10_000 ? 0 : price >= 2000 ? 1 : isGood(kind) && price < 10 ? 3 : 2;
   return price.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 /** The points of a chance, with their sign: "+2.1" */

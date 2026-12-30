@@ -119,6 +119,7 @@ from .restore import Restore, RestoreStatus, end_program
 from .settings import AppSettings, load_settings, save_settings
 from .study import Study
 from .updates import Updates
+from .weather import Weather
 from .yahoo import Yahoo
 
 ALLOWED_ORIGINS = [
@@ -342,8 +343,8 @@ def create_app(
     explaining = analyst.Analyst()
     study_prices, workers = Study(database, yahoo, prices), Workers(config)
     predicting, past_tests = Predictions(database, workers), PastTests(database, workers)
-    study_prices.then, predicting.then = predicting.prices_are_in, past_tests.first_time
-    restore = Restore(config, end_program)
+    study_prices.then, predicting.then = predicting.prices_are_in, past_tests.new_models
+    weather, restore = Weather(database), Restore(config, end_program)
     tickets: dict[str, tuple[Path, float]] = {}  # file, and until when
     opened: set[asyncio.Task] = set()  # articles that are read because somebody opened them
     if config.docker:
@@ -357,6 +358,7 @@ def create_app(
             calendar_sources,
             macro_sources,
             company_figures,
+            weather,
             study_prices,
             predicting,
             past_tests,
@@ -457,6 +459,7 @@ def create_app(
             group.create_task(study_prices.run())
             group.create_task(predicting.run())
             group.create_task(past_tests.run())
+            group.create_task(weather.run())
             group.create_task(calendar_sources.run())
             group.create_task(macro_sources.run())
             group.create_task(macro_alerts.run())
@@ -1254,6 +1257,7 @@ def create_app(
             "calendar",
             "figures",
             "study",
+            "weather",
             "backup",
             "updates",
             "predictions",

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { api, type Quote } from "@/lib/api";
 import { dayText, useLoaded, type Words } from "@/lib/macro";
 import {
-  changeText, chanceText, type Goal, METHODS, methodName, moveOf, type OpenedPrediction, pointsText, priceText, saidOf, toneOf, USUAL, wasRight,
+  changeText, chanceText, type Goal, KINDS, lateText, METHODS, methodName, moveOf, type OpenedPrediction, pointsText, priceText, saidOf, toneOf, USUAL, wasRight,
 } from "@/lib/predictions";
 import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -39,8 +39,9 @@ export function Opened({ id, goal: chosen, onGoal, onBack, onOpen, version, quot
         <h1 className="text-2xl font-semibold">{row.symbol} <span className="text-base font-normal text-muted-foreground">{row.name}</span></h1>
         <Mark live={row.live} />
         <p className="text-muted-foreground">
-          From the close of {dayText(row.day)}, {priceText(row.close)}. {row.live ? `Made ${formatShort(row.made_at, timezone)}` : `A test, by models that learned until ${dayText(data.version.learned_until)}`}.
+          From the close of {dayText(row.day)}, {priceText(row.close, row.kind)}. {row.live ? `Made ${formatShort(row.made_at, timezone)}` : `A test, by models that learned until ${dayText(data.version.learned_until)}`}.
           {row.results.some((r) => r.late) && <span className="text-urgent"> Made after the next session had begun, so it is not counted.</span>}
+          {lateText(row) && ` That was ${lateText(row)} after the close. The models saw only what was known at the close.`}
         </p>
       </header>
       <GoalBar goal={goal} onGoal={(next) => onGoal({ ...chosen, ahead: next.ahead, method: next.method, ...(row.kind === "share" && { against: next.against }) })} kinds={false} />
@@ -170,7 +171,7 @@ function Alike({ id, goal }: { id: number; goal: Goal }) {
         <tbody className="text-right">
           {data.map((s) => (
             <tr key={s.of} className={cn("border-t border-border/60", s.days < 30 && "text-muted-foreground")}>
-              <th scope="row" className={cn(CELL, "pl-0 text-left font-normal")}>{s.of === "instrument" ? "The same instrument" : goal.kind === "share" ? "All shares" : "All indices"}</th>
+              <th scope="row" className={cn(CELL, "pl-0 text-left font-normal")}>{s.of === "instrument" ? "The same instrument" : `All: ${KINDS.find((k) => k.id === goal.kind)?.name}`}</th>
               <td className={CELL}>{s.rows.toLocaleString("en-US")}</td>
               <td className={CELL}>{s.days.toLocaleString("en-US")}</td>
               <td className={CELL}>{s.right === null ? "–" : chanceText(s.right)}</td>

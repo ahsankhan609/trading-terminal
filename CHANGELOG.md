@@ -13,6 +13,8 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 - "What the news means": an opened news item shows how good or bad the event itself is, what each price may do, and both in one sentence, such as "Bad news, but the price may rise". In English or Urdu. The mouse on a sentiment arrow shows the same sentence.
 - FinBERT, a free model for financial news, reads the headlines on this computer, new ones and those of the last 30 days. It needs no key. Its 438 MB are loaded once.
 - The chart of a prediction goes on until now, and its newest candle moves with the live price when the instrument is in the watchlist. The ranges of all earlier predictions stay as dashed lines, with a green or red mark for each: did the price stay inside? A click on a day shows what was said, what came, or how it stands now.
+- Predictions of gold, silver, WTI, Brent and natural gas, as a trial. The models learned from the older history since 2006, and predict from the prices of IC Markets at 17:00 in New York. They can be made until 08:00 UTC, and the page shows how long after the close it was. The range works better than a simple one, the direction is not proven.
+- The app keeps the weather of 12 large American cities, because heating and cooling move natural gas: temperatures since 2006, forecasts since 2021, and twice a day the new forecasts of GFS and ECMWF. Weather data by Open-Meteo.com.
 
 ### Changed
 
