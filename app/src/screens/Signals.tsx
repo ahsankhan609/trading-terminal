@@ -4,12 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { api, type Instrument } from "@/lib/api";
 import { formatShort } from "@/lib/time";
-import { type Count, percent, type SignalFilters, type SignalPage, usePolled, winRate } from "@/lib/trading";
+import { type Count, percent, type SignalFilters, type SignalPage, STRATEGY_NAMES, type StrategyKey, usePolled, winRate } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 import { OpenedSignalPage } from "@/screens/trading/OpenedSignal";
 import { Guide } from "@/screens/trading/Guide";
-import { MarketName, Outcome, Problem, SideMark, Tile, TILES } from "@/screens/trading/parts";
+import { MarketName, nth, Outcome, Problem, SideMark, Tile, TILES } from "@/screens/trading/parts";
 import { StrategyPage } from "@/screens/trading/Strategy";
 
 type Props = {
@@ -57,9 +57,15 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
   const page = data ?? last;
   if (!page) return error ? <Problem>{error}</Problem> : <div className="surface p-4"><Shapes label="Loading the signals." /></div>;
   const { total } = page;
-  const of = new Map(page.markets.map((m) => [m.symbol, m]));
+  const of = new Map(page.markets.map((m) => [`${m.strategy} ${m.symbol}`, m]));
   const even = total.buys_even + total.sells_even;
   const rate = winRate(total.buys_won + total.sells_won, total.buys_lost + total.sells_lost);
+  const rateOf = (key: StrategyKey) => {
+    const all = page.markets.filter((m) => m.strategy === key);
+    const sum = (pick: (m: Count) => number) => all.reduce((n, m) => n + pick(m), 0);
+    return winRate(sum((m) => m.buys_won + m.sells_won), sum((m) => m.buys_lost + m.sells_lost));
+  };
+  const rates = { orb: rateOf("orb"), "orb-asia": rateOf("orb-asia") };
   const change = (next: Partial<SignalFilters>) => onFilters({ ...filters, skip: 0, ...next });
   return (
     <div className="space-y-2">
@@ -76,7 +82,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
       <div className="flex flex-wrap items-center gap-2">
         <Select aria-label="Instrument" value={filters.symbol} onChange={(e) => change({ symbol: e.target.value })} className="w-44 bg-card">
           <option value="">All instruments</option>
-          {page.markets.map((m) => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}
+          {page.markets.filter((m) => m.strategy === "orb").map((m) => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}
         </Select>
         <Select aria-label="Side" value={filters.side} onChange={(e) => change({ side: e.target.value as SignalFilters["side"] })} className="w-40 bg-card">
           <option value="">Buys and sells</option>
@@ -96,7 +102,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
       <section className="surface overflow-x-auto py-2">
         {!page.rows.length ? (
           <p className="px-4 py-2">
-            {total.buys + total.sells ? "No signal fits these filters." : "There are no signals yet. They come on American trading days, from 10:05 to 15:55 in New York, while this app and MetaTrader 5 are open."}
+            {total.buys + total.sells ? "No signal fits these filters." : "There are no signals yet. They come on American trading days, from 10:05 to 15:55 in New York, and for gold also in the Asian session, while this app and MetaTrader 5 are open."}
           </p>
         ) : (
           <table className="w-full">
@@ -108,7 +114,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
                 <th className={HEAD}>Side</th>
                 <th className={HEAD}>Strategy</th>
                 <th className={HEAD}>Result</th>
-                <th className={cn(HEAD, "text-right")} title="All signals of this instrument until now">Signals</th>
+                <th className={cn(HEAD, "text-right")} title="All signals of this strategy and instrument until now">Signals</th>
                 <th className={cn(HEAD, "text-right")}>Buys · win</th>
                 <th className={cn(HEAD, "text-right")}>Sells · win</th>
                 <th className={cn(HEAD, "text-right")}>Breakeven</th>
@@ -117,7 +123,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
             </thead>
             <tbody>
               {page.rows.map((row) => {
-                const count = of.get(row.symbol)!;
+                const count = of.get(`${row.strategy} ${row.symbol}`)!;
                 return (
                   <tr key={row.id} onClick={() => onPart(`${row.id}`)} className="cursor-pointer border-t border-border/60 hover:bg-muted/50">
                     <td className={CELL}>
@@ -125,11 +131,11 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
                     </td>
                     <td className={cn(CELL, "text-muted-foreground")}>{formatShort(row.at, "UTC")}</td>
                     <td className={CELL}><MarketName market={row} instruments={instruments} /></td>
-                    <td className={CELL}><SideMark side={row.side} />{row.number === 2 && <span className="ml-2 text-muted-foreground">2nd entry</span>}</td>
-                    <td className={CELL}><button type="button" className="hover:text-primary" onClick={(e) => { e.stopPropagation(); onPart("orb"); }}>ORB</button></td>
+                    <td className={CELL}><SideMark side={row.side} />{row.number > 1 && <span className="ml-2 text-muted-foreground">{nth(row.number)} entry</span>}</td>
+                    <td className={CELL}><button type="button" className="hover:text-primary" onClick={(e) => { e.stopPropagation(); onPart("orb"); }}>{STRATEGY_NAMES[row.strategy]}</button></td>
                     <td className={CELL}><Outcome row={row} /></td>
                     <Counts count={count} />
-                    <td className={cn(CELL, "text-right")}>{percent(rate, 1)}</td>
+                    <td className={cn(CELL, "text-right")}>{percent(rates[row.strategy], 1)}</td>
                   </tr>
                 );
               })}

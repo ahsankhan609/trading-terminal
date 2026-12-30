@@ -1,4 +1,5 @@
 {
+ "orb": {
   "US100": {"since": "2025-07-29", "buy": {"wins": 120, "losses": 154, "even": 51, "r": 12.13}, "sell": {"wins": 101, "losses": 138, "even": 31, "r": 11.53}},
   "US500": {"since": "2025-07-29", "buy": {"wins": 125, "losses": 151, "even": 42, "r": 24.27}, "sell": {"wins": 94, "losses": 142, "even": 60, "r": -3.65}},
   "GOLD": {"since": "2025-07-30", "buy": {"wins": 90, "losses": 157, "even": 41, "r": -28.57}, "sell": {"wins": 99, "losses": 158, "even": 52, "r": -10.49}},
@@ -40,4 +41,8 @@
   "V": {"since": "2026-04-14", "buy": {"wins": 60, "losses": 58, "even": 22, "r": 29.35}, "sell": {"wins": 44, "losses": 58, "even": 14, "r": -7.18}},
   "WMT": {"since": "2026-04-14", "buy": {"wins": 53, "losses": 72, "even": 14, "r": 6.66}, "sell": {"wins": 56, "losses": 65, "even": 22, "r": 45.19}},
   "XOM": {"since": "2026-04-14", "buy": {"wins": 40, "losses": 97, "even": 21, "r": -58.79}, "sell": {"wins": 37, "losses": 69, "even": 13, "r": -16.98}}
+ },
+ "orb-asia": {
+  "GOLD": {"since": "2025-07-30", "buy": {"wins": 252, "losses": 333, "even": 136, "r": 39.07}, "sell": {"wins": 253, "losses": 306, "even": 141, "r": 67.93}}
+ }
 }

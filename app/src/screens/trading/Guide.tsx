@@ -5,7 +5,7 @@ const PARTS: { title: string; points: [string, ReactNode][] }[] = [
     title: "Start here",
     points: [
       ["What this is", "The app looks for trades by fixed rules, and accounts with play money trade them by themselves. Nothing is ever sent to a broker."],
-      ["1. Keep it running", "Leave the small window \"Start Macro Terminal\" and MetaTrader 5 open. Signals come on American trading days, from 10:05 to 15:55 in New York."],
+      ["1. Keep it running", "Leave the small window \"Start Macro Terminal\" and MetaTrader 5 open. Signals come on American trading days, from 10:05 to 15:55 in New York, and for gold also from 09:35 to 15:30 in Tokyo."],
       ["2. Make an account", "Open Paper and click New account, or use \"playground\", which is already there: $100,000, all instruments, $1 for each order."],
       ["3. Wait for signals", "The account trades every new signal of its instruments. You do not have to click anything."],
       ["4. Look at the results", "Click the account. After some weeks you see whether the strategy works for you. A few days prove nothing."],
@@ -20,6 +20,7 @@ const PARTS: { title: string; points: [string, ReactNode][] }[] = [
       ["Second entry", "Allowed after the price closed back inside the box, or on its other side, before the first trade reached its target. There is no third."],
       ["End of a trade", "Only the stop or the target closes it, also at night or days later."],
       ["Instruments", "US100, US500, gold, silver, WTI, Brent and 35 American shares."],
+      ["ORB Asia", "The same on gold in the first 30 minutes of the Asian session, 09:00 to 09:30 in Tokyo, with any number of entries. Only the account Gold Asia trades it, and nothing else. To try other settings, copy that account."],
       ["All details", "Signals, then ORB strategy. It also compares live results with those on older prices. The strategy is not proven: on older prices it ended close to zero after costs."],
     ],
   },

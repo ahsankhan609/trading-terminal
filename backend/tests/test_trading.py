@@ -8,8 +8,8 @@ from macro_terminal import paper
 from macro_terminal.api import create_app
 from macro_terminal.candles import ICMARKETS_CLOCK, utc_to_server
 from macro_terminal.mt5 import Mt5RequestFailed, Mt5Unavailable
-from macro_terminal.orb import STEP, session
-from macro_terminal.trading import Market, Trading, is_split, trades_on
+from macro_terminal.orb import ORB, ORB_ASIA, STEP, session
+from macro_terminal.trading import Market, Trading, in_session, is_split, trades_on
 
 DAY = date(2026, 12, 16)
 OPENS = session(DAY)[0]
@@ -301,7 +301,8 @@ NEW = {
 
 
 async def test_accounts_are_made_changed_and_deleted(client):
-    (first,) = (await client.get("/paper")).json()
+    first, asia = (await client.get("/paper")).json()
+    assert asia["strategies"] == ["orb-asia"]
     assert (first["name"], first["balance"], first["risk"]) == ("playground", 100_000, 0.0025)
     id = (await client.post("/paper", json=NEW)).json()["id"]
     assert (await client.post("/paper", json=NEW)).status_code == 409
@@ -324,7 +325,7 @@ async def test_accounts_are_made_changed_and_deleted(client):
 async def test_only_the_name_of_an_account_that_traded_can_be_changed(client, trading, monkeypatch):
     trading._link.give(NVDA, *BOX, UP)
     await go_to(trading, OPENS + 7 * STEP, monkeypatch)
-    (old,) = (await client.get("/paper")).json()
+    old = (await client.get("/paper")).json()[0]
     wanted = {k: old[k] for k in NEW}
     assert old["fixed"]
     assert (await client.put("/paper/1", json=wanted | {"name": "Mine"})).status_code == 200
@@ -378,7 +379,9 @@ async def test_an_account_trades_only_the_chosen_instruments(client, trading, mo
     trading._link.give("GBPUSD", *[(1.25, 1.25, 1.25, 1.25)] * 7)
     await go_to(trading, OPENS + 7 * STEP, monkeypatch)
     accounts = (await client.get("/paper")).json()
-    assert [(a["markets"], a["open_trades"]) for a in accounts] == [([], 3), (["GOLD"], 1)]
+    found = {a["name"]: (a["markets"], a["open_trades"]) for a in accounts}
+    # The signal of New York is not for the account of the Asian session.
+    assert found == {"playground": ([], 3), "Gold": (["GOLD"], 1), "Gold Asia": (["GOLD"], 0)}
     (trade,) = (await client.get(f"/paper/{id}/trades?state=open")).json()["rows"]
     assert trade["symbol"] == "GOLD"
     assert (await client.put(f"/paper/{id}", json=gold | {"markets": []})).status_code == 409
@@ -403,3 +406,58 @@ async def test_an_account_does_not_trade_signals_from_before_it(client, trading,
     id = (await client.post("/paper", json=NEW)).json()["id"]
     await go_to(trading, OPENS + 8 * STEP, monkeypatch)
     assert (await client.get(f"/paper/{id}/trades?state=open")).json()["count"] == 0
+
+
+# ------------------------------------------------------------------ gold in the Asian session
+async def test_gold_in_asia_is_traded_on_its_own_account(client, trading, database, monkeypatch):
+    monday = date(2026, 12, 14)  # in New York it is still Sunday
+    opens = session(monday, ORB_ASIA)[0]
+    await database.pool.execute("UPDATE paper_accounts SET created_at = $1", opens)
+    trading._link.give("XAUUSD", *BOX, UP, FLAT, UP, WON, FLAT, DOWN, LOST, start=opens)
+    for n in range(7, 14):
+        await go_to(trading, opens + n * STEP, monkeypatch)
+    found = [
+        (s["strategy"], str(s["day"]), s["number"], s["result"])
+        for s in await rows(database, "signals")
+    ]
+    assert found == [
+        ("orb-asia", "2026-12-14", 1, "win"),
+        ("orb-asia", "2026-12-14", 2, "win"),
+        ("orb-asia", "2026-12-14", 3, "loss"),
+    ]
+    notes = await trading.notes()
+    assert [n.title for n in notes] == ["ORB Asia: GOLD buy"] * 2 + ["ORB Asia: GOLD sell"]
+
+    accounts = {a["name"]: a for a in (await client.get("/paper")).json()}
+    assert accounts["playground"]["closed_trades"] == 0
+    asia = accounts["Gold Asia"]
+    assert (asia["closed_trades"], asia["markets"]) == (3, ["GOLD"])
+    analysis = (await client.get(f"/paper/{asia['id']}")).json()
+    assert [g["name"] for g in analysis["weekdays"]] == ["Monday"]
+    assert [g["name"] for g in analysis["hours"]] == ["09:00"]
+    assert [g["name"] for g in analysis["entries"]] == ["Entry 1", "Entry 2", "Entry 3"]
+
+    page = (await client.get("/signals")).json()
+    counts = {(m["strategy"], m["symbol"]): m["buys"] + m["sells"] for m in page["markets"]}
+    assert (counts["orb", "GOLD"], counts["orb-asia", "GOLD"]) == (0, 3)
+    assert ("orb-asia", "NVDA") not in counts
+    opened = (await client.get(f"/signals/{page['rows'][0]['id']}")).json()
+    assert datetime.fromisoformat(opened["opens"]) == opens
+    assert (await client.get("/strategies/orb")).json()["asia"]["live"]["buys"] == 2
+
+
+async def test_the_asian_account_trades_only_gold(client):
+    wanted = NEW | {"strategies": ["orb-asia"]}
+    assert (await client.post("/paper", json=wanted | {"markets": ["NVDA"]})).status_code == 422
+    id = (await client.post("/paper", json=wanted)).json()["id"]
+    assert (await client.get(f"/paper/{id}")).json()["account"]["markets"] == ["GOLD"]
+
+
+def test_which_strategy_is_in_its_session():
+    asia, america = session(DAY, ORB_ASIA)[0], OPENS
+    assert in_session(asia + STEP) == [ORB_ASIA]
+    assert in_session(america + STEP) == [ORB]
+    assert in_session(asia) == []
+    christmas = date(2026, 12, 25)
+    assert trades_on(christmas, ORB_ASIA)  # gold has no candles then, so there is no box
+    assert not trades_on(christmas)

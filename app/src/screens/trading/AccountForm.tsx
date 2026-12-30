@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { type AccountWanted, CURRENCIES, type Market, type MarketKind } from "@/lib/trading";
+import { type AccountWanted, CURRENCIES, type Market, type MarketKind, strategiesText } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { Problem } from "./parts";
 
@@ -79,6 +79,7 @@ export function AccountForm({ title, start, fixed = false, onSave, onCancel }: P
   });
   const [markets, setMarkets] = useState({ chosen: start.markets, some: start.markets.length > 0 });
   const [nights, setNights] = useState(start.nights);
+  const asia = start.strategies.includes("orb-asia");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const field = (name: keyof typeof texts) => ({
@@ -138,8 +139,8 @@ export function AccountForm({ title, start, fixed = false, onSave, onCancel }: P
         <input type="checkbox" className="size-4 accent-primary" checked={nights} disabled={fixed} onChange={(e) => setNights(e.target.checked)} />
         Overnight costs, as at a broker
       </label>
-      <p><span className="font-semibold">Strategy:</span> ORB. It is the only one so far.</p>
-      <Markets {...markets} disabled={fixed} onChange={(chosen, some) => setMarkets({ chosen, some })} />
+      <p><span className="font-semibold">Strategy:</span> {strategiesText(start.strategies)}{asia && ". It trades only gold, in the Asian session."}</p>
+      {!asia && <Markets {...markets} disabled={fixed} onChange={(chosen, some) => setMarkets({ chosen, some })} />}
       <Field name="Notes"><textarea rows={3} maxLength={2000} className="w-full max-w-5xl rounded-md border border-input bg-background px-2.5 py-1.5" {...field("notes")} /></Field>
       <Problem>{error}</Problem>
       <div className="flex gap-2">

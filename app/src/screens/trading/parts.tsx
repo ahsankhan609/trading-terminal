@@ -38,3 +38,6 @@ export const TILES = "grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2"
 export function Problem({ children }: { children: string }) {
   return children ? <p role="alert" className="surface px-3 py-1.5 text-destructive">{children}</p> : null;
 }
+
+/** 2nd, 3rd, 11th, 21st */
+export const nth = (n: number) => `${n}${(n % 100 > 10 && n % 100 < 14) ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;

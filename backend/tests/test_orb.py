@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from macro_terminal.orb import STEP, Bar, Signal, State, follow, session, signals_of
+from macro_terminal.orb import ORB_ASIA, STEP, Bar, Signal, State, follow, session, signals_of
 
 DAY = date(2026, 12, 16)
 OPENS = session(DAY)[0]
@@ -107,3 +107,30 @@ def test_it_goes_on_where_it_stopped():
     assert state == follow(BUY, path, State())
     assert state.moved_at == OPENS + STEP
     assert state.closed_at == OPENS + timedelta(minutes=15)
+
+
+# ------------------------------------------------------------------ gold in the Asian session
+ASIA = session(DAY, ORB_ASIA)[0]
+
+
+def test_the_asian_session_follows_the_clock_of_tokyo():
+    assert session(DAY, ORB_ASIA) == (
+        datetime(2026, 12, 16, 0, 0, tzinfo=UTC),
+        datetime(2026, 12, 16, 6, 30, tzinfo=UTC),
+    )
+    assert session(date(2026, 7, 1), ORB_ASIA)[0].hour == 0  # Tokyo has no summer time
+
+
+def test_asia_has_no_limit_of_entries_and_goes_on_after_a_target():
+    won = (103, 108, 102.9, 107)
+    prices = bars(*BOX, UP, won, FLAT, UP, FLAT, DOWN, UP, start=ASIA)
+    found = signals_of(DAY, prices, ORB_ASIA)
+    assert [(s.number, s.side) for s in found] == [(1, 1), (2, 1), (3, -1), (4, 1)]
+    assert found[0].target == pytest.approx(103 + 1.5 * 3)
+
+
+def test_the_last_asian_signal_closes_at_half_past_three():
+    quiet = [FLAT] * 72  # until 15:30
+    assert signals_of(DAY, bars(*BOX, *quiet, UP, start=ASIA), ORB_ASIA) == []
+    (last,) = signals_of(DAY, bars(*BOX, *quiet[:-1], UP, start=ASIA), ORB_ASIA)
+    assert last.at == session(DAY, ORB_ASIA)[1]

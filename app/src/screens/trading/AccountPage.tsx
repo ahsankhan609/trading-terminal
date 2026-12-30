@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
 import { MONTHS } from "@/lib/macro";
 import { formatShort, formatSpan } from "@/lib/time";
-import { type Account, type Analysis, type Group, growthText, marketsText, money, percent, priceOf, rText, tone, type Trade, type TradePage, usePolled } from "@/lib/trading";
+import { type Account, type Analysis, type Group, growthText, marketsText, money, percent, priceOf, rText, tone, type Trade, type TradePage, usePolled, strategiesText } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
 import { AccountForm } from "./AccountForm";
@@ -65,10 +65,11 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
     ["Signals skipped", facts.skipped],
     ["Signals missed", facts.missed],
   ];
+  const asia = account.strategies.includes("orb-asia");
   const rules: [string, ReactNode][] = [
     ["Started", formatShort(account.created_at, timezone)],
     ["Starting balance", cash(account.start_balance)],
-    ["Strategies", account.strategies.join(", ").toUpperCase()],
+    ["Strategies", strategiesText(account.strategies)],
     ["Instruments", account.markets.join(", ") || "All"],
     ["Risk of a trade", percent(account.risk, 2)],
     ["Limit for all open trades", percent(account.most_risk, 1)],
@@ -80,7 +81,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
     <div className="space-y-2">
       <section className="surface flex flex-wrap items-center gap-2 p-4">
         <Button variant="outline" onClick={onBack}>All accounts</Button>
-        <h2 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{account.name} <span className="font-normal text-muted-foreground">ORB · {marketsText(account.markets) === "All" ? "all instruments" : marketsText(account.markets)}</span></h2>
+        <h2 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{account.name} <span className="font-normal text-muted-foreground">{strategiesText(account.strategies)} · {marketsText(account.markets) === "All" ? "all instruments" : marketsText(account.markets)}</span></h2>
         {doing === "delete" ? (
           <div role="alertdialog" aria-label="Delete this account" className="flex flex-wrap items-center gap-2">
             <span>Delete the account and its {account.closed_trades + account.open_trades} trades for good?</span>
@@ -115,7 +116,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
           <h3 className="font-semibold">Balance and equity</h3>
           <Legend lines={[BALANCE, EQUITY]} />
         </div>
-        {data.curve.length > 1 ? <EquityChart curve={data.curve} timezone={timezone} /> : <p className="py-6 text-muted-foreground">The line begins with the first trade. Signals come on American trading days, from 10:05 to 15:55 in New York.</p>}
+        {data.curve.length > 1 ? <EquityChart curve={data.curve} timezone={timezone} /> : <p className="py-6 text-muted-foreground">The line begins with the first trade. Signals come {asia ? "from 09:35 to 15:30 in Tokyo, from Monday to Friday" : "on American trading days, from 10:05 to 15:55 in New York"}.</p>}
       </section>
       <Trades id={id} account={account} version={version} {...{ onSignal, instruments, timezone }} />
       <Months months={data.months} />
@@ -124,9 +125,9 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
           <Groups title="By instrument" groups={data.markets} cash={cash} />
           <div className="space-y-2">
             <Groups title="Buys and sells" groups={data.sides} cash={cash} />
-            <Groups title="First and second entry" groups={data.entries} cash={cash} />
+            <Groups title="By entry of the day" groups={data.entries} cash={cash} />
             <Groups title="By weekday" groups={data.weekdays} cash={cash} />
-            <Groups title="By hour of the signal, New York" groups={data.hours} cash={cash} />
+            <Groups title={`By hour of the signal, ${asia ? "Tokyo" : "New York"}`} groups={data.hours} cash={cash} />
           </div>
         </div>
       )}

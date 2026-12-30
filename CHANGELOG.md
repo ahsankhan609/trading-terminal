@@ -8,6 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 - A Signals screen: every signal of the first technical strategy, Opening Range Breakout (ORB), on US100, US500, gold, silver, WTI, Brent and 35 American shares. Each opens on a chart with its box, entry, stop and target. A page explains the exact rules, and shows live results beside those on older prices. The strategy is not proven: on older prices it ended close to zero after costs.
 - A Paper screen: as many accounts with play money as you like, each with its own instruments, currency, size, risk, commission, slippage and overnight costs. They trade new signals by themselves with the live prices of IC Markets, and nothing is ever sent to a broker. Each account shows balance and equity, the deepest fall, results by month, instrument, side, weekday and hour, and every trade, open or closed, on its chart. The first account, "playground", is already there.
+- ORB Asia: the same breakout on gold in the Asian session, with a target of 1.5R and any number of entries, on a paper account of its own. It is a test: it did best among many versions on older prices, which can be luck.
 - An (i) button on both screens explains everything about signals and paper accounts.
 - New signals are in the bell, without a sound.
 - A Sentiment screen: how good or bad each news item is, what the price did after it, and the good and bad stories of 24 hours for each instrument. A switch shows only news after which the price went the other way.

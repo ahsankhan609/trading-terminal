@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
-import { type Account, type AccountWanted, growthText, marketsText, money, percent, PLAYGROUND, tone, usePolled } from "@/lib/trading";
+import { type Account, type AccountWanted, growthText, marketsText, money, percent, PLAYGROUND, tone, usePolled, strategiesText } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 import { AccountForm } from "@/screens/trading/AccountForm";
@@ -97,7 +97,7 @@ function Accounts({ version, onOpen, onNew }: { version: number | undefined; onO
                   return (
                     <tr key={a.id} onClick={() => onOpen(a.id)} className="cursor-pointer border-t border-border/60 hover:bg-muted/50">
                       <td className={CELL}><button type="button" className="font-semibold hover:text-primary" onClick={(e) => { e.stopPropagation(); onOpen(a.id); }}>{a.name}</button></td>
-                      <td className={CELL}>{a.strategies.join(", ").toUpperCase()}</td>
+                      <td className={CELL}>{strategiesText(a.strategies)}</td>
                       <td className={CELL} title={a.markets.join(", ")}>{marketsText(a.markets)}</td>
                       <td className={cell}>{money(a.balance, a.currency)}</td>
                       <td className={cell}>{money(a.equity, a.currency)}</td>

@@ -2,7 +2,7 @@ import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
 import { formatShort } from "@/lib/time";
-import { money, priceOf, tone, usePolled } from "@/lib/trading";
+import { money, priceOf, STRATEGY_NAMES, tone, usePolled } from "@/lib/trading";
 import { MarketName, Outcome, Problem, SideMark } from "./parts";
 import { SignalChart } from "./charts";
 
@@ -31,7 +31,7 @@ export function OpenedSignalPage({ id, back, onBack, onAccount, instruments, tim
           <Button variant="outline" onClick={onBack}>{back}</Button>
           <h2 className="text-lg"><MarketName market={row} instruments={instruments} /> <span className="text-muted-foreground">{row.name}</span></h2>
           <SideMark side={row.side} />
-          <span className="text-muted-foreground">Entry {row.number} of the day</span>
+          <span className="text-muted-foreground">{STRATEGY_NAMES[row.strategy]} · entry {row.number} of the day</span>
           <span><Outcome row={row} /></span>
         </div>
         <SignalChart signal={data} timezone={timezone} />

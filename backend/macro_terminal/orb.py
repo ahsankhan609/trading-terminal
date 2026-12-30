@@ -5,20 +5,55 @@ closes outside of it is a signal. The stop is the middle of the box, the target 
 and the stop goes to the entry when the price has gone as far as the risk. Nothing else closes a
 trade. A second signal needs a close back inside the box, or on its other side, before the first
 one has reached its target.
+
+"ORB Asia" is the same on gold in the first 30 minutes of the Asian session, with any number of
+signals in a session, also after one has reached its target.
 """
 
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 from .candles import NEW_YORK
 
 STEP = timedelta(minutes=5)
 BOX_CANDLES = 6
-OPENS, BOX_ENDS, LAST_ENTRY, CLOSES = time(9, 30), time(10), time(15, 50), time(16)
 TARGET = 1.5
-MOST = 2  # signals of one day
 NEARLY_EVEN = -0.25  # a stop at the entry can still be filled lower, by a jump of the price
+
+
+class Rules(NamedTuple):
+    """When and where a strategy trades. The clock is that of its session."""
+
+    key: str
+    name: str
+    zone: ZoneInfo
+    opens: time
+    box_ends: time
+    last_entry: time  # when the last candle opens that can be a signal
+    closes: time
+    most: int | None  # signals of one day. None: no limit, also after a target was reached
+    symbols: tuple[str, ...]  # empty: all
+    share_days: bool  # only when the American share market opens
+
+
+ORB = Rules(
+    "orb", "ORB", NEW_YORK, time(9, 30), time(10), time(15, 50), time(16), 2, (), share_days=True
+)
+ORB_ASIA = Rules(
+    "orb-asia",
+    "ORB Asia",
+    ZoneInfo("Asia/Tokyo"),
+    time(9),
+    time(9, 30),
+    time(15, 25),
+    time(15, 30),
+    None,
+    ("GOLD",),
+    share_days=False,
+)
+STRATEGIES = {rules.key: rules for rules in (ORB, ORB_ASIA)}
 
 
 class Bar(NamedTuple):
@@ -52,9 +87,10 @@ class State(NamedTuple):
     r: float | None = None
 
 
-def session(day: date) -> tuple[datetime, datetime]:
-    """When the American shares are traded on this day, in UTC."""
-    start, end = (datetime.combine(day, t, NEW_YORK).astimezone(UTC) for t in (OPENS, CLOSES))
+def session(day: date, rules: Rules = ORB) -> tuple[datetime, datetime]:
+    """When the session of a strategy begins and ends on this day, in UTC."""
+    times = rules.opens, rules.closes
+    start, end = (datetime.combine(day, t, rules.zone).astimezone(UTC) for t in times)
     return start, end
 
 
@@ -86,13 +122,13 @@ def follow(signal: Signal, bars: Iterable[Bar], state: State) -> State:
     return State(moved)
 
 
-def signals_of(day: date, bars: Sequence[Bar]) -> list[Signal]:
-    """The signals of one day so far, from its candles since 09:30 in New York."""
+def signals_of(day: date, bars: Sequence[Bar], rules: Rules = ORB) -> list[Signal]:
+    """The signals of one day so far, from its candles since the session opened."""
 
     def at(clock: time) -> datetime:
-        return datetime.combine(day, clock, NEW_YORK).astimezone(UTC)
+        return datetime.combine(day, clock, rules.zone).astimezone(UTC)
 
-    opens, box_ends, last_entry = at(OPENS), at(BOX_ENDS), at(LAST_ENTRY)
+    opens, box_ends, last_entry = at(rules.opens), at(rules.box_ends), at(rules.last_entry)
     box = [b for b in bars if opens <= b.ts < box_ends]
     # A quiet candle in the middle can be missing, but not the first or the last one.
     whole = len(box) >= BOX_CANDLES - 1 and (box[0].ts, box[-1].ts) == (opens, box_ends - STEP)
@@ -108,7 +144,7 @@ def signals_of(day: date, bars: Sequence[Bar]) -> list[Signal]:
     for bar in bars:
         if not box_ends <= bar.ts <= last_entry:
             continue
-        if found and first.result is None:
+        if rules.most and found and first.result is None:
             first = follow(found[0], [bar], first)
         side = 1 if bar.close > high else -1 if bar.close < low else 0
         if side == 0:
@@ -116,7 +152,7 @@ def signals_of(day: date, bars: Sequence[Bar]) -> list[Signal]:
             continue
         if not ready and side == last:
             continue
-        if len(found) == MOST or (first.result == "win"):
+        if rules.most and (len(found) == rules.most or first.result == "win"):
             break
         ready, last = False, side
         entry = bar.close + (bar.spread if side > 0 else 0)

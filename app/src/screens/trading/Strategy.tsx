@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Shapes } from "@/components/Shapes";
 import { api, type Instrument } from "@/lib/api";
 import { dayText } from "@/lib/macro";
-import { percent, rText, tone, usePolled, winRate } from "@/lib/trading";
+import { percent, rText, type Strategy, tone, usePolled, winRate } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 import { MarketName, Problem, Tile, TILES } from "./parts";
@@ -88,8 +88,36 @@ export function StrategyPage({ version, instruments }: { version: number | undef
         ))}
       </div>
       <Problem>{error}</Problem>
-      {!data ? !error && <div className="surface p-4"><Shapes label="Loading the results." /></div> : <Results data={data} instruments={instruments} />}
+      {!data ? !error && <div className="surface p-4"><Shapes label="Loading the results." /></div> : <><Results data={data} instruments={instruments} /><Asia asia={data.asia} /></>}
     </div>
+  );
+}
+
+/** The same breakout on gold in the Asian session. It is counted apart. */
+function Asia({ asia: { live, backtest: { since, buy, sell } } }: { asia: Strategy["asia"] }) {
+  const ended = live.buys_won + live.buys_lost + live.buys_even + live.sells_won + live.sells_lost + live.sells_even;
+  const tested = buy.wins + buy.losses + buy.even + sell.wins + sell.losses + sell.even;
+  const [now, old] = [ended ? live.r / ended : null, (buy.r + sell.r) / tested];
+  return (
+    <section className="surface space-y-3 p-4">
+      <h2 className="text-lg font-semibold">ORB Asia: gold in the Asian session</h2>
+      <p className="max-w-[80ch] leading-relaxed">
+        The same box, stop, target of 1.5 and move of the stop to the entry, with three differences. The box is that of 09:00 to 09:30 in Tokyo, and signals
+        come until 15:30. There is no limit of entries, also after one has reached its target: each needs a close back inside the box, or on its other side.
+        It trades only gold, on the paper account Gold Asia.
+      </p>
+      <p className="max-w-[80ch] leading-relaxed">
+        <strong>Not proven.</strong> It was the best of many versions on older prices, which can be luck, and it earned nothing until March 2026.
+      </p>
+      <div className={TILES}>
+        <Tile name="Live signals">{live.buys + live.sells}</Tile>
+        <Tile name="Live win rate">{percent(winRate(live.buys_won + live.sells_won, live.buys_lost + live.sells_lost), 1)}</Tile>
+        <Tile name="Average live signal" className={tone(now)}>{rText(now)}</Tile>
+        <Tile name={`Backtest since ${dayText(since)}`}>{tested.toLocaleString("en-US")}</Tile>
+        <Tile name="Backtest win rate">{percent(winRate(buy.wins + sell.wins, buy.losses + sell.losses), 1)}</Tile>
+        <Tile name="Average in the backtest" className={tone(old)}>{rText(old)}</Tile>
+      </div>
+    </section>
   );
 }
 

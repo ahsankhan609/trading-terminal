@@ -23,7 +23,6 @@ from .mt5 import Mt5Link, Mt5RequestFailed, Mt5Unavailable
 
 log = logging.getLogger(__name__)
 
-STRATEGY = "orb"
 END_OF_TIME = datetime(9999, 1, 1, tzinfo=UTC)
 SETTLES = 3.0  # seconds after a candle ends until it is read
 ASK_AGAIN = 10.0  # when the newest candle of a market is not there yet
@@ -50,6 +49,14 @@ class Market(NamedTuple):
     decimals: int
 
 
+class Fresh(NamedTuple):
+    """A new signal that can be traded."""
+
+    rules: orb.Rules
+    market: Market
+    side: int
+
+
 class Price(NamedTuple):
     bid: float
     ask: float
@@ -61,9 +68,24 @@ def is_split(before: float, after: float) -> bool:
     return any(abs(ratio / n - 1) < JUMP for n in SPLITS)
 
 
-def trades_on(day: date) -> bool:
-    """Whether the American share market opens."""
-    return day.weekday() < 5 and holiday(day, "stock") is None
+def trades_on(day: date, rules: orb.Rules = orb.ORB) -> bool:
+    """Whether a strategy looks for signals on this day."""
+    return day.weekday() < 5 and not (rules.share_days and holiday(day, "stock"))
+
+
+def looks_at(rules: orb.Rules, symbol: str) -> bool:
+    return not rules.symbols or symbol in rules.symbols
+
+
+def in_session(end: datetime) -> list[orb.Rules]:
+    """The strategies for which a candle that ended now can be a signal."""
+    found = []
+    for rules in orb.STRATEGIES.values():
+        day = end.astimezone(rules.zone).date()
+        opens, closes = orb.session(day, rules)
+        if opens < end <= closes and trades_on(day, rules):
+            found.append(rules)
+    return found
 
 
 def slot(now: datetime) -> datetime:
@@ -189,15 +211,10 @@ class Trading:
                     failed.add(m.symbol)
             if len(failed) == len(self._markets) - len(self._missing):
                 raise Mt5RequestFailed("no market can be read")
-            waiting = late
+            active = in_session(end)
+            waiting = [m for m in late if any(looks_at(rules, m.symbol) for rules in active)]
             await self.evaluate()
-            opens, closes = orb.session(end.astimezone(NEW_YORK).date())
-            if (
-                not waiting
-                or time.monotonic() - started > ASK_FOR
-                or not opens < end <= closes
-                or not trades_on(end.astimezone(NEW_YORK).date())
-            ):
+            if not waiting or time.monotonic() - started > ASK_FOR:
                 break
             await asyncio.sleep(ASK_AGAIN)
             broker = await self._read_quotes()
@@ -295,52 +312,57 @@ class Trading:
         if fresh or closed or traded:
             self.version += 1
         if fresh:
-            self._notes.append(_note(fresh))
+            self._notes += _notes(fresh)
 
-    async def _find(self, conn: asyncpg.Connection, now: datetime) -> list[tuple[Market, int]]:
+    async def _find(self, conn: asyncpg.Connection, now: datetime) -> list[Fresh]:
         """Returns the new ones that can still be traded."""
+        fresh: list[Fresh] = []
+        for rules in orb.STRATEGIES.values():
+            for m in self._markets:
+                if m.kind != "rate" and looks_at(rules, m.symbol):
+                    fresh += await self._find_in(conn, now, rules, m)
+        return fresh
+
+    async def _find_in(
+        self, conn: asyncpg.Connection, now: datetime, rules: orb.Rules, m: Market
+    ) -> list[Fresh]:
         fresh = []
-        for m in self._markets:
-            if m.kind == "rate":
-                continue
-            # The newest day that was looked at, and all days after it.
-            since = await conn.fetchval(
-                "SELECT max(day) FROM signals WHERE market_id = $1 AND strategy = $2",
-                m.id,
-                STRATEGY,
-            )
-            first, last = await conn.fetchrow(
-                "SELECT min(ts), max(ts) FROM trade_candles WHERE market_id = $1"
-                " AND ts >= coalesce($2, '-infinity'::timestamptz)",
-                m.id,
-                orb.session(since)[0] if since else None,
-            )
-            if first is None:
-                continue
-            day, until = (t.astimezone(NEW_YORK).date() for t in (first, last))
-            while day <= until:
-                if trades_on(day):
-                    bars = await _bars(conn, m.id, *orb.session(day))
-                    for s in orb.signals_of(day, bars):
-                        late = now - s.at > LATE
-                        new = await conn.fetchval(
-                            "INSERT INTO signals (strategy, market_id, day, number, side, at,"
-                            " seen_at, late, entry, stop, target, box_high, box_low, spread,"
-                            " checked) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,"
-                            " $13, $14, $6) ON CONFLICT DO NOTHING RETURNING id",
-                            STRATEGY,
-                            m.id,
-                            day,
-                            s.number,
-                            s.side,
-                            s.at,
-                            now,
-                            late,
-                            *s[3:],
-                        )
-                        if new and not late:
-                            fresh.append((m, s.side))
-                day += timedelta(days=1)
+        # The newest day that was looked at, and all days after it.
+        since = await conn.fetchval(
+            "SELECT max(day) FROM signals WHERE market_id = $1 AND strategy = $2", m.id, rules.key
+        )
+        first, last = await conn.fetchrow(
+            "SELECT min(ts), max(ts) FROM trade_candles WHERE market_id = $1"
+            " AND ts >= coalesce($2, '-infinity'::timestamptz)",
+            m.id,
+            orb.session(since, rules)[0] if since else None,
+        )
+        if first is None:
+            return []
+        day, until = (t.astimezone(rules.zone).date() for t in (first, last))
+        while day <= until:
+            if trades_on(day, rules):
+                bars = await _bars(conn, m.id, *orb.session(day, rules))
+                for s in orb.signals_of(day, bars, rules):
+                    late = now - s.at > LATE
+                    new = await conn.fetchval(
+                        "INSERT INTO signals (strategy, market_id, day, number, side, at,"
+                        " seen_at, late, entry, stop, target, box_high, box_low, spread,"
+                        " checked) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,"
+                        " $13, $14, $6) ON CONFLICT DO NOTHING RETURNING id",
+                        rules.key,
+                        m.id,
+                        day,
+                        s.number,
+                        s.side,
+                        s.at,
+                        now,
+                        late,
+                        *s[3:],
+                    )
+                    if new and not late:
+                        fresh.append(Fresh(rules, m, s.side))
+            day += timedelta(days=1)
         return fresh
 
     async def _follow(self, conn: asyncpg.Connection) -> bool:
@@ -422,7 +444,17 @@ async def _bars(
     return bars
 
 
-def _note(fresh: list[tuple[Market, int]]) -> Note:
-    named = [f"{m.symbol} {'buy' if side > 0 else 'sell'}" for m, side in fresh]
-    title = f"ORB: {named[0]}" if len(named) == 1 else f"{len(named)} new ORB signals"
-    return Note(title=title, lines=[", ".join(named)], about="signals")
+def _notes(fresh: list[Fresh]) -> list[Note]:
+    """One for each strategy."""
+    notes = []
+    for rules in orb.STRATEGIES.values():
+        named = [
+            f"{f.market.symbol} {'buy' if f.side > 0 else 'sell'}"
+            for f in fresh
+            if f.rules == rules
+        ]
+        if named:
+            one = len(named) == 1
+            title = f"{rules.name}: {named[0]}" if one else f"{len(named)} new {rules.name} signals"
+            notes.append(Note(title=title, lines=[", ".join(named)], about="signals"))
+    return notes

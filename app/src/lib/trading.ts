@@ -5,11 +5,14 @@ export type MarketKind = "share" | "index" | "metal" | "energy";
 export type Result = "win" | "loss" | "even" | "void";
 export type Market = { symbol: string; broker_symbol: string; name: string; kind: MarketKind };
 
+export type StrategyKey = "orb" | "orb-asia";
+export const STRATEGY_NAMES: Record<StrategyKey, string> = { orb: "ORB", "orb-asia": "ORB Asia" };
+
 export type SignalRow = Market & {
   id: number;
-  strategy: "orb";
+  strategy: StrategyKey;
   decimals: number;
-  /** The first or second entry of the day. */
+  /** Which entry of the day it is, from 1. */
   number: number;
   /** 1: buy, -1: sell. */
   side: 1 | -1;
@@ -30,6 +33,8 @@ export type SignalRow = Market & {
   r: number | null;
 };
 export type Count = {
+  /** Empty: all. */
+  strategy: StrategyKey | "";
   symbol: string;
   buys: number;
   buys_won: number;
@@ -53,14 +58,15 @@ export type OpenedSignal = {
   taken: { id: number; name: string; currency: string; state: TradeState; reason: string; units: number | null; profit: number | null }[];
 };
 type Tested = { wins: number; losses: number; even: number; r: number };
-export type Strategy = { markets: Market[]; live: Count[]; total: Count; backtest: Record<string, { since: string; buy: Tested; sell: Tested }> };
+type Backtest = { since: string; buy: Tested; sell: Tested };
+export type Strategy = { markets: Market[]; live: Count[]; total: Count; backtest: Record<string, Backtest>; asia: { live: Count; backtest: Backtest } };
 
 export type AccountWanted = {
   name: string;
   notes: string;
   currency: string;
   start_balance: number;
-  strategies: "orb"[];
+  strategies: StrategyKey[];
   /** Which instruments it trades. Empty: all. */
   markets: string[];
   /** Parts, such as 0.0025 for 0.25%. */
@@ -150,6 +156,7 @@ export const PLAYGROUND: AccountWanted = {
 
 /** "US100, GOLD", or how many when there are too many to read. */
 export const marketsText = (markets: string[]) => (!markets.length ? "All" : markets.length > 4 ? `${markets.length} chosen` : markets.join(", "));
+export const strategiesText = (keys: StrategyKey[]) => keys.map((key) => STRATEGY_NAMES[key]).join(", ");
 export const winRate = (won: number, lost: number) => (won + lost ? won / (won + lost) : null);
 export const percent = (part: number | null, digits = 0) => (part === null ? "–" : `${(part * 100).toFixed(digits)}%`);
 const sign = (value: number, text: string) => (Number(text.replace(/[^\d]/g, "")) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`);
