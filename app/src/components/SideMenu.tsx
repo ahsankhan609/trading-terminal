@@ -11,6 +11,8 @@ const ICONS: Partial<Record<ScreenId, string>> = {
   calendar: "M4 6h16v14H4zM4 10.5h16M8 3.5V7M16 3.5V7M8 14h2M14 14h2M8 17h2",
   macro: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c-6.5 5.5-6.5 12.5 0 18M12 3c6.5 5.5 6.5 12.5 0 18",
   predictions: "M4 19h16M5 15l4.5-5 3.5 3 6-7M14.5 6H19v4.5",
+  signals: "M4 9h16M4 15h7M7 12h3l3 3 6-10M15 5h4v4",
+  paper: "M4 8h16v11H4zM9 8V5h6v3M7.5 15.5l3-3 2.5 2 3.5-3.5",
   knowledge: "M12 6.5c-2.5-1.7-5.5-1.7-8.5-1v13c3-.7 6-.7 8.5 1 2.5-1.7 5.5-1.7 8.5-1v-13c-3-.7-6-.7-8.5 1zM12 6.5v13",
   capture: "M7 3.5h10V21l-5-4-5 4zM12 7.5v5M9.5 10h5",
   settings: "M4 7h9M17 7h3M13 5v4M4 12h3M11 12h9M7 10v4M4 17h10M18 17h2M14 15v4",

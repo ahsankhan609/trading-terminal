@@ -1,4 +1,5 @@
 import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, PredictionPath, Similar } from "@/lib/predictions";
+import type { Account, AccountWanted, Analysis as AccountAnalysis, OpenedSignal, SignalFilters, SignalPage, Strategy, TradePage } from "@/lib/trading";
 import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -190,6 +191,8 @@ export type Live = {
   macro: number;
   /** And for the Predictions screen. */
   predictions: number;
+  /** Raised by every new signal, and when one is closed. */
+  trading: number;
   /** The id of the newest alert. */
   bell: number;
   /** How many alerts were not looked at yet. */
@@ -794,6 +797,15 @@ export const api = {
     request<Similar[]>("GET", `/predictions/${id}/similar?${new URLSearchParams({ ahead: `${ahead}`, against: `${against}`, method: `${method}` })}`),
   predictionPath: (id: number, method: number) => request<PredictionPath>("GET", `/predictions/${id}/path?method=${method}`),
   savePredictionNote: (id: number, note: string) => request<void>("PUT", `/predictions/${id}/note`, { note }),
+  signals: ({ symbol, side, result, skip }: SignalFilters) => request<SignalPage>("GET", `/signals?${new URLSearchParams({ symbol, side, result, skip: `${skip}` })}`),
+  signal: (id: number) => request<OpenedSignal>("GET", `/signals/${id}`),
+  strategy: () => request<Strategy>("GET", "/strategies/orb"),
+  accounts: () => request<Account[]>("GET", "/paper"),
+  account: (id: number) => request<AccountAnalysis>("GET", `/paper/${id}`),
+  accountTrades: (id: number, state: "open" | "closed" | "left", skip: number) => request<TradePage>("GET", `/paper/${id}/trades?${new URLSearchParams({ state, skip: `${skip}` })}`),
+  makeAccount: (wanted: AccountWanted) => request<{ id: number }>("POST", "/paper", wanted),
+  changeAccount: (id: number, wanted: AccountWanted) => request<void>("PUT", `/paper/${id}`, wanted),
+  deleteAccount: (id: number) => request<void>("DELETE", `/paper/${id}`),
   macroReports: () => request<ListedReport[]>("GET", "/macro/reports"),
   macroReport: (id: number) => request<Report>("GET", `/macro/reports/${id}`),
   macroReportProgress: () => request<ReportProgress>("GET", "/macro/reports/progress"),

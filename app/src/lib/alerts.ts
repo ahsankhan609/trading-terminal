@@ -45,22 +45,24 @@ type Openers = {
   onNews: () => void;
   onEvent: (asked: AskedEvent) => void;
   onMacro: (part: string) => void;
+  onSignals: () => void;
 };
 
-/** What a click on an alert opens. `about` is "news:12", "event:v34", "macro:fed", "calendar", "backup" or "tasks". */
-export function useOpenAlert({ onTasks, onNews, onEvent, onMacro }: Openers): Open {
+/** What a click on an alert opens. `about` is "news:12", "event:v34", "macro:fed", "signals", "calendar", "backup" or "tasks". */
+export function useOpenAlert({ onTasks, onNews, onEvent, onMacro, onSignals }: Openers): Open {
   return useCallback((about) => {
     const [kind, id] = about.split(":");
     if (kind === "news") void openNews(id ? Number(id) : null, "").catch(onNews);
     else if (kind === "backup") void api.openBackups().catch(onTasks);
     else if (kind === "tasks") onTasks();
     else if (kind === "macro") onMacro(id ?? "");
+    else if (kind === "signals") onSignals();
     else if (!id) onEvent({ event: null });
     else api.calendarEvent(id).then(({ event }) => onEvent({ event }), () => onEvent({ event: null }));
-  }, [onTasks, onNews, onEvent, onMacro]);
+  }, [onTasks, onNews, onEvent, onMacro, onSignals]);
 }
 
-/** Shows new alerts as they come. Returns those that the browser may not show, for the page itself. */
+/** Shows new alerts as they come. Signals are only in the bell, without a sound: there are dozens a day. Returns those that the browser may not show, for the page itself. */
 export function useAlerts(live: Live | null, sound: boolean, open: Open) {
   const [toasts, setToasts] = useState<Note[]>([]);
   const newest = live?.bell ?? 0;
@@ -73,7 +75,7 @@ export function useAlerts(live: Live | null, sound: boolean, open: Open) {
     localStorage.setItem(SHOWN, String(newest));
     if (newest <= last) return;
     api.notifications().then((all) => {
-      const fresh = all.filter((n) => n.id > last && !n.seen && Date.now() - Date.parse(n.at) < FRESH_MS).reverse();
+      const fresh = all.filter((n) => n.about !== "signals" && n.id > last && !n.seen && Date.now() - Date.parse(n.at) < FRESH_MS).reverse();
       for (const note of fresh) {
         const { sound, open } = now.current;
         if (isTauri()) void invoke("show_alert", { title: note.title, lines: note.lines, about: note.about, sound });

@@ -30,6 +30,8 @@ SCREENS = (
     "calendar",
     "macro",
     "predictions",
+    "signals",
+    "paper",
     "knowledge",
     "capture",
     "settings",

@@ -49,6 +49,15 @@ Where each number in Macro Terminal comes from, and what it cannot do.
 - Reports are written by free models of Google AI Studio from numbers of this app. Strong models allow about 20 requests a day, and can be busy, so a report may wait. Models can be wrong. Numbers that are not in the data are marked, but a wrong meaning is not found.
 - Reports about the economy are kept in the database. Explanations of a single figure or result are gone when the app closes.
 
+## Signals and paper accounts
+
+- The Opening Range Breakout (ORB) is checked with every finished 5-minute candle of IC Markets, while the app and MetaTrader 5 are open. These candles are kept apart from those of the charts, and are not loaded for older days.
+- For shares it uses the symbols that trade around the clock, such as `NVDA.NAS-24`, so a stop or target can also be reached at night.
+- When the computer was off, a signal is shown as "Missed" and is not traded. Open trades are not lost: whether they reached the stop or target is worked out from the candles afterwards.
+- A trade is checked with whole 5-minute candles. If one reaches both the stop and the target, the stop counts.
+- Prices include the spread. Overnight costs use the yearly rates of IC Markets of December 2026, which can change. Dividends are left out.
+- The strategy is not proven. On older prices its results were close to zero after costs, and the 35 shares were chosen because they cost the least to trade.
+
 ## Predictions and their limits
 
 The full description is in [How the predictions work](MODELS.md).

@@ -1,0 +1,109 @@
+import { type ReactNode, useRef } from "react";
+
+const PARTS: { title: string; points: [string, ReactNode][] }[] = [
+  {
+    title: "Start here",
+    points: [
+      ["What this is", "The app looks for trades by fixed rules, and accounts with play money trade them by themselves. Nothing is ever sent to a broker."],
+      ["1. Keep it running", "Leave the small window \"Start Macro Terminal\" and MetaTrader 5 open. Signals come on American trading days, from 10:05 to 15:55 in New York."],
+      ["2. Make an account", "Open Paper and click New account, or use \"playground\", which is already there: $100,000, all instruments, $1 for each order."],
+      ["3. Wait for signals", "The account trades every new signal of its instruments. You do not have to click anything."],
+      ["4. Look at the results", "Click the account. After some weeks you see whether the strategy works for you. A few days prove nothing."],
+    ],
+  },
+  {
+    title: "The strategy: Opening Range Breakout (ORB)",
+    points: [
+      ["Box", "The highest and lowest price from 09:30 to 10:00 in New York."],
+      ["Buy or sell", "Buy when a 5-minute candle closes above the box, sell when one closes below it."],
+      ["Stop and target", "The stop is the middle of the box. The target is 1.5 times as far away. When the price has gone as far as the risk, the stop moves to the entry."],
+      ["Second entry", "Allowed after the price closed back inside the box, or on its other side, before the first trade reached its target. There is no third."],
+      ["End of a trade", "Only the stop or the target closes it, also at night or days later."],
+      ["Instruments", "US100, US500, gold, silver, WTI, Brent and 35 American shares."],
+      ["All details", "Signals, then ORB strategy. It also compares live results with those on older prices. The strategy is not proven: on older prices it ended close to zero after costs."],
+    ],
+  },
+  {
+    title: "Signals screen",
+    points: [
+      ["List", "Every signal, the newest first, in your time and in UTC. The columns on the right count all signals of that instrument, not only this one."],
+      ["Filters", "By instrument, by buys or sells, and by result."],
+      ["Click a row", "Opens the signal on its chart. A click on the name of the instrument opens its own page."],
+      ["Results", "Target: it won. Stop: it lost. Breakeven: it ended at its entry. Open: it is still running. Missed: the app was not running when it came, so no account traded it."],
+      ["Alerts", "New signals are in the bell at the top, without a sound."],
+    ],
+  },
+  {
+    title: "A trade on its chart",
+    points: [
+      ["How to open it", "Paper, an account, Trades, then Chart. It works for open trades and for those in History."],
+      ["What you see", "The blue area is the box, and its dashed line the middle. White is the entry, red the stop, green the target. The coloured areas last from the entry to the end of the trade."],
+      ["Move the chart", "Drag it to move. Drag the time below it to zoom."],
+      ["Below the chart", "All prices and times, and what each of your accounts did with the signal."],
+    ],
+  },
+  {
+    title: "Settings of an account",
+    points: [
+      ["Instruments", "All 41, or only those you choose. For example one account with only US100 and another with only GOLD, to compare them."],
+      ["Risk of a trade", "The part of the balance that is lost at the stop. The rule is 0.25%. The app works out the size from it."],
+      ["Risk of all open trades", "A new signal that would go above this limit is skipped. A trade whose stop is at its entry counts as no risk."],
+      ["Commission", "For each order, each unit, or as a percentage of the value, for buying and selling apart."],
+      ["Slippage", "How much worse entries and stops are filled, as a percentage of the spread. The spread itself is always paid."],
+      ["Overnight costs", "What a broker takes, or sometimes pays, for each night."],
+      ["Changing it later", "After the first trade only the name and notes can change, so that results are never mixed. Use Copy to try other settings. Delete removes the account and its trades for good."],
+    ],
+  },
+  {
+    title: "Results of an account",
+    points: [
+      ["Balance and equity", "Balance counts closed trades. Equity adds what the open ones are worth now."],
+      ["Win rate", "Won trades as a part of won and lost ones. Breakeven is left out. With this target, about 40% is needed before costs."],
+      ["Profit factor", "All profits divided by all losses. Above 1 the account earns money."],
+      ["R", "The risk of a trade. +1.5R is a full win, −1R a full loss."],
+      ["Deepest fall", "The largest fall of the equity from its highest point."],
+      ["Open risk and leverage", "What is lost if all open trades are stopped, and how many times the balance they are worth."],
+      ["Tables", "Growth by month, and results by instrument, side, first or second entry, weekday and hour."],
+      ["Not traded", "Signals that were skipped or missed, each with the reason."],
+    ],
+  },
+  {
+    title: "Good to know",
+    points: [
+      ["When the computer is off", "New signals are missed. Open trades are safe: at the next start the app reads the missing prices and works out whether they reached the stop or target."],
+      ["How exact it is", "Trades are checked with 5-minute candles. If one candle reaches both the stop and the target, the stop counts."],
+      ["Not advice", "Good results with play money do not promise results with real money."],
+    ],
+  },
+];
+
+/** The (i) button, and the guide to signals and paper accounts that it opens. */
+export function Guide() {
+  const box = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button type="button" aria-label="How signals and paper trading work" title="How this works" aria-haspopup="dialog" onClick={() => box.current?.showModal()} className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+        <svg viewBox="0 0 20 20" aria-hidden className="size-5 fill-none stroke-current" strokeWidth={1.6} strokeLinecap="round"><circle cx="10" cy="10" r="7.5" /><path d="M10 9.2v4.3M10 6.4v.1" /></svg>
+      </button>
+      {/* A click beside the text is a click on the dialog itself. */}
+      <dialog ref={box} aria-labelledby="trading-guide" onClick={(e) => e.target === e.currentTarget && box.current?.close()} className="m-auto max-h-[85vh] w-[min(56rem,92vw)] overflow-hidden rounded-lg border border-input bg-popover p-0 text-foreground shadow-float backdrop:bg-black/60">
+        <div className="flex max-h-[85vh] flex-col">
+          <header className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3">
+            <h2 id="trading-guide" className="text-lg font-semibold">How signals and paper trading work</h2>
+            <button type="button" aria-label="Close" title="Close" onClick={() => box.current?.close()} className="px-2 text-lg text-muted-foreground hover:text-foreground">×</button>
+          </header>
+          <div tabIndex={0} className="space-y-6 overflow-y-auto px-5 py-4">
+            {PARTS.map(({ title, points }) => (
+              <section key={title}>
+                <h3 className="mb-2 font-semibold text-primary">{title}</h3>
+                <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[12rem_1fr]">
+                  {points.map(([name, text]) => <div key={name} className="contents"><dt className="font-semibold">{name}</dt><dd className="max-w-[70ch] leading-relaxed text-muted-foreground">{text}</dd></div>)}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}

@@ -67,6 +67,12 @@ def quotes(symbols: list[str]) -> list[list]:
     return [[i.name, i.time, i.bid, i.ask, i.price_change] for i in found if i and i.time]
 
 
+def smallest_trades(symbols: list[str]) -> list[list]:
+    """How many units, such as shares or ounces, the smallest step of a trade has."""
+    found = [mt5.symbol_info(s) for s in symbols]
+    return [[i.name, i.trade_contract_size * i.volume_step] for i in found if i]
+
+
 def look(symbol: str) -> list:
     """The price of any symbol, and whether this put it in Market Watch, without which MT5 has none.
 
@@ -125,7 +131,17 @@ def candles_between(symbol: str, timeframe: str, start: int, end: int) -> list[l
 
 ACTIONS = {
     f.__name__: f
-    for f in (connect, symbols, select, quotes, look, forget, candles_before, candles_between)
+    for f in (
+        connect,
+        symbols,
+        select,
+        quotes,
+        smallest_trades,
+        look,
+        forget,
+        candles_before,
+        candles_between,
+    )
 }
 
 

@@ -23,6 +23,11 @@ async def test_schema_matches_the_plan(database):
     }
     assert tables == {
         "app_log",
+        "paper_accounts",
+        "paper_trades",
+        "signals",
+        "trade_candles",
+        "trade_markets",
         "instruments",
         "candles",
         "calendar_changes",

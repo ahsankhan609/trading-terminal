@@ -25,8 +25,10 @@ import { Markets } from "@/screens/Markets";
 import { NewsFeed } from "@/components/NewsFeed";
 import type { AskedChart } from "@/chart/tabs";
 import { ChartTabs } from "@/screens/ChartWindow";
+import { Paper } from "@/screens/Paper";
 import { Predictions } from "@/screens/Predictions";
 import { Sentiment } from "@/screens/Sentiment";
+import { Signals } from "@/screens/Signals";
 import { Planned } from "@/screens/Planned";
 import { Settings, type Tab, TABS } from "@/screens/Settings";
 import { Startup } from "@/screens/Startup";
@@ -118,23 +120,35 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
     setScreen("macro");
   }, []);
   const [predicted, setPredicted] = useState((first.screen === "predictions" && first.part) || "today");
+  const [signal, setSignal] = useState(first.screen === "signals" ? first.part : "");
+  const [account, setAccount] = useState(first.screen === "paper" ? first.part : "");
+  /** The trade on the Signals screen was opened from an account. */
+  const [fromAccount, setFromAccount] = useState(false);
+  const showSignal = useCallback((next: string) => {
+    setFromAccount(next !== "");
+    setSignal(next);
+    setScreen("signals");
+  }, []);
+  const showSignals = useCallback(() => showSignal(""), [showSignal]);
   useEffect(() => {
     const now = SCREENS.find((s) => s.id === screen)!;
     document.title = screen === "markets" ? "Macro Terminal" : `${now.name} · Macro Terminal`;
-    const inside = screen === "macro" && part !== "overview" ? part : screen === "predictions" && predicted !== "today" ? predicted : screen === "settings" ? tab : screen === "charts" ? charted : "";
+    const inside = screen === "macro" && part !== "overview" ? part : screen === "predictions" && predicted !== "today" ? predicted : screen === "settings" ? tab : screen === "charts" ? charted : screen === "signals" ? signal : screen === "paper" ? account : "";
     // Back leaves the charts, and does not go through all instruments that were on them.
     show(screenPath(screen, inside), screen === "charts" && location.pathname.startsWith("/charts") ? "replace" : "push");
-  }, [screen, part, predicted, tab, charted]);
+  }, [screen, part, predicted, tab, charted, signal, account]);
   useEffect(() => onBack((page) => {
     if (page.kind !== "main") return;
     setScreen(page.screen);
     if (page.screen === "charts" && page.part) setAskedChart({ symbol: page.part, address: true });
     if (page.screen === "macro") setPart(page.part || "overview");
     if (page.screen === "predictions") setPredicted(page.part || "today");
+    if (page.screen === "signals") setSignal(page.part);
+    if (page.screen === "paper") setAccount(page.part);
     if (page.screen === "settings") setTab(settingsTab(page.part));
   }), []);
   const showNews = useCallback(() => setScreen("news"), []);
-  const openAlert = useOpenAlert({ onTasks: showTasks, onNews: showNews, onEvent: showEvent, onMacro: showMacro });
+  const openAlert = useOpenAlert({ onTasks: showTasks, onNews: showNews, onEvent: showEvent, onMacro: showMacro, onSignals: showSignals });
   const alerts = useAlerts(live, settings?.alert_sound ?? true, openAlert);
 
   useEffect(() => {
@@ -262,6 +276,20 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
               <Macro part={part} onPart={setPart} version={live?.macro} instruments={instruments} timezone={settings.timezone ?? systemTimezone} />
             ) : screen === "predictions" ? (
               <Predictions part={predicted} onPart={setPredicted} version={live?.predictions} quotes={live?.quotes ?? NO_QUOTES} timezone={settings.timezone ?? systemTimezone} />
+            ) : screen === "signals" ? (
+              <Signals
+                part={signal} onReturn={fromAccount ? () => setScreen("paper") : null} version={live?.trading} instruments={instruments} timezone={settings.timezone ?? systemTimezone}
+                onPart={(next) => {
+                  setFromAccount(false);
+                  setSignal(next);
+                }}
+                onAccount={(id) => {
+                  setAccount(`${id}`);
+                  setScreen("paper");
+                }}
+              />
+            ) : screen === "paper" ? (
+              <Paper part={account} onPart={setAccount} onSignal={showSignal} version={live?.trading} instruments={instruments} timezone={settings.timezone ?? systemTimezone} />
             ) : screen === "settings" ? (
               <Settings
                 settings={settings}

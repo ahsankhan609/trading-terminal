@@ -79,6 +79,7 @@ from . import (
     startup,
     study_page,
     tasks,
+    trading_page,
     unfinished,
     volume,
 )
@@ -118,6 +119,7 @@ from .prices import HIDDEN, HIDDEN_SECONDS, Broker, Offered, Prices, Source, Unk
 from .restore import Restore, RestoreStatus, end_program
 from .settings import AppSettings, load_settings, save_settings
 from .study import Study
+from .trading import Trading
 from .updates import Updates
 from .weather import Weather
 from .yahoo import Yahoo
@@ -317,6 +319,7 @@ def create_app(
     yahoo = Yahoo()
     book.laptop = laptop
     prices = Prices(database, brokers, yahoo, laptop)
+    trading = Trading(database, brokers[0].trade_link)
     collector = news.News(database)
     reader = articles.Reader(database, collector)
     linker = news_links.Linker(database, collector, lambda: prices.offered)
@@ -383,7 +386,7 @@ def create_app(
     async def macro_notes() -> list[Note]:
         return [of_alert(alert) for alert in await macro_alerts.take()]
 
-    bell = Bell(database, [other_notes, news_notes, calendar_notes, macro_notes])
+    bell = Bell(database, [other_notes, news_notes, calendar_notes, macro_notes, trading.notes])
 
     def tell_about_backup(message: str) -> None:
         notice = tasks.Notice(
@@ -415,6 +418,7 @@ def create_app(
         if config.prices:
             tasks.append(asyncio.create_task(prices.run()))
             tasks.append(asyncio.create_task(calendar.run()))
+            tasks.append(asyncio.create_task(trading.run()))
         if config.news:
             tasks.append(asyncio.create_task(collect_news()))
         yield
@@ -1147,6 +1151,7 @@ def create_app(
                     snapshot.bell, snapshot.unseen = bell.newest, bell.unseen
                     snapshot.macro = macro_sources.version
                     snapshot.predictions = predicting.version + past_tests.version
+                    snapshot.trading = trading.version
                     snapshot.work = work.summary
                     snapshot.problem = any(t.state == "error" for t in work.list)
                     message = snapshot.model_dump_json()
@@ -1420,6 +1425,7 @@ def create_app(
 
     closing.add_routes(app, brokers, database)
     start_screen.add_routes(app)
+    trading_page.add_routes(app, database, trading)
     if config.pages:
         return pages(config.pages, config.api_token.get_secret_value(), app)
     return app

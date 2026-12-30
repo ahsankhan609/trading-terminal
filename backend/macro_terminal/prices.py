@@ -177,6 +177,7 @@ class Snapshot(BaseModel):
     unseen: int = 0  # how many alerts were not looked at yet
     macro: int = 0  # and for the Macro screen
     predictions: int = 0  # and for the Predictions screen
+    trading: int = 0  # and for the signals and paper accounts
     work: str = ""  # what goes on in the background, in a few words
     problem: bool = False  # `work` is about something that has stopped
 
@@ -413,6 +414,7 @@ class Broker:
         self.clock = clock
         self.quote_link, self.history_link = link, link.another()
         self.look_link = link.another()  # only connected while somebody looks at something else
+        self.trade_link = link.another()  # for trading.py
         self.program = program
         self.status = SourceStatus(state="connecting", message="Connecting.")
         self.unselected: set[str] = set()  # not yet in MT5's Market Watch
@@ -432,13 +434,14 @@ class Broker:
     def give_up(self) -> None:
         """The app is ending: MT5 is not opened or connected any more."""
         self.ended, self.open_until = True, 0.0
-        for link in (self.quote_link, self.history_link, self.look_link):
+        for link in (self.quote_link, self.history_link, self.look_link, self.trade_link):
             link.ended = True
 
     async def stop(self) -> None:
         await self.quote_link.stop()
         await self.history_link.stop()
         await self.look_link.stop()
+        await self.trade_link.stop()
 
 
 class Prices:

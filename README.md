@@ -61,6 +61,13 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 - Every prediction is kept and can never be changed. The models compete, and only live results count.
 - **Honest result so far:** in tests on 14 years, the likely range held as it should, but no model found the direction more often than the simple rule "the usual direction". [All details](docs/MODELS.md).
 
+### Signals and paper trading (trial)
+
+- Live signals of the Opening Range Breakout on 41 instruments, each on a chart with its box, entry, stop and target, and a page with the exact rules.
+- Accounts with play money trade them by themselves, with the instruments and costs you choose. Nothing is ever sent to a broker.
+- Each account shows its balance and equity, deepest fall, results by month, instrument, weekday and hour, and every trade.
+- **Honest result so far:** on older prices the strategy ended close to zero after costs. [More](docs/DATA.md#signals-and-paper-accounts)
+
 ### Working by itself
 
 - One double-click starts Docker, the database and MetaTrader 5, and shows each step. Prices and news of days on which the computer was off are loaded afterwards.
@@ -86,7 +93,7 @@ It runs on Windows only, because MetaTrader 5 does. API keys are free, optional,
 | --- | --- |
 | `/` | The markets |
 | `/charts` | The charts as a screen, at first with Nvidia, and then with the last tabs |
-| `/news`, `/sentiment`, `/calendar`, `/macro`, `/predictions`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
+| `/news`, `/sentiment`, `/calendar`, `/macro`, `/predictions`, `/signals`, `/paper`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
 | `/chart/GOLD` | The same charts in a browser tab of their own, with gold on top |
 | `/instrument/GOLD` | The page of an instrument. `?broker` is added when it is not in the watchlist |
 
@@ -166,6 +173,7 @@ The limit that Docker shows (half of the memory of the computer) is what it may 
 | `app/src-tauri` | Desktop shell in Rust: opens the window and starts the backend |
 | `backend/macro_terminal` | Python backend (FastAPI) |
 | `backend/macro_terminal/migrations` | Database schema, applied automatically at startup |
+| `research` | Programs, rules and results of the tests behind the signals and the prediction line, without prices |
 | `docs` | The set-up guide, the data and its limits, how the predictions work, and pictures |
 | `scripts` | Scripts of the desktop app |
 
