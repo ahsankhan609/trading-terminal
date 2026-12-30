@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { instrumentPath } from "@/lib/address";
 import { Hint } from "@/components/Hint";
 import { signed } from "@/components/Mood";
 import { type InstrumentCard as Card, openInstrument } from "@/lib/api";
@@ -10,17 +12,17 @@ import { cn } from "@/lib/utils";
 export function Named({ symbol, watched, children }: Which & { children: string }) {
   return (
     <Hint enter className="cursor-pointer" width={380} tip={() => <Shown symbol={symbol} watched={watched} />}>
-      <button
-        type="button"
+      <PageLink
+        to={instrumentPath({ symbol, watched })}
         aria-label={`${children}: open ${symbol}`}
-        onClick={() => void openInstrument({ symbol, watched })}
+        onOpen={() => void openInstrument({ symbol, watched })}
         className={cn(
           "cursor-pointer underline decoration-dotted decoration-2 underline-offset-4 hover:decoration-solid",
           watched ? "text-primary" : "decoration-muted-foreground hover:text-primary",
         )}
       >
         {children}
-      </button>
+      </PageLink>
     </Hint>
   );
 }
@@ -39,13 +41,13 @@ function Shown(which: Which) {
       <Facts card={card} />
       <p className="mt-2 flex items-baseline justify-between gap-3">
         <span className="text-sm text-muted-foreground">{card.watched ? "In your watchlist" : "Not in your watchlist"}</span>
-        <button
-          type="button"
-          onClick={() => void openInstrument(which)}
+        <PageLink
+          to={instrumentPath(which)}
+          onOpen={() => void openInstrument(which)}
           className="-mx-2 -my-1 cursor-pointer rounded-md px-2 py-1 font-semibold text-primary hover:bg-muted"
         >
           Open its page <span aria-hidden>→</span>
-        </button>
+        </PageLink>
       </p>
     </div>
   );

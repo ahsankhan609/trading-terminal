@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { useMemo } from "react";
 import { Explain } from "@/components/AnalystReport";
 import type { Line } from "@/components/LineChart";
@@ -106,13 +108,13 @@ function Details({ figure, version, instruments }: { figure: Figure; version: nu
 /** Some figures of a group, as they stand in the overview. */
 export function FigureRow({ figure, onOpen }: { figure: Figure; onOpen: (id: string) => void }) {
   return (
-    <button type="button" onClick={() => onOpen(figure.id)} className="grid w-full grid-cols-[1fr_5rem_auto] items-center gap-x-4 px-3 py-1.5 text-left hover:bg-muted">
+    <PageLink to={screenPath("macro", `figures/${figure.id}`)} onOpen={() => onOpen(figure.id)} className="grid w-full grid-cols-[1fr_5rem_auto] items-center gap-x-4 px-3 py-1.5 text-left hover:bg-muted">
       <span className="min-w-0 truncate">{figure.name}</span>
       <Spark values={figure.spark} className="h-6 w-20" />
       <span className="w-40 text-right">
         <span className="font-semibold">{valueText(figure.value, figure.unit, figure.digits)}</span>{" "}
         <span className="inline-block w-16 text-muted-foreground" title={figure.daily ? "In a month" : "From the one before"}>{changeText(changeOf(figure), figure.unit === "T$" || figure.unit === "K" || figure.unit === "M" ? "" : figure.unit, figure.digits)}</span>
       </span>
-    </button>
+    </PageLink>
   );
 }

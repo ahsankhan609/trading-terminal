@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { useEffect, useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
@@ -100,7 +102,7 @@ export function History({ goal, onGoal, onOpen, symbols, version, tests, onTests
                       <tr key={row.id} onClick={() => onOpen(row.id)} className="cursor-pointer border-t border-border/60 hover:bg-muted/50">
                         <td className={CELL}>{dayText(row.day)}</td>
                         <td className={CELL}>
-                          <button type="button" className="font-semibold hover:text-primary" onClick={(e) => { e.stopPropagation(); onOpen(row.id); }}>{row.symbol}</button>
+                          <PageLink to={screenPath("predictions", `${row.id}`)} className="font-semibold hover:text-primary" onOpen={() => onOpen(row.id)}>{row.symbol}</PageLink>
                         </td>
                         {METHODS.map((m) => {
                           const chance = saidOf(row, { ...own, method: m.id })?.chance;

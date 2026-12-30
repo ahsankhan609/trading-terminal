@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { useMemo } from "react";
 import { Hint } from "@/components/Hint";
 import { Shapes } from "@/components/Shapes";
@@ -128,7 +130,7 @@ function List({ rows, goal, honest, onOpen }: { rows: Prediction[]; goal: Goal; 
               <tr key={row.id} onClick={() => onOpen(row.id)} className="cursor-pointer border-t border-border/60 hover:bg-muted/50">
                 <td className={cn(CELL, "text-right text-muted-foreground")}>{n + 1}</td>
                 <td className={cn(CELL, "max-w-56 truncate")}>
-                  <button type="button" className="font-semibold hover:text-primary" onClick={(e) => { e.stopPropagation(); onOpen(row.id); }}>{row.symbol}</button>{" "}
+                  <PageLink to={screenPath("predictions", `${row.id}`)} className="font-semibold hover:text-primary" onOpen={() => onOpen(row.id)}>{row.symbol}</PageLink>{" "}
                   <span className="text-muted-foreground">{row.name}</span>
                   {lateText(row) && (
                     <Hint tip={() => `Made ${lateText(row)} after the close, when trading had begun again. The models saw only what was known at the close.`}>

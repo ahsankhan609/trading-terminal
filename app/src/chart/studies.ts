@@ -6,7 +6,7 @@ import {
   LineStyle,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { Band, type BandPoint } from "@/chart/drawings";
+import { Band, type BandPoint, DayStarts } from "@/chart/drawings";
 import type { Feed } from "@/chart/feed";
 import { api, type Indicator } from "@/lib/api";
 import { secondsOf } from "@/lib/bars";
@@ -85,6 +85,7 @@ class Drawn {
     const main = this.lines[0]!;
     if (!indicator.overlay) {
       main.getPane().setStretchFactor(1);
+      main.attachPrimitive(new DayStarts(feed));
       for (const price of indicator.levels) {
         main.createPriceLine({ price, color: "#6b655a", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false });
       }

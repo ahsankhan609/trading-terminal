@@ -88,6 +88,10 @@ export function clockFor(timeframe: Timeframe, timezone: string) {
   };
 }
 
+const newYork = clockFor("1m", "America/New_York");
+/** Which trading day a time belongs to, as a number. The broker begins a day at 17:00 in New York. */
+export const tradingDay = (time: number) => Math.floor((newYork(time) + 7 * 3600) / 86400);
+
 /** The chart needs rising times, but an hour comes twice when the clocks go back. */
 export const after = (previous: number | undefined, time: number) =>
   previous !== undefined && time <= previous ? previous + 1 : time;

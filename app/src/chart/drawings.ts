@@ -4,10 +4,12 @@ import type {
   ISeriesPrimitive,
   ISeriesPrimitiveAxisView,
   SeriesAttachedParameter,
+  Logical,
   Time,
   UTCTimestamp,
 } from "lightweight-charts";
 import type { Feed } from "@/chart/feed";
+import { tradingDay } from "@/lib/bars";
 
 export type Attached = SeriesAttachedParameter<Time>;
 export type Target = Parameters<IPrimitivePaneRenderer["draw"]>[0];
@@ -78,6 +80,44 @@ export class SourceChange extends Drawing {
         context.textAlign = align;
         context.fillText(text, x, y);
       }
+    });
+  }
+}
+
+const LEAST_DAY = 24; // pixels. Narrower days would fill the chart with lines
+
+/** A dotted line where each trading day begins, on candles that are shorter than a day. One for each pane. */
+export class DayStarts extends Drawing {
+  private readonly colour = getComputedStyle(document.documentElement).getPropertyValue("--strong").trim();
+
+  constructor(private readonly feed: Feed) {
+    super();
+  }
+
+  protected draw(target: Target, { chart }: Attached) {
+    const scale = chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
+    if (!range || this.feed.seconds >= 86400) return;
+    const { bars } = this.feed;
+    const half = scale.options().barSpacing / 2;
+    const starts: number[] = [];
+    const last = Math.min(bars.length - 1, Math.ceil(range.to));
+    for (let i = Math.max(1, Math.floor(range.from)); i <= last; i++) {
+      if (tradingDay(bars[i]!.bar[0]) === tradingDay(bars[i - 1]!.bar[0])) continue;
+      const middle = scale.logicalToCoordinate(i as Logical);
+      if (middle !== null) starts.push(Math.round(middle - half) + 0.5);
+    }
+    if (starts.length > 1 && (starts.at(-1)! - starts[0]!) / (starts.length - 1) < LEAST_DAY) return;
+    target.useMediaCoordinateSpace(({ context, mediaSize }) => {
+      context.strokeStyle = this.colour;
+      context.lineWidth = 1;
+      context.setLineDash([2, 3]);
+      context.beginPath();
+      for (const x of starts) {
+        context.moveTo(x, 0);
+        context.lineTo(x, mediaSize.height);
+      }
+      context.stroke();
     });
   }
 }

@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
@@ -49,7 +51,7 @@ export function OpenedSignalPage({ id, back, onBack, onAccount, instruments, tim
             <ul className="space-y-1">
               {taken.map((t) => (
                 <li key={t.id}>
-                  <button type="button" className="font-semibold hover:text-primary" onClick={() => onAccount(t.id)}>{t.name}</button>{" "}
+                  <PageLink to={screenPath("paper", `${t.id}`)} className="font-semibold hover:text-primary" onOpen={() => onAccount(t.id)}>{t.name}</PageLink>{" "}
                   {t.state === "closed" ? <span className={tone(t.profit)}>{money(t.profit, t.currency, true)}</span>
                     : t.state === "open" ? <span className="text-primary">Open, {t.units?.toLocaleString("en-US")} units</span>
                     : <span className="text-muted-foreground">{t.state === "missed" ? "Missed" : "Skipped"}: {t.reason}</span>}

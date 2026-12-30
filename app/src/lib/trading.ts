@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Instrument, openInstrument } from "@/lib/api";
+import type { Which } from "@/lib/instrument";
 
 export type MarketKind = "share" | "index" | "metal" | "energy";
 export type Result = "win" | "loss" | "even" | "void";
@@ -173,11 +174,17 @@ export const priceOf = (value: number | null, { decimals }: { decimals: number }
 export const tone = (value: number | null) => (!value ? "" : value > 0 ? "text-positive" : "text-destructive");
 export const RESULTS: Record<Result, string> = { win: "Target", loss: "Stop", even: "Breakeven", void: "Cancelled: share split" };
 
-/** The page of an instrument, also when it is not in the watchlist. */
-export function openMarket(market: Pick<Market, "symbol" | "broker_symbol" | "kind">, instruments: Instrument[]) {
+type Named = Pick<Market, "symbol" | "broker_symbol" | "kind">;
+
+/** Which page an instrument has, also when it is not in the watchlist. */
+export function whichOf(market: Named, instruments: Instrument[]): Which {
   const ours = market.kind === "share" ? market.broker_symbol : market.symbol;
   const watched = instruments.some((i) => i.symbol === ours);
-  void openInstrument({ symbol: watched ? ours : market.broker_symbol, watched }).catch((e: unknown) => console.error("The instrument could not be opened.", e));
+  return { symbol: watched ? ours : market.broker_symbol, watched };
+}
+
+export function openMarket(market: Named, instruments: Instrument[]) {
+  void openInstrument(whichOf(market, instruments)).catch((e: unknown) => console.error("The instrument could not be opened.", e));
 }
 
 /** Loads at once when the key changes, and again and again while the page can be seen. */

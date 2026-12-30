@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isTauri } from "@tauri-apps/api/core";
@@ -209,15 +211,9 @@ export function Settings({ settings, health, tab, onTab, onSave, onSettings }: {
         <div className="sticky top-0 z-10 bg-background pb-2">
         <div role="tablist" aria-label="Settings" className="segmented w-fit max-w-full flex-wrap">
           {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={t.id === tab}
-              onClick={() => onTab(t.id)}
-            >
+            <PageLink key={t.id} to={screenPath("settings", t.id)} role="tab" aria-selected={t.id === tab} onOpen={() => onTab(t.id)}>
               {t.name}
-            </button>
+            </PageLink>
           ))}
         </div>
         </div>

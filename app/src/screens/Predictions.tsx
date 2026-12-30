@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { useCallback, useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { api, type Quote } from "@/lib/api";
@@ -64,7 +66,7 @@ export function Predictions({ part, onPart, version, quotes, timezone }: Props) 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div role="tablist" aria-label="Predictions" className="segmented flex-wrap">
             {TABS.map((t) => (
-              <button key={t.id} type="button" role="tab" aria-selected={t.id === tab} onClick={() => onPart(t.id)}>{t.name}</button>
+              <PageLink key={t.id} to={screenPath("predictions", t.id === "today" ? "" : t.id)} role="tab" aria-selected={t.id === tab} onOpen={() => onPart(t.id)}>{t.name}</PageLink>
             ))}
           </div>
           <Segments label="Language of the explanations" className="bg-card" value={language} onChange={setLanguage} choices={[{ id: "urdu", name: "Urdu" }, { id: "english", name: "English" }]} />

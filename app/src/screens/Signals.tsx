@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { PageLink } from "@/components/PageLink";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
+import { screenPath } from "@/lib/address";
 import { api, type Instrument } from "@/lib/api";
 import { formatShort } from "@/lib/time";
 import { type Count, percent, type SignalFilters, type SignalPage, STRATEGY_NAMES, type StrategyKey, usePolled, winRate } from "@/lib/trading";
@@ -35,8 +37,8 @@ export function Signals({ part, onPart, onAccount, onReturn, version, instrument
     <div className="flex h-full flex-col gap-2 px-2">
       <div className="flex shrink-0 items-center gap-2">
       <div role="tablist" aria-label="Signals" className="segmented w-fit">
-        <button type="button" role="tab" aria-selected={part !== "orb"} onClick={() => onPart("")}>Signals</button>
-        <button type="button" role="tab" aria-selected={part === "orb"} onClick={() => onPart("orb")}>ORB strategy</button>
+        <PageLink to={screenPath("signals")} role="tab" aria-selected={part !== "orb"} onOpen={() => onPart("")}>Signals</PageLink>
+        <PageLink to={screenPath("signals", "orb")} role="tab" aria-selected={part === "orb"} onOpen={() => onPart("orb")}>ORB strategy</PageLink>
       </div>
       <Guide />
       </div>
@@ -123,14 +125,14 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
               {page.rows.map((row) => {
                 const count = of.get(`${row.strategy} ${row.symbol}`)!;
                 return (
-                  <tr key={row.id} onClick={() => onPart(`${row.id}`)} className="cursor-pointer border-t border-border/60 hover:bg-muted/50">
+                  <tr key={row.id} onClick={() => onPart(`${row.id}`)} className="relative cursor-pointer border-t border-border/60 hover:bg-muted/50">
                     <td className={CELL}>
-                      <button type="button" className="hover:text-primary" onClick={(e) => { e.stopPropagation(); onPart(`${row.id}`); }}>{formatShort(row.at, timezone)}</button>
+                      <PageLink row to={screenPath("signals", `${row.id}`)} className="hover:text-primary" onOpen={() => onPart(`${row.id}`)}>{formatShort(row.at, timezone)}</PageLink>
                     </td>
                     <td className={cn(CELL, "text-muted-foreground")}>{formatShort(row.at, "UTC")}</td>
                     <td className={CELL}><MarketName market={row} instruments={instruments} /></td>
                     <td className={CELL}><SideMark side={row.side} />{row.number > 1 && <span className="ml-2 text-muted-foreground">{nth(row.number)} entry</span>}</td>
-                    <td className={CELL}><button type="button" className="hover:text-primary" onClick={(e) => { e.stopPropagation(); onPart("orb"); }}>{STRATEGY_NAMES[row.strategy]}</button></td>
+                    <td className={CELL}><PageLink to={screenPath("signals", "orb")} className="relative z-10 hover:text-primary" onOpen={() => onPart("orb")}>{STRATEGY_NAMES[row.strategy]}</PageLink></td>
                     <td className={CELL}><Outcome row={row} /></td>
                     <Counts count={count} />
                     <td className={cn(CELL, "text-right")}>{percent(rates[row.strategy], 1)}</td>

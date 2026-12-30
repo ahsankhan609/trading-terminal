@@ -105,8 +105,8 @@
   .surface { @apply rounded-lg bg-card shadow-panel; }
   /* A choice between views: a track, and the chosen part raised on it. */
   .segmented { @apply flex gap-0.5 rounded-lg bg-card p-0.5; }
-  .segmented > button { @apply h-8 rounded-md px-3 text-muted-foreground hover:text-foreground; }
-  .segmented > button[aria-pressed="true"], .segmented > button[aria-selected="true"] { @apply bg-muted font-semibold text-foreground; }
+  .segmented > :is(button, a) { @apply inline-flex h-8 items-center justify-center rounded-md px-3 text-muted-foreground hover:text-foreground; }
+  .segmented > button[aria-pressed="true"], .segmented > [aria-selected="true"] { @apply bg-muted font-semibold text-foreground; }
   /* A switch of a filter. */
   .chip { @apply flex h-8 shrink-0 items-center gap-2 rounded-full border border-input px-3 whitespace-nowrap hover:bg-muted; }
   .chip-on { @apply border-primary/60 bg-selected text-primary hover:bg-selected; }

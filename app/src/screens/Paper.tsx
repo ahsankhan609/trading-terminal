@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
@@ -95,10 +97,10 @@ function Accounts({ version, onOpen, onNew }: { version: number | undefined; onO
                   const growth = a.equity / a.start_balance - 1;
                   const cell = cn(CELL, "text-right");
                   return (
-                    <tr key={a.id} onClick={() => onOpen(a.id)} className="cursor-pointer border-t border-border/60 hover:bg-muted/50">
-                      <td className={CELL}><button type="button" className="font-semibold hover:text-primary" onClick={(e) => { e.stopPropagation(); onOpen(a.id); }}>{a.name}</button></td>
+                    <tr key={a.id} onClick={() => onOpen(a.id)} className="relative cursor-pointer border-t border-border/60 hover:bg-muted/50">
+                      <td className={CELL}><PageLink row to={screenPath("paper", `${a.id}`)} className="font-semibold hover:text-primary" onOpen={() => onOpen(a.id)}>{a.name}</PageLink></td>
                       <td className={CELL}>{strategiesText(a.strategies)}</td>
-                      <td className={CELL} title={a.markets.join(", ")}>{marketsText(a.markets)}</td>
+                      <td className={CELL}><span className="relative z-10" title={a.markets.join(", ")}>{marketsText(a.markets)}</span></td>
                       <td className={cell}>{money(a.balance, a.currency)}</td>
                       <td className={cell}>{money(a.equity, a.currency)}</td>
                       <td className={cn(cell, tone(growth))}>{growthText(growth)}</td>

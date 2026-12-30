@@ -1,3 +1,5 @@
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { type ReactNode, useState } from "react";
 import { Legend, type Line } from "@/components/LineChart";
 import { Shapes } from "@/components/Shapes";
@@ -226,8 +228,8 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
   const heads = kind === "left" ? ["Signal", "Instrument", "Side", "Why it was not traded", ""]
     : ["Signal", "Instrument", "Side", "Units", "Entry", ...(kind === "open" ? ["Now", "Stop", "Target", "Risk"] : ["Exit", "Closed", "Result", "Costs"]), "Profit", ""];
   const row = (t: Trade) => (
-    <tr key={t.id} onClick={() => onSignal(`${t.id}`)} className="cursor-pointer border-t border-border/60 hover:bg-muted/50">
-      <td className={CELL}><button type="button" className="hover:text-primary" onClick={(e) => { e.stopPropagation(); onSignal(`${t.id}`); }}>{formatShort(t.at, timezone)}</button></td>
+    <tr key={t.id} onClick={() => onSignal(`${t.id}`)} className="relative cursor-pointer border-t border-border/60 hover:bg-muted/50">
+      <td className={CELL}><PageLink row to={screenPath("signals", `${t.id}`)} className="hover:text-primary" onOpen={() => onSignal(`${t.id}`)}>{formatShort(t.at, timezone)}</PageLink></td>
       <td className={CELL}><MarketName market={t} instruments={instruments} /></td>
       <td className={CELL}><SideMark side={t.side} /></td>
       {kind === "left" ? <td className={CELL}>{t.state === "missed" ? "Missed" : "Skipped"}: {t.reason}</td> : (
@@ -237,7 +239,7 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
           {kind === "open" ? (
             <>
               <td className={CELL}>{priceOf(t.now ?? null, t)}</td>
-              <td className={CELL}>{t.moved_at ? <span title="Moved to the entry">{priceOf(t.entry, t)} (entry)</span> : priceOf(t.stop, t)}</td>
+              <td className={CELL}>{t.moved_at ? <span className="relative z-10" title="Moved to the entry">{priceOf(t.entry, t)} (entry)</span> : priceOf(t.stop, t)}</td>
               <td className={CELL}>{priceOf(t.target, t)}</td>
               <td className={CELL}>{t.moved_at ? "None" : cash(t.risked)}</td>
             </>
@@ -253,7 +255,7 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
         </>
       )}
       <td className={cn(CELL, "text-right")}>
-        <button type="button" className="chip ml-auto" aria-label={`Show the trade of ${t.symbol} on its chart`} onClick={(e) => { e.stopPropagation(); onSignal(`${t.id}`); }}>Chart</button>
+        <PageLink to={screenPath("signals", `${t.id}`)} className="chip relative z-10 ml-auto w-fit" aria-label={`Show the trade of ${t.symbol} on its chart`} onOpen={() => onSignal(`${t.id}`)}>Chart</PageLink>
       </td>
     </tr>
   );

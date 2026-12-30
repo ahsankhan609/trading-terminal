@@ -1,4 +1,6 @@
 import { Logo } from "@/components/Logo";
+import { PageLink } from "@/components/PageLink";
+import { screenPath } from "@/lib/address";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import { cn } from "@/lib/utils";
 
@@ -24,17 +26,17 @@ const DOT = "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z";
 export function SideMenu({ screen, onScreen }: { screen: ScreenId; onScreen: (id: ScreenId) => void }) {
   return (
     <nav aria-label="Screens" className="flex w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto pt-1.5 pb-2">
-      <button type="button" aria-label="Home" title="Home" onClick={() => onScreen("markets")} className="mb-1 shrink-0 rounded-lg p-1.5 hover:bg-card">
+      <PageLink to={screenPath("markets")} aria-label="Home" title="Home" onOpen={() => onScreen("markets")} className="mb-1 shrink-0 rounded-lg p-1.5 hover:bg-card">
         <Logo className="h-7 w-7" />
-      </button>
+      </PageLink>
       {SCREENS.map((s) => {
         const active = s.id === screen;
         return (
-          <button
+          <PageLink
             key={s.id}
-            type="button"
+            to={screenPath(s.id)}
             aria-current={active ? "page" : undefined}
-            onClick={() => onScreen(s.id)}
+            onOpen={() => onScreen(s.id)}
             className={cn(
               "flex w-18 shrink-0 flex-col items-center gap-1 rounded-lg py-1.5 text-muted-foreground hover:bg-card hover:text-foreground",
               active && "bg-selected text-primary hover:bg-selected hover:text-primary",
@@ -45,7 +47,7 @@ export function SideMenu({ screen, onScreen }: { screen: ScreenId; onScreen: (id
               <path d={ICONS[s.id] ?? DOT} />
             </svg>
             <span className={cn("max-w-full truncate text-[0.8rem] leading-tight", active && "font-semibold")}>{s.name}</span>
-          </button>
+          </PageLink>
         );
       })}
     </nav>

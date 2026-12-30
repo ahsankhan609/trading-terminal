@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
+import { PageLink } from "@/components/PageLink";
+import { instrumentPath } from "@/lib/address";
 import type { Instrument } from "@/lib/api";
-import { type Market, openMarket, RESULTS, rText, type SignalRow, tone } from "@/lib/trading";
+import { type Market, openMarket, RESULTS, rText, type SignalRow, tone, whichOf } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 
 export function SideMark({ side }: { side: 1 | -1 }) {
@@ -10,9 +12,9 @@ export function SideMark({ side }: { side: 1 | -1 }) {
 /** The name of a market. A click opens its own page. */
 export function MarketName({ market, instruments }: { market: Market; instruments: Instrument[] }) {
   return (
-    <button type="button" title={`${market.name}: open its page`} className="font-semibold hover:text-primary" onClick={(e) => { e.stopPropagation(); openMarket(market, instruments); }}>
+    <PageLink to={instrumentPath(whichOf(market, instruments))} title={`${market.name}: open its page`} className="relative z-10 font-semibold hover:text-primary" onOpen={() => openMarket(market, instruments)}>
       {market.symbol}
-    </button>
+    </PageLink>
   );
 }
 
@@ -20,7 +22,7 @@ export function Outcome({ row: { result, r, late, moved_at } }: { row: Pick<Sign
   return (
     <>
       {result === null ? <span className="text-primary">{moved_at ? "Open, stop at entry" : "Open"}</span> : <>{RESULTS[result]} <span className={tone(result === "even" ? 0 : r)}>{result !== "void" && rText(r)}</span></>}
-      {late && <span className="ml-2 text-urgent" title="The app was not running when it came, so no account traded it.">Missed</span>}
+      {late && <span className="relative z-10 ml-2 text-urgent" title="The app was not running when it came, so no account traded it.">Missed</span>}
     </>
   );
 }

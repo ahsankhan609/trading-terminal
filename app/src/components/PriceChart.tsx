@@ -11,7 +11,7 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { memo, useEffect, useRef, useState } from "react";
-import { Countdown, SourceChange } from "@/chart/drawings";
+import { Countdown, DayStarts, SourceChange } from "@/chart/drawings";
 import { Feed, type FeedState } from "@/chart/feed";
 import type { Link } from "@/chart/link";
 import { Pen } from "@/chart/pen";
@@ -173,6 +173,7 @@ export const PriceChart = memo(function PriceChart(props: Props) {
       },
     });
     const drawn = new Studies(chart, feed, indicators, decimals, () => setDrawn((n) => n + 1));
+    for (const series of [candles, volume]) series.attachPrimitive(new DayStarts(feed));
     const countdown = new Countdown(feed, colours);
     candles.attachPrimitive(countdown);
     const font = `${fontSize}px ${fontFamily}`;
