@@ -1,0 +1,79 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prediction line prototype</title>
+<style>
+:root{color-scheme:dark;--bg:#131722;--card:#1c212e;--pop:#252b3b;--muted:#2a3142;--border:#2b3244;--grid:#232a3a;--fg:#dce1ec;--dim:#9aa3b8;--up:#3fcf8e;--down:#ff7b80;--cu:#22a06b;--cd:#e5484d;--accent:#6ea0ff;--warn:#ff9a57}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;padding:16px}
+main{max-width:1500px;margin:auto}h1{font-size:20px;margin:0}h2{font-size:16px;margin:0 0 8px}.dim{color:var(--dim)}.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}.seg{display:flex;background:var(--card);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+button{background:none;color:var(--dim);border:0;padding:7px 12px;font:inherit;cursor:pointer}button[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--fg)}button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px}.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;min-width:0}#wrap{position:relative;min-height:560px;padding:0;overflow:hidden}#chart{position:absolute;inset:0}
+#tip{position:absolute;left:12px;top:10px;pointer-events:none;background:#1c212ed9;border-radius:6px;padding:2px 6px;z-index:3;font-size:13.5px}
+.big{font-size:24px;font-weight:650}dl{display:grid;grid-template-columns:1fr auto;gap:5px 10px;margin:12px 0}dt{color:var(--dim)}dd{margin:0;text-align:right}
+table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--border);white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:400}.pill{display:inline-block;border-radius:6px;padding:2px 8px;font-weight:650}.lock{color:var(--up);background:#3fcf8e1f}.risk{color:var(--warn);background:#ff9a571f}.box{border:1px solid var(--warn);border-radius:8px;padding:8px 10px;margin:10px 0;background:#ff9a5714}.key{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 10px;color:var(--dim)}.key i{display:inline-block;width:22px;vertical-align:middle;margin-right:6px}.me td{font-weight:650;background:#6ea0ff14}.scroll{overflow-x:auto}
+section{margin-top:12px}ul{margin:0;padding-left:18px}li{margin:4px 0}
+@media(max-width:900px){.grid{grid-template-columns:1fr}#wrap{min-height:430px}}
+</style></head><body><main>
+<h1>Prediction line <span class="dim" style="font-size:14px;font-weight:400">prototype on IC Markets prices · trial only, not advice</span></h1>
+<div class="bar"><div class="seg" id="sym"></div><div class="seg" id="kind"></div><div class="seg" id="span"></div><div class="seg"><button id="ema" aria-pressed="false">Compare with EMA 20</button></div></div>
+<div class="key" id="key"></div><div class="grid"><div class="card" id="wrap"><div id="chart"></div><div id="tip"></div></div><aside class="card" id="now"></aside></div>
+<section class="card" id="sigs"><h2 id="st"></h2><div class="scroll"><table id="last"></table></div></section>
+<section class="card"><h2 id="rt"></h2><div class="scroll"><table id="res"></table></div><p class="dim" id="note" style="margin:10px 0 0"></p></section>
+<section class="card"><h2>How the line is made</h2><ul id="how"></ul></section>
+</main>
+<script>/*LIB*/</script><script>
+const D=/*DATA*/;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),L=LightweightCharts,$=i=>document.getElementById(i);
+const pct=(x,d=1)=>(x*100).toFixed(d)+"%",num=x=>x.toLocaleString("en-US",{minimumFractionDigits:D[sym].dp,maximumFractionDigits:D[sym].dp});
+let sym="US500",kind="guard",span=250,showEma=false;
+const chart=L.createChart($("chart"),{autoSize:true,layout:{background:{color:css("--card")},textColor:css("--dim"),fontFamily:'Inter,"Segoe UI",sans-serif',attributionLogo:true},grid:{vertLines:{color:css("--grid")},horzLines:{color:css("--grid")}},crosshair:{mode:0},rightPriceScale:{borderColor:css("--border")},timeScale:{borderColor:css("--border"),rightOffset:4}});
+const cs=chart.addSeries(L.CandlestickSeries,{upColor:css("--cu"),downColor:css("--cd"),wickUpColor:css("--cu"),wickDownColor:css("--cd"),borderVisible:false,priceLineVisible:false});
+const es=chart.addSeries(L.LineSeries,{color:css("--dim"),lineWidth:1,lineStyle:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+// The line in pieces: one for each side, with a triangle where a close crossed it.
+class Line{constructor(){this.v=[{renderer:()=>({draw:t=>this.draw(t)}),zOrder:()=>"top"}]}attached(p){this.ask=p.requestUpdate}updateAllViews(){}paneViews(){return this.v}
+ set(p){this.p=p;this.ask?.()}
+ autoscaleInfo(a,b){let lo=1/0,hi=-1/0;for(let i=Math.max(0,Math.floor(a));i<=Math.min(b,this.p.length-1);i++){const v=this.p[i].v;if(v!=null){lo=Math.min(lo,v);hi=Math.max(hi,v)}}return lo<hi?{priceRange:{minValue:lo,maxValue:hi}}:null}
+ draw(t){t.useMediaCoordinateSpace(({context:c})=>{const ts=chart.timeScale(),r=ts.getVisibleLogicalRange();if(!r||!this.p)return;const h=ts.options().barSpacing/2,a=Math.max(0,Math.floor(r.from)-1),b=Math.min(this.p.length-1,Math.ceil(r.to)+1);
+  c.lineWidth=2.5;c.lineJoin="round";for(let i=a;i<=b;i++){const p=this.p[i];if(p.v==null)continue;const x=ts.logicalToCoordinate(i),y=cs.priceToCoordinate(p.v),q=this.p[i-1],col=css2[p.k];c.lineWidth=p.k==="up"?3.2:p.k==="dim"?1.5:2.2;
+   c.strokeStyle=col;c.setLineDash(p.next?[3,3]:[]);c.beginPath();if(q&&q.v!=null&&q.s===p.s){c.moveTo(x-h,cs.priceToCoordinate(q.v));c.lineTo(x-h,y)}else c.moveTo(x-h,y);c.lineTo(x+h,y);c.stroke();
+   if(p.y!=null){const z=cs.priceToCoordinate(p.y);c.globalAlpha=.09;c.fillStyle=col;c.fillRect(x-h,Math.min(y,z),2*h+.5,Math.abs(y-z));c.globalAlpha=1}
+   if(p.f){const k=p.f,z=cs.priceToCoordinate(p.f>0?p.lo:p.hi)+k*9;c.fillStyle=k>0?css2.up:p.sig?css2.dim:css2.down;c.setLineDash([]);c.beginPath();c.moveTo(x,z);c.lineTo(x-6,z+k*10);c.lineTo(x+6,z+k*10);c.fill();if(p.w&&ts.options().barSpacing>=5){c.font='600 12px Inter,"Segoe UI",sans-serif';c.textAlign="center";c.textBaseline=k>0?"top":"bottom";c.fillText(p.w,x,z+k*13)}}}})}}
+const css2={up:css("--up"),down:css("--down"),warn:css("--warn"),dim:css("--dim")},line=new Line();cs.attachPrimitive(line);
+function seg(id,opts,get,set){$(id).innerHTML="";for(const[v,n]of opts){const b=document.createElement("button");b.textContent=n;b.onclick=()=>{set(v);draw()};b.dataset.v=v;$(id).append(b)}$(id).get=get}
+seg("sym",["US100","US500","GOLD","SILVER"].map(s=>[s,D[s].title]),()=>sym,v=>sym=v);seg("kind",[["guard","Guard line"],["balance","Balance line"]],()=>kind,v=>kind=v);seg("span",[[125,"6 months"],[250,"1 year"],[750,"3 years"],[9999,"Since 2023"]],()=>span,v=>span=+v);
+$("ema").onclick=()=>{showEma=!showEma;draw()};
+let points=[],T=[];
+// Every buy: from the triangle to the first close below the line. Costs as in the tests.
+const MANY=3;
+function tradesOf(d,k){const t=[];let b=null;for(let i=1;i<k.side.length;i++){if(k.side[i]===k.side[i-1])continue;if(k.side[i]>0)b=i;else if(b!=null){t.push({b,x:i,g:d.c[i]/d.c[b]-1-d.cost});b=null}}if(b!=null)t.push({b,x:null,g:d.c.at(-1)/d.c[b]-1-d.cost});return t}
+/** What was known at the close of day i: only trades that had ended by then. */
+function record(i){const f=T.filter(t=>t.x!=null&&t.x<=i),w=f.filter(t=>t.g>0),l=f.filter(t=>t.g<=0),m=a=>a.reduce((s,t)=>s+t.g,0)/a.length;let run=0;while(run<f.length&&f[f.length-1-run].g<=0)run++;return{n:f.length,won:w.length/f.length,win:m(w),loss:m(l),run}}
+const sign=(x,n=1)=>(x>0?"+":"")+pct(x,n);
+const label=r=>r.n<20?`Only ${r.n} finished buys on IC Markets before it`:`${pct(r.won,0)} of ${r.n} buys won · average win ${sign(r.win)} · average loss ${sign(r.loss)}`;
+function draw(){const d=D[sym],k=d[kind],n=d.day.length;for(const i of["sym","kind","span"])for(const b of $(i).children)b.setAttribute("aria-pressed",b.dataset.v==$(i).get());$("ema").setAttribute("aria-pressed",showEma);
+ cs.applyOptions({priceFormat:{type:"price",precision:d.dp,minMove:10**-d.dp}});cs.setData([...d.day.map((t,i)=>({time:t,open:d.o[i],high:d.h[i],low:d.l[i],close:d.c[i]})),{time:d.next}]);es.setData(showEma?d.day.map((t,i)=>({time:t,value:d.ema[i]})):[]);
+ // The colour of a level is the side that was held while it was in force.
+ const sig=kind==="guard";T=sig?tradesOf(d,k):[];const held=new Map(),out=new Map();for(const t of T){for(let i=t.b+1;i<=(t.x??n);i++)held.set(i,t);if(t.x!=null)out.set(t.x,t)}
+ const tone=(i,v,s)=>!sig?(s>0?"up":"down"):!held.has(i)?"dim":v>d.c[held.get(i).b]?"up":"warn";
+ points=d.day.map((t,i)=>({v:k.line[i],sig,k:tone(i,k.line[i],i?k.side[i-1]:1),w:!sig||!i||k.side[i]===k.side[i-1]?"":k.side[i]>0?"Buy":out.has(i)?"Exit "+sign(out.get(i).g):"Exit",s:i?k.side[i-1]:1,f:i&&k.side[i]!==k.side[i-1]?k.side[i]:0,lo:d.l[i],hi:d.h[i],y:d.c[i],c:d.c[i]}));points.push({v:k.next,sig,k:tone(n,k.next,k.side[n-1]),s:k.side[n-1],next:true});line.set(points);
+ chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-span),to:n+3});
+ const s=k.side[n-1],since=k.side.lastIndexOf(-s)+1,gap=k.next/d.c[n-1]-1,m=d.models[n-1];
+ const now=T.at(-1),open=now&&now.x==null,rec=record(n-1),locked=open&&k.next/d.c[now.b]-1;
+ $("now").innerHTML=(sig?panel(d,k,n,now,open,rec,locked,gap):`<div class="dim">After the close of ${d.day[n-1]}</div><div class="big ${s>0?"up":"down"}">${s>0?"▲ Above the line":"▼ Below the line"}</div><div class="dim">since ${d.day[since]}</div>
+ <dl><dt>Close</dt><dd>${num(d.c[n-1])}</dd><dt>Line for the next close</dt><dd><b>${num(k.next)}</b></dd><dt>Distance</dt><dd>${gap>0?"+":""}${pct(gap,2)}</dd></dl>
+ <div>Changes only if the next session <b>closes ${s>0?"below":"above"} ${num(k.next)}</b>.</div>`)+`
+ <h2 style="margin-top:18px">What the models say</h2><dl>${["Logistic","LightGBM + Logistic","LightGBM"].map((x,i)=>`<dt>${x}</dt><dd>${pct(m[i])} up</dd>`).join("")}<dt><b style="color:var(--fg)">Combined</b></dt><dd><b>${pct(d.chance[n-1])} up</b></dd></dl><div class="dim">Average of 1, 2 and 3 days, from the close of ${d.asof}.</div>`;
+ $("rt").textContent=`The rule on ${d.title}, ${d.day[0].slice(0,4)} to ${d.day[n-1].slice(0,4)}`;
+ $("res").innerHTML="<tr><th>Rule</th><th>Long and short, a year</th><th>Return for risk*</th><th>Worst fall</th><th>Long, else flat, a year</th><th>Return for risk*</th><th>Worst fall</th><th>Changes a year</th><th>Trades won</th></tr>"+d.table.map(r=>`<tr class="${r.id===kind?"me":""}"><td>${r.name}</td><td class="${r.a[0]<0?"down":""}">${pct(r.a[0])}</td><td>${r.a[1].toFixed(2)}</td><td>${pct(r.a[2],0)}</td><td>${pct(r.b[0])}</td><td>${r.b[1].toFixed(2)}</td><td>${pct(r.b[2],0)}</td><td>${r.n.toFixed(0)}</td><td>${r.win==null?"–":pct(r.win,0)}</td></tr>`).join("");signals(d,k);tip(null)}
+function panel(d,k,n,t,open,r,locked,gap){return `<div class="dim">After the close of ${d.day[n-1]}</div><div class="big ${open?"up":"dim"}">${open?"▲ Buy <span style='font-size:15px'>(trial)</span>":"Out: no buy now"}</div>
+ <div class="dim">${open?`since ${d.day[t.b]}, at ${num(d.c[t.b])}`:`exit on ${d.day[t.x]}, at ${num(d.c[t.x])}`}</div>
+ ${open?`<div style="margin-top:10px"><span class="pill ${locked>0?"lock":"risk"}">${locked>0?"Locked "+sign(locked,2):"At risk "+sign(locked,2)}</span></div>`:""}
+ <dl><dt>Close</dt><dd>${num(d.c[n-1])}</dd><dt>${open?"Stop for the next close":"Buy level for the next close"}</dt><dd><b>${num(k.next)}</b></dd><dt>Distance</dt><dd>${sign(gap,2)}</dd>${open?`<dt>Result now</dt><dd class="${t.g>0?"up":"down"}">${sign(t.g,2)}</dd>`:""}</dl>
+ <div>${open?"Exit":"Buy"} only if the next session <b>closes ${open?"below":"above"} ${num(k.next)}</b>.${open?' <span class="dim">A price gap can close far beyond the stop.</span>':""}</div>
+ <div style="margin-top:12px"><b>${label(r)}</b> <span class="dim">on IC Markets since ${d.day[0].slice(0,4)}</span></div><div class="dim" style="margin-top:6px">Longer test on ${d.where} prices since ${d.since}: ${label(d.long)}</div>${warn(r)}`}
+function warn(r){return r.run>=MANY?`<div class="box"><b class="warn">⚠ The last ${r.run} finished buys lost</b><br><span class="dim">This shows a rough time for the line. It does not say that the next buy will lose too.</span></div>`:""}
+function signals(d,k){const n=d.day.length;$("sigs").hidden=kind!=="guard";$("key").innerHTML=kind!=="guard"?'<span><i style="border-top:3px solid var(--up)"></i>Line under the price</span><span><i style="border-top:3px solid var(--down)"></i>Line above the price</span>':'<span><i style="border-top:2px solid var(--warn)"></i>Stop, at risk: below the entry</span><span><i style="border-top:4px solid var(--up)"></i>Stop, locked: above the entry</span><span><i style="border-top:1.5px solid var(--dim)"></i>Out: a close above it is the next buy</span>';
+ if(kind!=="guard")return;$("st").textContent="The last 12 buys";
+ $("last").innerHTML="<tr><th>Buy</th><th>At</th><th>First stop</th><th>Exit</th><th>At</th><th>Result</th><th>Days</th><th>Lost before it, in a row</th></tr>"+T.slice(-12).reverse().map(t=>{const e=t.x??n-1,q=record(t.b).run;return `<tr><td>${d.day[t.b]}</td><td>${num(d.c[t.b])}</td><td>${sign((k.line[t.b+1]??k.next)/d.c[t.b]-1)}</td><td>${t.x==null?"open":d.day[t.x]}</td><td>${num(d.c[e])}</td><td class="${t.g>0?"up":"down"}">${sign(t.g)}</td><td>${e-t.b}</td><td class="${q>=MANY?"warn":""}">${q||"–"}</td></tr>`}).join("")}
+function tip(i){const d=D[sym],n=d.day.length;if(i==null||i<0||i>=n)i=n-1;const p=points[i],k=d[kind];if(kind==="guard"){const t=T.find(t=>i>=t.b&&i<=(t.x??n)),at=t&&d.c[t.b],r=t&&record(t.b),v=t&&i===t.b?(k.line[i+1]??k.next):p.v;$("tip").innerHTML=`<b>${d.day[i]}</b> close ${num(d.c[i])} `+(t?`<span class="${v>at?"up":"warn"}">● stop ${num(v)} ${v>at?"locked":"at risk"} ${sign(v/at-1)}</span> <span class="dim">bought ${d.day[t.b]} at ${num(at)}</span>${i===t.x?` <b>Exit ${sign(t.g)}</b>`:""}<br><span class="dim">Known at that buy: ${label(r)}</span>${r.run>=MANY?` <b class="warn">⚠ last ${r.run} lost</b>`:""}`:`<span class="dim">out${p.v==null?"":", buy level "+num(p.v)}</span>`);return}$("tip").innerHTML=`<b>${d.day[i]}</b> close ${num(d.c[i])} <span class="${p.s>0?"up":"down"}">● line ${p.v==null?"–":num(p.v)}</span> <span class="dim">combined chance up ${pct(d.chance[i])}</span>${p.f?` <b class="${p.f>0?"up":"down"}">${p.f>0?"▲ closed above":"▼ closed below"}</b>`:""}`}
+chart.subscribeCrosshairMove(e=>tip(e.logical==null?null:Math.round(e.logical)));
+$("note").textContent=D.note;$("how").innerHTML=D.how.map(x=>`<li>${x}</li>`).join("");draw();
+</script></body></html>

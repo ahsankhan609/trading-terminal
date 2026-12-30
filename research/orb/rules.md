@@ -1,0 +1,46 @@
+# ORB with a 50% stop: rules, written before the results (30 December 2026)
+
+**The user's rules.** Range = high and low of 09:30 to 10:00 New York. A 5-minute candle that closes outside it is the entry, in its direction. Stop: the middle of the range. Target: 1.5 times the risk. Stop to the entry price once the price has moved 1 time the risk. Closed only by stop or target, also days later. No breakout, no trade.
+Second entry: the price closed inside the range again, the first trade did not reach its target, and a candle closes outside again. No third. The second entry does not depend on whether the first is closed (confirmed by the user).
+
+**My readings, to be confirmed.** The second entry may go either way. The last signal candle is the one of 15:50.
+
+**Fills.** Candles are bid prices of IC Markets; the recorded spread is added. When one candle touches stop and target, the stop counts. The move of the stop to the entry works from the next candle on, or in the same candle if that closes beyond the entry. A gap through the stop fills at the open. 1 dollar commission a side at 250 dollars risk. Overnight: 5.98% a year for buys, sells get 0.98%.
+
+**Variants, each with one change.** No move of the stop. First entry only. Closed at the end of the day. Target 1, 2 and 3. No entry later than 12:00. No entry when the candle closed more than half a range beyond the edge. Stop at the other side of the range. Only days with 1.5 times the usual opening volume of 14 days.
+**Control.** The same moments and distances in the opposite direction.
+
+**The box.** IC Markets has no share candle before 09:35. The box comes from Yahoo's 5-minute candles for the last 58 days (exact), from the first hour of Yahoo since January 2025 (typical error 3% of the box), and from the official day before that (6%). Measured on 1,613 days before any result.
+
+**Periods.** Ideas are chosen on March 2023 to June 2025, and must hold on July 2025 to December 2026.
+**Good enough:** average above +0.10R after costs in both periods, and t above 3 in the first (many variants are tried).
+
+# US100, US500, gold, silver, WTI, Brent (written before their results)
+
+The same rules, box 09:30 to 10:00 New York, signals until 15:55, only on days when the US share market was open. Stops and targets also work at night, because these trade almost 24 hours. Overnight cost of IC Markets on 30 December 2026, as a part of the price, for all years.
+5-minute entries: since July 2025, all there is; the halves are compared at 1 April 2026. 15-minute entries since March 2023, as a longer look, with the same halves as the shares.
+Other box times, only for the user's rules: 08:20 for gold and silver, 09:00 for oil (the opening of their futures in New York).
+
+# Filters (written on 30 December 2026, before any of their results)
+
+Entry, stop, target, breakeven and second entry stay the user's. A filter only decides whether a signal is taken, from what was known at the close of the signal candle.
+
+1. With the trend: the last close above its 20-day average for a buy, below for a sell. The same with 50 days.
+2. With the gap: the day opened above the last close for a buy, below for a sell. And against it.
+3. Big gap: at least 0.5 of the usual day's range (14 days), in any direction. And big gap in the direction of the trade.
+4. Small box: at most 0.35 of the usual day's range. Big box: at least 0.6.
+5. The first 30 minutes went the same way: the box closed above its opening for a buy.
+6. Opening volume at least 1.2 times the usual.
+7. Early: signal until 10:30. Late: after 11:00.
+8. Beyond the high (low) of the day before.
+9. Strong candle: it closed at least 0.1 of the box beyond the edge.
+10. Quiet day before: its range was at most 0.7 of the usual.
+11. Cheap: the spread is at most 3% of the risk.
+12. Shares only: the S&P 500 stands above its opening of the day for a buy, below for a sell. And by at least 0.3%.
+
+**Choice**, on shares, March 2023 to June 2025 only: at least 10% of the trades are kept, and kept trades are better than dropped ones with t above 3 (weeks). The best three, ranked by t, of different numbers above are combined.
+**A model** (LightGBM) sees all these facts at once. It learns on the same period, with settings that are not tuned, and takes the best fifth of the signals. It shows what filters could reach at most.
+**Test**, once: July 2025 to December 2026 for shares, then the six markets.
+**Passed:** above +0.10R after costs and t above 2 in the test period for shares. Useful: above zero in the test period of the shares and in both sets of the six markets.
+
+**Correction, after the first run:** for shares, the opening, high, low and close of each day came from IC Markets, whose 09:30 candle is missing. A check against official prices found the direction of the gap wrong on 14 to 22% of trades. These four now come from the official daily prices. Filters, limits, choice and pass mark did not change. The test period was therefore looked at twice; the first results are in `result_filters_before_fix.txt`.
