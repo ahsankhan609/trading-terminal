@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 import { OpenedSignalPage } from "@/screens/trading/OpenedSignal";
 import { Guide } from "@/screens/trading/Guide";
+import { MarketFilter } from "@/screens/trading/MarketFilter";
 import { MarketName, nth, Outcome, Problem, SideMark, Tile, TILES } from "@/screens/trading/parts";
 import { StrategyPage } from "@/screens/trading/Strategy";
 
@@ -80,10 +81,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
         <Tile name="Prices read until">{page.read_until ? formatShort(page.read_until, timezone) : "–"}</Tile>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <Select aria-label="Instrument" value={filters.symbol} onChange={(e) => change({ symbol: e.target.value })} className="w-44 bg-card">
-          <option value="">All instruments</option>
-          {page.markets.filter((m) => m.strategy === "orb").map((m) => <option key={m.symbol} value={m.symbol}>{m.symbol}</option>)}
-        </Select>
+        <MarketFilter symbols={page.markets.filter((m) => m.strategy === "orb").map((m) => m.symbol)} value={filters.symbol} onChange={(symbol) => change({ symbol })} />
         <Select aria-label="Side" value={filters.side} onChange={(e) => change({ side: e.target.value as SignalFilters["side"] })} className="w-40 bg-card">
           <option value="">Buys and sells</option>
           <option value="buy">Only buys</option>

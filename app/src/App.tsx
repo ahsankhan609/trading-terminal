@@ -130,6 +130,12 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
     setScreen("signals");
   }, []);
   const showSignals = useCallback(() => showSignal(""), [showSignal]);
+  /** The menu opens the whole list of signals or accounts, also when one of them is open. */
+  const openScreen = useCallback((id: ScreenId) => {
+    if (id === "signals") return showSignals();
+    if (id === "paper") setAccount("");
+    setScreen(id);
+  }, [showSignals]);
   useEffect(() => {
     const now = SCREENS.find((s) => s.id === screen)!;
     document.title = screen === "markets" ? "Macro Terminal" : `${now.name} · Macro Terminal`;
@@ -227,7 +233,7 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
   const current = SCREENS.find((s) => s.id === screen)!;
   return (
     <div className="enter relative flex h-full">
-      {!focus && <SideMenu screen={screen} onScreen={setScreen} />}
+      {!focus && <SideMenu screen={screen} onScreen={openScreen} />}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Kept in focus mode, so that Ctrl+K still works. */}
         <div className={cn(focus && "pointer-events-none absolute inset-x-0 top-0 z-30 bg-background opacity-0 focus-within:pointer-events-auto focus-within:opacity-100")}>
