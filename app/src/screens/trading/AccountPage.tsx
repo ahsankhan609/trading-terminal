@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
 import { MONTHS } from "@/lib/macro";
 import { formatShort, formatSpan } from "@/lib/time";
-import { type Account, type Analysis, type Group, growthText, marketsText, money, percent, priceOf, rText, tone, type Trade, type TradePage, usePolled, strategiesText } from "@/lib/trading";
+import { type Account, type Analysis, type Group, growthText, marketsText, money, percent, priceOf, rText, tone, type Trade, type TradePage, usePolled, STRATEGY_TIMES, strategiesText } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
 import { AccountForm } from "./AccountForm";
@@ -54,7 +54,8 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
   const growth = account.equity / account.start_balance - 1;
   const open = account.equity - account.balance;
   const details: [string, ReactNode][] = [
-    ["Trades won, lost, breakeven", `${score.wins}, ${score.losses}, ${score.even}`],
+    ["Trades won, lost", `${score.wins}, ${score.losses}`],
+    ["Won with 1R only", score.halves],
     ["Average win", cash(facts.average_win, true)],
     ["Average loss", cash(facts.average_loss, true)],
     ["Best trade", cash(facts.best, true)],
@@ -67,7 +68,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
     ["Signals skipped", facts.skipped],
     ["Signals missed", facts.missed],
   ];
-  const asia = account.strategies.includes("orb-asia");
+  const session = STRATEGY_TIMES[account.strategies[0] ?? "orb"];
   const rules: [string, ReactNode][] = [
     ["Started", formatShort(account.created_at, timezone)],
     ["Starting balance", cash(account.start_balance)],
@@ -118,7 +119,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
           <h3 className="font-semibold">Balance and equity</h3>
           <Legend lines={[BALANCE, EQUITY]} />
         </div>
-        {data.curve.length > 1 ? <EquityChart curve={data.curve} timezone={timezone} /> : <p className="py-6 text-muted-foreground">The line begins with the first trade. Signals come {asia ? "from 09:35 to 15:30 in Tokyo, from Monday to Friday" : "on American trading days, from 10:05 to 15:55 in New York"}.</p>}
+        {data.curve.length > 1 ? <EquityChart curve={data.curve} timezone={timezone} /> : <p className="py-6 text-muted-foreground">The line begins with the first trade. Signals come {session.when}.</p>}
       </section>
       <Trades id={id} account={account} version={version} {...{ onSignal, instruments, timezone }} />
       <Months months={data.months} />
@@ -129,7 +130,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
             <Groups title="Buys and sells" groups={data.sides} cash={cash} />
             <Groups title="By entry of the day" groups={data.entries} cash={cash} />
             <Groups title="By weekday" groups={data.weekdays} cash={cash} />
-            <Groups title={`By hour of the signal, ${asia ? "Tokyo" : "New York"}`} groups={data.hours} cash={cash} />
+            <Groups title={`By hour of the signal, ${session.place}`} groups={data.hours} cash={cash} />
           </div>
         </div>
       )}
@@ -226,7 +227,7 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
   const cash = (value: number | null, signed = false) => money(value, account.currency, signed);
   const empty = { open: "No trade is open.", closed: "No trade was closed yet.", left: "Every signal was traded." }[kind];
   const heads = kind === "left" ? ["Signal", "Instrument", "Side", "Why it was not traded", ""]
-    : ["Signal", "Instrument", "Side", "Units", "Entry", ...(kind === "open" ? ["Now", "Stop", "Target", "Risk"] : ["Exit", "Closed", "Result", "Costs"]), "Profit", ""];
+    : ["Signal", "Instrument", "Side", "Units", "Entry", ...(kind === "open" ? ["Now", "Stop", "1.5R", "Risk"] : ["Exit", "Closed", "Result", "Costs"]), "Profit", ""];
   const row = (t: Trade) => (
     <tr key={t.id} onClick={() => onSignal(`${t.id}`)} className="relative cursor-pointer border-t border-border/60 hover:bg-muted/50">
       <td className={CELL}><PageLink row to={screenPath("signals", `${t.id}`)} className="hover:text-primary" onOpen={() => onSignal(`${t.id}`)}>{formatShort(t.at, timezone)}</PageLink></td>
@@ -234,20 +235,20 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
       <td className={CELL}><SideMark side={t.side} /></td>
       {kind === "left" ? <td className={CELL}>{t.state === "missed" ? "Missed" : "Skipped"}: {t.reason}</td> : (
         <>
-          <td className={CELL}>{t.units?.toLocaleString("en-US")}</td>
+          <td className={CELL}>{kind === "open" && t.half_units ? <span className="relative z-10" title={`${t.half_units.toLocaleString("en-US")} were closed at 1R: ${cash(t.half_profit, true)}`}>{((t.units ?? 0) - t.half_units).toLocaleString("en-US")} of {t.units?.toLocaleString("en-US")}</span> : t.units?.toLocaleString("en-US")}</td>
           <td className={CELL}>{priceOf(t.price, t)}</td>
           {kind === "open" ? (
             <>
               <td className={CELL}>{priceOf(t.now ?? null, t)}</td>
-              <td className={CELL}>{t.moved_at ? <span className="relative z-10" title="Moved to the entry">{priceOf(t.entry, t)} (entry)</span> : priceOf(t.stop, t)}</td>
+              <td className={CELL}>{t.trail !== null ? <span className="relative z-10" title="It follows the price">{priceOf(t.trail, t)} (follows)</span> : t.moved_at ? <span className="relative z-10" title="Moved to the entry">{priceOf(t.entry, t)} (entry)</span> : priceOf(t.stop, t)}</td>
               <td className={CELL}>{priceOf(t.target, t)}</td>
               <td className={CELL}>{t.moved_at ? "None" : cash(t.risked)}</td>
             </>
           ) : (
             <>
-              <td className={CELL}>{priceOf(t.exit, t)}</td>
+              <td className={CELL}>{t.half_exit !== null && <span className="relative z-10 text-muted-foreground" title={`${t.half_units?.toLocaleString("en-US")} units were closed at 1R`}>{priceOf(t.half_exit, t)}, </span>}{priceOf(t.exit, t)}</td>
               <td className={CELL}>{t.closed_at && formatShort(t.closed_at, timezone)}</td>
-              <td className={CELL}><Outcome row={{ result: t.result, r: t.risked ? (t.profit ?? 0) / t.risked : null, late: false, moved_at: t.moved_at }} /></td>
+              <td className={CELL}><Outcome row={{ result: t.result, r: t.risked ? (t.profit ?? 0) / t.risked : null, late: false, moved_at: t.moved_at, ran_at: t.ran_at }} /></td>
               <td className={CELL}>{cash((t.commission ?? 0) + (t.nights ?? 0))}</td>
             </>
           )}

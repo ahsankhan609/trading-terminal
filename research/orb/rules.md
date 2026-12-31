@@ -44,3 +44,16 @@ Entry, stop, target, breakeven and second entry stay the user's. A filter only d
 **Passed:** above +0.10R after costs and t above 2 in the test period for shares. Useful: above zero in the test period of the shares and in both sets of the six markets.
 
 **Correction, after the first run:** for shares, the opening, high, low and close of each day came from IC Markets, whose 09:30 candle is missing. A check against official prices found the direction of the gap wrong on 14 to 22% of trades. These four now come from the official daily prices. Filters, limits, choice and pass mark did not change. The test period was therefore looked at twice; the first results are in `result_filters_before_fix.txt`.
+
+# A half closed at 1R (31 December 2026)
+
+The user's rule, for the app: at 1R a half of the trade is closed, the stop of the rest goes to the entry, and the trade counts as won. The rest still ends at 1.5R or at its stop. It is not a variant that was chosen for its result.
+`half.py` follows the same entries with the code of the app, with a third commission and half the nights after 1R. All ends were compared with the older test. Only 5 of 24,000 differ: there the price touched 1R exactly, which the older program missed by a rounding error.
+**Result** (`result_half.txt`): the win rate rises from about 42% to 50%, because trades that came back to the entry now count as won. The average does not rise: 35 shares +0.023R (before +0.026R), six markets -0.003R (before +0.009R), gold in Asia +0.082R (before +0.075R). Prices that move by chance reach 1R before the stop in half of the trades, so 50% is what a rule without an edge gives.
+
+# A stop that follows the price after 1.5R, and London (31 December 2026)
+
+The user's rule: after 1.5R the rest is not closed. Its stop is protected and follows the price, so that a long move is kept until the session ends. How it follows was left open.
+`trail.py` compares ten ways, with the half at 1R as above. Chosen by the average of all markets and sessions until 31 March 2026: **3 ATR behind the best price** (14 candles of 5 minutes), never below 1R.
+**Result** (`result_trail.txt`): against closing at 1.5R it adds +0.010R for each trade in the period of the choice (t 2.8), and +0.001R from April to December 2026 (t 0.4). So the gain is not proven. All ten ways are close to each other.
+`half.py` now follows the entries with the code of the app and this exit (`result_app.txt`). It writes the figures that the app shows: 35 shares +0.022R, six markets in New York +0.002R, gold in Asia +0.091R, six markets in London -0.049R (11,593 trades, 47% won). London was added because the user wants to see it on new prices, not because it passed. `result_half.txt` is from before this change.

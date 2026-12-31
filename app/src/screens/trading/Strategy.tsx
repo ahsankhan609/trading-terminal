@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Shapes } from "@/components/Shapes";
 import { api, type Instrument } from "@/lib/api";
 import { dayText } from "@/lib/macro";
-import { percent, rText, type Strategy, tone, usePolled, winRate } from "@/lib/trading";
+import { percent, rText, type Strategy, STRATEGY_NAMES, type StrategyKey, tone, usePolled, winRate } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 import { MarketName, Problem, Tile, TILES } from "./parts";
@@ -36,7 +36,7 @@ const RULES: { title: string; steps: string[] }[] = [
   {
     title: "Second entry",
     steps: [
-      "The price closed inside the box again, or on its other side, before the first entry reached its target.",
+      "The price closed inside the box again, or on its other side, before the first entry reached 1.5R.",
       "Then a candle closes outside the box again, on either side.",
       "It is a trade of its own, with its own risk. The first one may still be open. There is no third entry.",
     ],
@@ -45,17 +45,20 @@ const RULES: { title: string; steps: string[] }[] = [
     title: "Exit",
     steps: [
       "Stop: the middle of the box (50%).",
-      "Target: 1.5 times the distance from the entry to the stop.",
-      "When the price has gone as far as the risk (1R), the stop moves to the entry.",
-      "Nothing else closes a trade: not the end of the day, a weekend or company results.",
+      "When the price has gone as far as the risk (1R), a half is closed there, and the stop of the rest moves to the entry.",
+      "The trade is won from then on: +0.5R when the rest is stopped at the entry.",
+      "At 1.5R the stop of the rest goes to 1R. After every candle it then follows the best price at a distance of three times the average range of the last 14 candles (3 ATR). It never goes back.",
+      "The rest is closed at that stop, or at the end of the session. If 1.5R comes only after the session, it is closed at 1.5R.",
+      "A trade that has not reached 1.5R goes on after the session, also over a weekend or company results.",
     ],
   },
   {
     title: "Size, and risk to reward",
     steps: [
       "Units = balance × 0.25% ÷ distance to the stop, rounded down to what IC Markets trades. An account can use another percentage.",
-      "Every trade aims at 1 to 1.5. It is always possible, because the target is set from the stop.",
-      "Without costs, more than 40% of the trades that end at the stop or target have to win.",
+      "A trade that cannot be split into two halves is skipped.",
+      "A win with 1R only earns half of the risk, one past 1.5R usually all of it or more, and a loss costs all of it.",
+      "Even prices that move by chance reach 1R before the stop in about half of the trades. So a win rate near 50% proves nothing: the average has to be above zero.",
       "All open trades of an account together may risk 5%, unless the account says otherwise. A trade whose stop is at its entry counts as no risk.",
     ],
   },
@@ -76,7 +79,7 @@ export function StrategyPage({ version, instruments }: { version: number | undef
         </p>
         <p className="max-w-[80ch] leading-relaxed">
           <strong>Not proven.</strong> On older prices the results of these instruments were close to zero after costs, and could be luck. That is why it only
-          trades on paper. If a candle reaches both the stop and the target, the stop counts.
+          trades on paper. If a candle reaches both the stop and 1R or 1.5R, the stop counts.
         </p>
       </section>
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
@@ -88,33 +91,50 @@ export function StrategyPage({ version, instruments }: { version: number | undef
         ))}
       </div>
       <Problem>{error}</Problem>
-      {!data ? !error && <div className="surface p-4"><Shapes label="Loading the results." /></div> : <><Results data={data} instruments={instruments} /><Asia asia={data.asia} /></>}
+      {!data ? !error && <div className="surface p-4"><Shapes label="Loading the results." /></div> : <><Results data={data} instruments={instruments} />{(Object.keys(OTHERS) as (keyof typeof OTHERS)[]).map((key) => <Other key={key} name={key} data={data} />)}</>}
     </div>
   );
 }
 
-/** The same breakout on gold in the Asian session. It is counted apart. */
-function Asia({ asia: { live, backtest: { since, buy, sell } } }: { asia: Strategy["asia"] }) {
-  const ended = live.buys_won + live.buys_lost + live.buys_even + live.sells_won + live.sells_lost + live.sells_even;
-  const tested = buy.wins + buy.losses + buy.even + sell.wins + sell.losses + sell.even;
-  const [now, old] = [ended ? live.r / ended : null, (buy.r + sell.r) / tested];
+const OTHERS: Record<Exclude<StrategyKey, "orb">, { title: string; text: string; proof: string }> = {
+  "orb-asia": {
+    title: "gold in the Asian session",
+    text: "The box is that of 09:00 to 09:30 in Tokyo, and signals come until 15:30. It trades only gold, on the paper account Gold Asia.",
+    proof: "It was the best of many versions on older prices, which can be luck, and it earned almost nothing until March 2026.",
+  },
+  "orb-london": {
+    title: "six markets in the London session",
+    text: "The box is that of 08:00 to 08:30 in London, and signals come until 15:55. It trades US100, US500, gold, silver, WTI and Brent, on the paper account London.",
+    proof: "On older prices it lost money after costs. It runs on paper to see what new prices do.",
+  },
+};
+
+/** The same breakout in another session. It is counted apart. */
+function Other({ name, data }: { name: Exclude<StrategyKey, "orb">; data: Strategy }) {
+  const found = data.others[name];
+  if (!found) return null;
+  const { live, backtest } = found;
+  const { title, text, proof } = OTHERS[name];
+  const ended = live.buys_won + live.buys_lost + live.sells_won + live.sells_lost;
+  const sides = Object.values(backtest).flatMap(({ buy, sell }) => [buy, sell]);
+  const sum = (pick: (side: (typeof sides)[number]) => number) => sides.reduce((n, side) => n + pick(side), 0);
+  const [wins, losses] = [sum((s) => s.wins), sum((s) => s.losses)];
+  const [now, old] = [ended ? live.r / ended : null, sum((s) => s.r) / (wins + losses)];
+  const since = Object.values(backtest).map((b) => b.since).sort()[0]!;
   return (
     <section className="surface space-y-3 p-4">
-      <h2 className="text-lg font-semibold">ORB Asia: gold in the Asian session</h2>
+      <h2 className="text-lg font-semibold">{STRATEGY_NAMES[name]}: {title}</h2>
       <p className="max-w-[80ch] leading-relaxed">
-        The same box, stop, target of 1.5 and move of the stop to the entry, with three differences. The box is that of 09:00 to 09:30 in Tokyo, and signals
-        come until 15:30. There is no limit of entries, also after one has reached its target: each needs a close back inside the box, or on its other side.
-        It trades only gold, on the paper account Gold Asia.
+        {text} The stop and the exit are the same. There is no limit of entries, also after one has reached 1.5R: each needs a close back inside the box, or
+        on its other side.
       </p>
-      <p className="max-w-[80ch] leading-relaxed">
-        <strong>Not proven.</strong> It was the best of many versions on older prices, which can be luck, and it earned nothing until March 2026.
-      </p>
+      <p className="max-w-[80ch] leading-relaxed"><strong>Not proven.</strong> {proof}</p>
       <div className={TILES}>
         <Tile name="Live signals">{live.buys + live.sells}</Tile>
         <Tile name="Live win rate">{percent(winRate(live.buys_won + live.sells_won, live.buys_lost + live.sells_lost), 1)}</Tile>
         <Tile name="Average live signal" className={tone(now)}>{rText(now)}</Tile>
-        <Tile name={`Backtest since ${dayText(since)}`}>{tested.toLocaleString("en-US")}</Tile>
-        <Tile name="Backtest win rate">{percent(winRate(buy.wins + sell.wins, buy.losses + sell.losses), 1)}</Tile>
+        <Tile name={`Backtest since ${dayText(since)}`}>{(wins + losses).toLocaleString("en-US")}</Tile>
+        <Tile name="Backtest win rate">{percent(winRate(wins, losses), 1)}</Tile>
         <Tile name="Average in the backtest" className={tone(old)}>{rText(old)}</Tile>
       </div>
     </section>
@@ -123,9 +143,9 @@ function Asia({ asia: { live, backtest: { since, buy, sell } } }: { asia: Strate
 
 function Results({ data: { markets, live, total, backtest }, instruments }: { data: Awaited<ReturnType<typeof api.strategy>>; instruments: Instrument[] }) {
   const lives = new Map(live.map((l) => [l.symbol, l]));
-  const closed = (c: typeof total) => c.buys_won + c.buys_lost + c.buys_even + c.sells_won + c.sells_lost + c.sells_even;
+  const closed = (c: typeof total) => c.buys_won + c.buys_lost + c.sells_won + c.sells_lost;
   const mean = (r: number, n: number) => (n ? r / n : null);
-  const tested = (side: { wins: number; losses: number; even: number; r: number }) => ({ n: side.wins + side.losses + side.even, rate: winRate(side.wins, side.losses), r: side.r });
+  const tested = (side: { wins: number; losses: number; r: number }) => ({ n: side.wins + side.losses, rate: winRate(side.wins, side.losses), r: side.r });
   const r = (value: number | null): ReactNode => <td className={cn(CELL, "text-right", tone(value))}>{rText(value)}</td>;
   const plain = (value: ReactNode, edge = false) => <td className={cn(CELL, "text-right", edge && "border-l border-border")}>{value}</td>;
   return (
@@ -141,7 +161,7 @@ function Results({ data: { markets, live, total, backtest }, instruments }: { da
         <h3 className="px-4 font-semibold">By instrument: live and backtest</h3>
         <p className="mb-2 max-w-[80ch] px-4 text-muted-foreground">
           Live counts the signals since this page exists, after the spread. The backtest is the same rules on older prices, after the spread, a commission and
-          the nights. It tested shares only in regular hours; live they can also reach the stop or target at night.
+          the nights. It tested shares only in regular hours; live they can also reach the stop or 1.5R at night.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full">

@@ -2,10 +2,21 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from macro_terminal.orb import ORB_ASIA, STEP, Bar, Signal, State, follow, session, signals_of
+from macro_terminal.orb import (
+    ORB_ASIA,
+    ORB_LONDON,
+    STEP,
+    Bar,
+    Signal,
+    State,
+    follow,
+    session,
+    signals_of,
+    usual_range,
+)
 
 DAY = date(2026, 12, 16)
-OPENS = session(DAY)[0]
+OPENS, ENDS = session(DAY)
 
 
 def bars(*prices, start=OPENS, spread=0.0):
@@ -48,7 +59,7 @@ def test_the_second_entry_needs_a_close_inside_and_there_is_no_third():
 
 def test_the_second_entry_does_not_wait_for_the_first_to_be_closed():
     first, second = signals_of(DAY, bars(*BOX, UP, FLAT, UP))
-    assert follow(first, bars(FLAT, UP, start=first.at), State()).result is None
+    assert follow(first, bars(FLAT, UP, start=first.at), State(), ENDS).result is None
     assert second.side == 1
 
 
@@ -78,21 +89,25 @@ SELL = Signal(1, -1, OPENS, 97, 100, 92.5, 102, 98, 0.5)
     [
         (BUY, [(103, 104, 99, 100)], "loss", 100, -1),
         (BUY, [(97, 98, 96, 97)], "loss", 97, -2),  # it opened below the stop
-        (BUY, [(103, 107.5, 102, 107)], "win", 107.5, 1.5),
-        (BUY, [(109, 110, 108, 109)], "win", 109, 2),  # and above the target
+        (BUY, [(103, 107.5, 102, 107)], "win", 107.5, 1.25),  # a half at 1R, a half at 1.5R
+        (BUY, [(109, 110, 108, 109)], "win", 109, 2),  # both halves above the target
         (BUY, [(103, 108, 99, 104)], "loss", 100, -1),  # both in one candle: the stop counts
-        (BUY, [(103, 106, 103, 105), (105, 105, 102, 104)], "even", 103, 0),
-        (BUY, [(103, 106, 102, 102.5)], "even", 103, 0),
-        (BUY, [(103, 106, 103, 105), (101, 101, 101, 101)], "loss", 101, -2 / 3),  # a gap
+        (BUY, [(103, 106, 103, 105), (105, 105, 102, 104)], "half", 103, 0.5),
+        (BUY, [(103, 106, 102, 102.5)], "half", 103, 0.5),
+        (BUY, [(103, 106, 103, 105), (101, 101, 101, 101)], "half", 101, 1 / 6),  # a gap
+        (BUY, [(103, 106, 103, 105), (99, 99, 99, 99)], "loss", 99, -1 / 6),  # a larger one
+        (BUY, [(103, 106, 103, 105), (105, 108, 102, 107)], "half", 103, 0.5),  # the stop counts
         (BUY, [(103, 105.9, 102, 103)], None, None, None),
         (SELL, [(97, 99.4, 96, 97)], None, None, None),
         (SELL, [(97, 99.5, 96, 97)], "loss", 100, -1),  # with the spread it is at the stop
         (SELL, [(97, 97, 92.1, 93)], None, None, None),
-        (SELL, [(97, 97, 92, 93)], "win", 92.5, 1.5),
+        (SELL, [(97, 97, 92, 93)], "win", 92.5, 1.25),
+        (SELL, [(97, 97, 93.6, 95)], None, None, None),  # the spread is missing to 1R
+        (SELL, [(97, 97, 93.5, 95), (95, 97, 95, 96)], "half", 97, 0.5),
     ],
 )
-def test_how_a_trade_ends(signal, prices, result, price, r):
-    state = follow(signal, bars(*prices, spread=signal.spread), State())
+def test_how_a_trade_ends_after_its_session(signal, prices, result, price, r):
+    state = follow(signal, bars(*prices, spread=signal.spread), State(), OPENS)
     assert (state.result, state.exit) == (result, price)
     assert state.r == (None if r is None else pytest.approx(r))
 
@@ -101,12 +116,83 @@ def test_it_goes_on_where_it_stopped():
     path = bars((103, 106, 103, 105), (105, 106, 104, 105), (105, 105, 102, 104))
     state = State()
     for bar in path:
-        state = follow(BUY, [bar], state)
+        state = follow(BUY, [bar], state, ENDS)
         if state.result:
             break
-    assert state == follow(BUY, path, State())
-    assert state.moved_at == OPENS + STEP
+    assert state == follow(BUY, path, State(), ENDS)
+    assert (state.moved_at, state.half) == (OPENS + STEP, 106)
     assert state.closed_at == OPENS + timedelta(minutes=15)
+
+
+def test_oil_on_30_december():
+    """It went to 1R and came back to the entry: a won trade, because a half was closed at 1R."""
+    oil = Signal(1, -1, OPENS, 76.869, 77.214, 76.3515, 77.549, 76.879, 0.025)
+    path = [
+        (76.879, 76.899, 76.799, 76.799),
+        (76.804, 76.839, 76.589, 76.609),
+        (76.619, 76.629, 76.499, 76.574),
+        (76.569, 76.599, 76.419, 76.559),
+        (76.644, 76.939, 76.644, 76.939),
+    ]
+    state = follow(oil, bars(*path, spread=0.025), State(), ENDS)
+    assert (state.result, state.exit, state.moved_at) == ("half", 76.869, OPENS + 3 * STEP)
+    assert (state.half, state.r) == (pytest.approx(76.524), pytest.approx(0.5))
+
+
+# ------------------------------------------------------------------ after 1.5R
+QUIET = bars(*[(103, 103.5, 102.5, 103)] * 15, start=OPENS - 15 * STEP)  # a usual range of 1
+
+
+def test_the_usual_range_counts_jumps_between_candles():
+    assert usual_range(QUIET) == 1
+    assert usual_range(QUIET[:1]) == 0
+    jump = bars((103, 103, 103, 103), (110, 111, 110, 111))
+    assert usual_range(jump) == 8
+
+
+def test_after_the_target_the_stop_follows_the_price():
+    path = [
+        (103, 108, 103, 107.8),
+        (108, 112, 108, 112),
+        (112, 115, 111, 114),
+        (114, 114, 109, 110),
+    ]
+    first = follow(BUY, bars(*path[:1]), State(), ENDS, QUIET)
+    assert (first.result, first.ran_at, first.trail) == (None, OPENS + STEP, 106)  # at 1R
+    third = follow(BUY, bars(*path[:3]), State(), ENDS, QUIET)
+    usual = (11 + 5 + 4.2 + 4) / 14
+    assert third.trail == pytest.approx(115 - 3 * usual)
+    done = follow(BUY, bars(*path), State(), ENDS, QUIET)
+    assert (done.result, done.exit) == ("win", third.trail)
+    assert done.r == pytest.approx((1 + (third.trail - 103) / 3) / 2)
+
+
+def test_the_stop_that_follows_never_goes_back():
+    path = [(103, 108, 103, 107.8), (108, 112, 108, 112), (112, 112, 104, 111.9)]
+    before = follow(BUY, bars(*path[:2]), State(), ENDS, QUIET).trail
+    wild = follow(BUY, bars(*path[:2], (112, 112, before + 0.1, 111.9)), State(), ENDS, QUIET)
+    assert wild.trail == before
+
+
+def test_the_rest_is_closed_when_the_session_ends():
+    path = [(103, 108, 103, 107.8), (108, 109, 107.5, 109)]
+    state = follow(BUY, bars(*path), State(), OPENS + 2 * STEP, QUIET)
+    assert (state.result, state.exit, state.closed_at) == ("win", 109, OPENS + 2 * STEP)
+    # The last candles of the session are missing: at the first price after it.
+    late = bars(path[0]) + bars((105, 106, 104, 105), start=ENDS + STEP)
+    assert follow(BUY, late, State(), ENDS, QUIET).exit == 105
+
+
+def test_a_jump_to_the_target_and_back_keeps_1r():
+    state = follow(BUY, bars((103, 108, 103, 104)), State(), ENDS, QUIET)
+    assert (state.result, state.exit, state.r) == ("win", 106, 1)
+
+
+def test_a_sell_is_followed_at_the_price_to_buy():
+    path = [(97, 97, 91, 91.5), (91.5, 91.5, 80, 80.2)]
+    state = follow(SELL, bars(*path, spread=0.5), State(), ENDS, QUIET)
+    usual = (12 + 11.5 + 12 * 1) / 14  # the first one with its jump from 103
+    assert state.trail == pytest.approx(80.5 + 3 * usual)
 
 
 # ------------------------------------------------------------------ gold in the Asian session
@@ -134,3 +220,10 @@ def test_the_last_asian_signal_closes_at_half_past_three():
     assert signals_of(DAY, bars(*BOX, *quiet, UP, start=ASIA), ORB_ASIA) == []
     (last,) = signals_of(DAY, bars(*BOX, *quiet[:-1], UP, start=ASIA), ORB_ASIA)
     assert last.at == session(DAY, ORB_ASIA)[1]
+
+
+def test_london_opens_at_eight_and_has_no_limit():
+    assert [t.hour for t in session(DAY, ORB_LONDON)] == [8, 16]
+    assert session(date(2026, 7, 1), ORB_LONDON)[0].hour == 7
+    prices = bars(*BOX, DOWN, FLAT, UP, FLAT, UP, DOWN, start=session(DAY, ORB_LONDON)[0])
+    assert [s.side for s in signals_of(DAY, prices, ORB_LONDON)] == [-1, 1, 1, -1]

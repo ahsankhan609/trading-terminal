@@ -13,6 +13,7 @@ from typing import Any, Literal, NamedTuple
 import asyncpg
 
 from .candles import NEW_YORK
+from .orb import WON
 
 HOUR = timedelta(hours=1)
 # How a dollar becomes another currency: the pair, and whether the dollar comes first in it.
@@ -86,9 +87,21 @@ async def settle(conn: asyncpg.Connection) -> bool:
 
 
 async def _settle(conn: asyncpg.Connection, account: asyncpg.Record) -> bool:
+    # A candle that was corrected can take back that a trade reached 1R, or change when.
+    changed = bool(
+        await conn.fetch(
+            "UPDATE paper_trades t SET half_at = NULL, half_units = NULL, half_exit = NULL,"
+            " half_paid = NULL, half_profit = NULL FROM signals s"
+            " WHERE s.id = t.signal_id AND t.account_id = $1"
+            " AND t.state = 'open' AND t.half_at IS NOT NULL"
+            " AND (t.half_at, t.half_exit) IS DISTINCT FROM (s.moved_at, s.half) RETURNING t.id",
+            account["id"],
+        )
+    )
     rows = await conn.fetch(
         "SELECT s.*, m.night_buy, m.night_sell, m.unit_step, t.state, t.units, t.price,"
-        " t.risked, t.commission FROM signals s JOIN trade_markets m ON m.id = s.market_id"
+        " t.rate, t.risked, t.half_at, t.half_units, t.half_paid, t.half_profit"
+        " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
         " LEFT JOIN paper_trades t ON t.signal_id = s.id AND t.account_id = $1"
         " WHERE s.at >= $2 AND s.strategy = ANY($3) AND ($4::text[] = '{}' OR m.symbol = ANY($4))"
         " AND (t.id IS NULL OR t.state = 'open')",
@@ -103,24 +116,29 @@ async def _settle(conn: asyncpg.Connection, account: asyncpg.Record) -> bool:
         account["nights"],
     )
     balance = account["start_balance"] + await conn.fetchval(
-        "SELECT coalesce(sum(profit), 0) FROM paper_trades WHERE account_id = $1", account["id"]
+        "SELECT coalesce(sum(coalesce(profit, half_profit)), 0) FROM paper_trades"
+        " WHERE account_id = $1",
+        account["id"],
     )
     opened = {r["id"]: dict(r) for r in rows if r["state"] == "open"}
     # What closes comes before what opens at the same time: its risk is free again.
-    events = [(r["at"], 1, r["id"], r) for r in rows if r["state"] is None]
-    events += [(r["closed_at"], 0, r["id"], r) for r in rows if r["closed_at"]]
+    events = [(r["at"], 2, r["id"], r) for r in rows if r["state"] is None]
+    events += [(r["closed_at"], 1, r["id"], r) for r in rows if r["closed_at"]]
+    events += [(r["moved_at"], 0, r["id"], r) for r in rows if r["moved_at"] and not r["half_at"]]
     events.sort(key=lambda e: e[:3])
-    changed = False
-    for at, opens, id, row in events:
-        if opens:
+    for at, kind, id, row in events:
+        if kind == 2:
             taken = await _open(conn, account, costs, row, balance, opened.values())
             if taken:
                 opened[id] = taken
             changed = True
-        elif trade := opened.pop(id, None):
-            rate = await _rate(conn, account["currency"], at)
-            profit = await _close(conn, account, costs, trade, rate or trade["rate"], balance)
-            balance += profit
+        elif trade := opened.get(id):
+            rate = await _rate(conn, account["currency"], at) or trade["rate"]
+            if kind == 0:
+                balance += await _close_half(conn, account, costs, trade, rate)
+            else:
+                balance = await _close(conn, account, costs, trade, rate, balance)
+                del opened[id]
             changed = True
     return changed
 
@@ -154,6 +172,8 @@ async def _open(
     units = size(wanted, distance, signal["unit_step"])
     if units <= 0:
         return await leave("skipped", "The smallest trade of the broker risks too much.")
+    if half_of(units, signal["unit_step"]) <= 0:
+        return await leave("skipped", "The trade is too small to close a half of it at 1R.")
     risked = units * distance
     at_risk = sum(
         o["risked"] for o in others if o["moved_at"] is None or o["moved_at"] > signal["at"]
@@ -179,14 +199,70 @@ async def _open(
         "price": price,
         "rate": rate,
         "risked": risked,
-        "commission": commission,
     }
 
 
+def half_of(units: float, step: float) -> float:
+    """What is closed at 1R, rounded down to what the broker trades."""
+    return size(units, 2, step)
+
+
+def units_at(trade: dict[str, Any], at: datetime) -> float:
+    """What is still open of a trade: after 1R only the rest."""
+    halved = trade["half_at"] and at >= trade["half_at"]
+    return round(trade["units"] - trade["half_units"], 8) if halved else trade["units"]
+
+
 def night_cost(trade: dict[str, Any], until: datetime, rate: float, costs: Costs) -> float:
+    if not costs.nights:
+        return 0.0
     each = trade["night_buy"] if trade["side"] > 0 else trade["night_sell"]
-    nights = nights_between(trade["at"], until) if costs.nights else 0
-    return nights * each * trade["units"] * trade["price"] * rate
+    start, nights = trade["at"], 0.0  # nights times units
+    if trade["half_at"] and trade["half_at"] < until:
+        nights = nights_between(start, trade["half_at"]) * trade["units"]
+        start = trade["half_at"]
+    nights += nights_between(start, until) * units_at(trade, start)
+    return nights * each * trade["price"] * rate
+
+
+def open_worth(
+    trade: dict[str, Any], price: float, at: datetime, rate: float, costs: Costs
+) -> float:
+    """What closing the open part at this price would add to the balance, with all that was paid."""
+    gross = (price - trade["price"]) * trade["side"] * units_at(trade, at) * rate
+    return gross - trade["opening"] - night_cost(trade, at, rate, costs)
+
+
+async def _close_half(
+    conn: asyncpg.Connection,
+    account: asyncpg.Record,
+    costs: Costs,
+    trade: dict[str, Any],
+    rate: float,
+) -> float:
+    """At 1R waits an order at its price, as at the target. Returns what it added."""
+    side, price = trade["side"], trade["half"]
+    units = half_of(trade["units"], trade["unit_step"])
+    paid = order_cost(costs, -side, units, price, rate)
+    profit = (price - trade["price"]) * side * units * rate - paid
+    trade |= {
+        "half_at": trade["moved_at"],
+        "half_units": units,
+        "half_paid": paid,
+        "half_profit": profit,
+    }
+    await conn.execute(
+        "UPDATE paper_trades SET half_at = $3, half_units = $4, half_exit = $5, half_paid = $6,"
+        " half_profit = $7 WHERE account_id = $1 AND signal_id = $2",
+        account["id"],
+        trade["id"],
+        trade["moved_at"],
+        units,
+        price,
+        paid,
+        profit,
+    )
+    return profit
 
 
 async def _close(
@@ -197,17 +273,22 @@ async def _close(
     rate: float,
     balance: float,
 ) -> float:
-    side, units = trade["side"], trade["units"]
+    """Closes what is still open. Returns the balance after it."""
+    side, units = trade["side"], units_at(trade, trade["closed_at"])
+    banked = trade["half_profit"] or 0.0  # is in the balance already
     if trade["result"] == "void":  # as if it had never been
         price, commission, nights, profit = trade["price"], 0.0, 0.0, 0.0
     else:
-        # The target is an order that waits at its price. A stop sells at the market.
+        # 1.5R after the session is an order that waits at its price. The rest is at the market.
         price = trade["exit"]
-        if trade["result"] != "win":
+        if trade["result"] != "win" or trade["ran_at"]:
             price = filled(price, -side, trade["spread"], costs)
-        commission = trade["commission"] + order_cost(costs, -side, units, price, rate)
+        paid = order_cost(costs, side, trade["units"], trade["price"], trade["rate"])
+        paid += order_cost(costs, -side, units, price, rate)
         nights = night_cost(trade, trade["closed_at"], rate, costs)
-        profit = (price - trade["price"]) * side * units * rate - commission - nights
+        profit = banked + (price - trade["price"]) * side * units * rate - paid - nights
+        commission = paid + (trade["half_paid"] or 0.0)
+    balance += profit - banked
     await conn.execute(
         "UPDATE paper_trades SET state = 'closed', closed_at = $3, exit = $4, commission = $5,"
         " nights = $6, profit = $7, balance = $8 WHERE account_id = $1 AND signal_id = $2",
@@ -218,16 +299,16 @@ async def _close(
         commission,
         nights,
         profit,
-        balance + profit,
+        balance,
     )
-    return profit
+    return balance
 
 
 # ------------------------------------------------------------------ how an account did
 def score(trades: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Of closed trades. Those that ended at their entry are neither won nor lost."""
+    """Of closed trades. One that reached 1R is won, also when the rest ended at its entry."""
     counted = [t for t in trades if t["result"] != "void"]
-    wins = [t for t in counted if t["result"] == "win"]
+    wins = [t for t in counted if t["result"] in WON]
     losses = [t for t in counted if t["result"] == "loss"]
     won = sum(max(t["profit"], 0) for t in counted)
     lost = -sum(min(t["profit"], 0) for t in counted)
@@ -235,7 +316,7 @@ def score(trades: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "trades": len(counted),
         "wins": len(wins),
         "losses": len(losses),
-        "even": len(counted) - len(wins) - len(losses),
+        "halves": sum(t["result"] == "half" for t in wins),
         "win_rate": len(wins) / (len(wins) + len(losses)) if wins or losses else None,
         "profit": sum(t["profit"] for t in counted),
         "r": sum(t["profit"] / t["risked"] for t in counted) / len(counted) if counted else None,
@@ -254,13 +335,12 @@ def groups(
     return [{"name": str(k)} | score(v) for k, v in found.items() if v]
 
 
-def longest(trades: Sequence[dict[str, Any]], result: str) -> int:
-    """The longest row of the same result, over trades at the entry."""
+def longest(trades: Sequence[dict[str, Any]], results: Sequence[str]) -> int:
+    """The longest row of trades that ended in one of these ways."""
     best = run = 0
     for t in trades:
-        if t["result"] in ("win", "loss"):
-            run = run + 1 if t["result"] == result else 0
-            best = max(best, run)
+        run = run + 1 if t["result"] in results else 0
+        best = max(best, run)
     return best
 
 
@@ -304,7 +384,8 @@ async def curve(
         account["id"],
     )
     by_id = {t["id"]: t for t in trades}
-    marks: list[tuple[datetime, int, int, float]] = []  # time, order, trade, what it is worth
+    # Time, order, trade, what the balance gets, and what the open part is worth then.
+    marks: list[tuple[datetime, int, int, float, float]] = []
     for id, hour, close, spread in prices:
         t = by_id.get(id)
         if t is None:
@@ -313,19 +394,21 @@ async def curve(
         if t["closed_at"] and at >= t["closed_at"]:
             continue
         price = close if t["side"] > 0 else close + spread
-        worth = (price - t["price"]) * t["side"] * t["units"] * t["rate"] - t["opening"]
-        marks.append((at, 1, id, worth - night_cost(t, at, t["rate"], costs)))
-    marks += [(t["closed_at"], 0, t["id"], t["profit"]) for t in trades if t["closed_at"]]
+        marks.append((at, 2, id, 0.0, open_worth(t, price, at, t["rate"], costs)))
+    for t in trades:
+        banked = t["half_profit"] or 0.0
+        if t["half_at"]:
+            left = open_worth(t, t["half_exit"], t["half_at"], t["rate"], costs)
+            marks.append((t["half_at"], 0, t["id"], banked, left))
+        if t["closed_at"]:
+            marks.append((t["closed_at"], 1, t["id"], t["profit"] - banked, 0.0))
     marks.sort()
     balance = account["start_balance"]
     points = [(account["created_at"], balance, balance)]
     worth: dict[int, float] = {}
-    for at, open_, id, value in marks:
-        if open_:
-            worth[id] = value
-        else:
-            worth.pop(id, None)
-            balance += value
+    for at, _, id, added, left in marks:
+        balance += added
+        worth[id] = left
         point = (at, balance, balance + sum(worth.values()))
         if points[-1][0] == at:
             points[-1] = point

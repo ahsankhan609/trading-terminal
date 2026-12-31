@@ -4,7 +4,7 @@ import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
 import { formatShort } from "@/lib/time";
-import { money, priceOf, STRATEGY_NAMES, tone, usePolled } from "@/lib/trading";
+import { money, oneR, priceOf, STRATEGY_NAMES, tone, usePolled } from "@/lib/trading";
 import { MarketName, Outcome, Problem, SideMark } from "./parts";
 import { SignalChart } from "./charts";
 
@@ -19,11 +19,14 @@ export function OpenedSignalPage({ id, back, onBack, onAccount, instruments, tim
     ["Signal", formatShort(row.at, timezone)],
     ["Entry", priceOf(row.entry, row)],
     ["Stop: middle of the box", priceOf(row.stop, row)],
-    ["Target: 1.5 times the risk", priceOf(row.target, row)],
+    ["1R: a half is closed", priceOf(oneR(row), row)],
+    ["1.5R: the stop begins to follow", priceOf(row.target, row)],
     ["Box", `${priceOf(row.box_low, row)} to ${priceOf(row.box_high, row)}`],
     ...(now === null ? [] : [["Price now", priceOf(now, row)] as [string, string]]),
-    ["Stop moved to the entry", row.moved_at ? formatShort(row.moved_at, timezone) : "–"],
-    ["Closed", row.closed_at ? `${formatShort(row.closed_at, timezone)} at ${priceOf(row.exit, row)}` : "–"],
+    ["Half closed, stop to the entry", row.moved_at ? `${formatShort(row.moved_at, timezone)} at ${priceOf(row.half, row)}` : "–"],
+    ["1.5R reached", row.ran_at ? formatShort(row.ran_at, timezone) : "–"],
+    ...(row.trail === null ? [] : [[row.closed_at ? "Last stop of the rest" : "Stop of the rest now", priceOf(row.trail, row)] as [string, string]]),
+    [row.moved_at ? "Rest closed" : "Closed", row.closed_at ? `${formatShort(row.closed_at, timezone)} at ${priceOf(row.exit, row)}` : "–"],
   ];
   return (
     <div className="space-y-2">

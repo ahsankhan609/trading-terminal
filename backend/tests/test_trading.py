@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime, timedelta
+from importlib.resources import files
 
 import httpx
 import pytest
@@ -8,7 +9,7 @@ from macro_terminal import paper
 from macro_terminal.api import create_app
 from macro_terminal.candles import ICMARKETS_CLOCK, utc_to_server
 from macro_terminal.mt5 import Mt5RequestFailed, Mt5Unavailable
-from macro_terminal.orb import ORB, ORB_ASIA, STEP, session
+from macro_terminal.orb import ORB, ORB_ASIA, ORB_LONDON, STEP, session
 from macro_terminal.trading import Market, Trading, in_session, is_split, trades_on
 
 DAY = date(2026, 12, 16)
@@ -106,12 +107,100 @@ async def test_a_signal_is_traded_and_closed(trading, database, monkeypatch):
 
     trading._link.give(NVDA, (103, 109, 103, 109), start=OPENS + 7 * STEP, spread=0.5)
     await go_to(trading, OPENS + 8 * STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert (signal["result"], signal["trail"]) == (None, 107)  # 1.5R: its stop is now at 1R
+    trading._link.give(NVDA, (109, 109, 100, 101), start=OPENS + 8 * STEP, spread=0.5)
+    await go_to(trading, OPENS + 9 * STEP, monkeypatch)
     (trade,) = await rows(database, "paper_trades")
     assert trade["state"] == "closed"
-    assert trade["commission"] == 2  # one dollar to buy and one to sell
-    assert trade["profit"] == pytest.approx(71 * 1.5 * 3.5 - 2)
+    assert trade["commission"] == 3  # one dollar to buy, and one to sell each half
+    assert (trade["half_units"], trade["half_exit"]) == (35, 107)
+    assert trade["profit"] == pytest.approx(71 * 3.5 - 3)
     assert trade["balance"] == pytest.approx(100_000 + trade["profit"])
     assert await trading.notes() == []
+
+
+async def test_a_half_is_closed_at_1r_and_the_rest_at_the_entry(client, trading, monkeypatch):
+    database = trading._database
+    await database.pool.execute("UPDATE paper_accounts SET nights = false")
+    trading._link.give(NVDA, *BOX, UP)
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    trading._link.give(NVDA, (103, 106, 103, 105), start=OPENS + 7 * STEP)
+    await go_to(trading, OPENS + 8 * STEP, monkeypatch)
+    (trade,) = await rows(database, "paper_trades")
+    assert (trade["state"], trade["half_units"], trade["half_profit"]) == ("open", 41, 41 * 3 - 1)
+    account = (await client.get("/paper")).json()[0]
+    (shown,) = (await client.get("/paper/1/trades?state=open")).json()["rows"]
+    # The first half is in the balance at once. The rest, 42 shares, is worth 2 dollars each.
+    assert (account["balance"], account["open_risk"]) == (100_122, 0)
+    assert account["equity"] == pytest.approx(100_122 + 42 * 2 - 1)
+    assert shown["profit"] == pytest.approx(122 + 42 * 2 - 1)
+
+    trading._link.give(NVDA, (105, 105, 102, 104), start=OPENS + 8 * STEP)
+    await go_to(trading, OPENS + 9 * STEP, monkeypatch)
+    (trade,) = await rows(database, "paper_trades")
+    assert (trade["state"], trade["exit"], trade["commission"]) == ("closed", 103, 3)
+    assert (trade["profit"], trade["balance"]) == (41 * 3 - 3, 100_120)
+    found = (await client.get("/paper/1")).json()
+    assert (found["score"]["wins"], found["score"]["halves"], found["score"]["win_rate"]) == (
+        1,
+        1,
+        1,
+    )
+    assert found["account"]["win_rate"] == 1
+    assert [balance for _, balance, _ in found["curve"]] == [100_000, 100_122, 100_120]
+    total = (await client.get("/signals")).json()["total"]
+    assert (total["buys_won"], total["buys_half"], total["r"]) == (1, 1, 0.5)
+    for wanted, count in (("won", 1), ("half", 1), ("win", 0), ("loss", 0)):
+        assert (await client.get(f"/signals?result={wanted}")).json()["count"] == count
+
+
+async def test_a_corrected_candle_takes_the_half_back(trading, database, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP, (103, 106, 103, 105))
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    await go_to(trading, OPENS + 8 * STEP, monkeypatch)
+    assert (await rows(database, "paper_trades"))[0]["half_units"] == 41
+    trading._link.give(NVDA, (103, 105, 103, 105), LOST, start=OPENS + 7 * STEP)
+    await go_to(trading, OPENS + 9 * STEP, monkeypatch)
+    (trade,) = await rows(database, "paper_trades")
+    assert (trade["half_units"], trade["profit"]) == (None, -83 * 3 - 2)
+    assert trade["balance"] == 100_000 - 83 * 3 - 2
+
+
+async def test_a_trade_that_cannot_be_halved_is_skipped(trading, database, monkeypatch):
+    await database.pool.execute("UPDATE paper_accounts SET risk = 0.00004")  # 4 dollars: 1 share
+    trading._link.give(NVDA, *BOX, UP)
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    (trade,) = await rows(database, "paper_trades")
+    assert (trade["state"], "half" in trade["reason"]) == ("skipped", True)
+
+
+async def test_only_the_rest_costs_nights_after_the_half(trading, database, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP)
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    first, second = OPENS + timedelta(hours=12), OPENS + timedelta(hours=36)
+    trading._link.give(NVDA, (103, 106, 103, 105), start=first)
+    trading._link.give(NVDA, (105, 105, 102, 104), start=second)
+    await go_to(trading, second + STEP, monkeypatch)
+    (trade,) = await rows(database, "paper_trades")
+    assert trade["nights"] == pytest.approx((83 + 42) * 103 * 0.00016611)
+    assert trade["profit"] == pytest.approx(41 * 3 - 3 - trade["nights"])
+
+
+async def test_the_new_rule_is_used_for_older_trades_too(trading, database, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP, (103, 106, 103, 105), (105, 105, 102, 104))
+    for n in (7, 8, 9):
+        await go_to(trading, OPENS + n * STEP, monkeypatch)
+    after = await rows(database, "signals"), await rows(database, "paper_trades")
+    # What the migration does to them.
+    text = (files("macro_terminal") / "migrations/0040_half_at_1r.sql").read_text("utf-8")
+    again = text[text.index("DELETE FROM") : text.index("ALTER TABLE signals ADD CONSTRAINT")]
+    await database.pool.execute(again)
+    assert (await rows(database, "signals"))[0]["result"] is None
+    await trading.evaluate(OPENS + 10 * STEP)
+    now = await rows(database, "signals"), await rows(database, "paper_trades")
+    assert now[0] == after[0]
+    assert [t | {"id": 0} for t in now[1]] == [t | {"id": 0} for t in after[1]]
 
 
 async def test_nothing_is_done_twice(trading, database, monkeypatch):
@@ -129,7 +218,7 @@ async def test_after_a_break_signals_are_missed_and_open_trades_go_on(
     await go_to(trading, OPENS + 7 * STEP, monkeypatch)
     # The laptop sleeps. Meanwhile Nvidia is stopped, and gold gives a signal and wins.
     trading._link.give(NVDA, FLAT, LOST, start=OPENS + 7 * STEP)
-    trading._link.give("XAUUSD", *BOX, UP, WON)
+    trading._link.give("XAUUSD", *BOX, UP, WON, LOST)
     await go_to(trading, OPENS + 20 * STEP, monkeypatch)
     nvidia, gold = await rows(database, "paper_trades")
     assert (nvidia["state"], nvidia["closed_at"]) == ("closed", OPENS + 9 * STEP)
@@ -301,8 +390,9 @@ NEW = {
 
 
 async def test_accounts_are_made_changed_and_deleted(client):
-    first, asia = (await client.get("/paper")).json()
-    assert asia["strategies"] == ["orb-asia"]
+    first, asia, london = (await client.get("/paper")).json()
+    assert (asia["strategies"], london["strategies"]) == (["orb-asia"], ["orb-london"])
+    assert london["markets"] == ["US100", "US500", "GOLD", "SILVER", "WTI", "BRENT"]
     assert (first["name"], first["balance"], first["risk"]) == ("playground", 100_000, 0.0025)
     id = (await client.post("/paper", json=NEW)).json()["id"]
     assert (await client.post("/paper", json=NEW)).status_code == 409
@@ -334,10 +424,10 @@ async def test_only_the_name_of_an_account_that_traded_can_be_changed(client, tr
 
 
 async def test_the_pages_agree_with_each_other(client, trading, monkeypatch):
-    trading._link.give(NVDA, *BOX, UP, FLAT, UP, WON, spread=0.1)
+    trading._link.give(NVDA, *BOX, UP, FLAT, UP, WON, LOST, spread=0.1)
     trading._link.give("AAPL.NAS-24", *BOX, DOWN, LOST)
     trading._link.give("XAUUSD", *BOX, UP, FLAT)
-    for n in range(7, 11):
+    for n in range(7, 12):
         await go_to(trading, OPENS + n * STEP, monkeypatch)
     page = (await client.get("/signals")).json()
     assert page["count"] == len(page["rows"]) == 4
@@ -381,6 +471,7 @@ async def test_an_account_trades_only_the_chosen_instruments(client, trading, mo
     accounts = (await client.get("/paper")).json()
     found = {a["name"]: (a["markets"], a["open_trades"]) for a in accounts}
     # The signal of New York is not for the account of the Asian session.
+    assert found.pop("London")[1] == 0
     assert found == {"playground": ([], 3), "Gold": (["GOLD"], 1), "Gold Asia": (["GOLD"], 0)}
     (trade,) = (await client.get(f"/paper/{id}/trades?state=open")).json()["rows"]
     assert trade["symbol"] == "GOLD"
@@ -443,7 +534,36 @@ async def test_gold_in_asia_is_traded_on_its_own_account(client, trading, databa
     assert ("orb-asia", "NVDA") not in counts
     opened = (await client.get(f"/signals/{page['rows'][0]['id']}")).json()
     assert datetime.fromisoformat(opened["opens"]) == opens
-    assert (await client.get("/strategies/orb")).json()["asia"]["live"]["buys"] == 2
+    assert (await client.get("/strategies/orb")).json()["others"]["orb-asia"]["live"]["buys"] == 2
+
+
+async def test_london_trades_apart_and_follows_the_price(client, trading, database, monkeypatch):
+    opens, ends = session(DAY, ORB_LONDON)
+    await database.pool.execute("UPDATE paper_accounts SET created_at = $1", opens)
+    trading._link.give("XAUUSD", *BOX, UP, WON, start=opens)
+    for n in (7, 8):
+        await go_to(trading, opens + n * STEP, monkeypatch)
+    trading._link.give("XAUUSD", (107, 112, 107, 112), start=ends - STEP)
+    await go_to(trading, ends, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert (signal["strategy"], signal["result"], signal["exit"]) == ("orb-london", "win", 112)
+    assert (signal["closed_at"], signal["r"]) == (ends, 2)  # 1R, and 3R at the end of the session
+    accounts = {a["name"]: a["closed_trades"] for a in (await client.get("/paper")).json()}
+    assert accounts == {"playground": 0, "Gold Asia": 0, "London": 1}
+
+
+async def test_a_followed_stop_is_the_same_after_a_break(trading, database, monkeypatch):
+    path = [WON, (107, 120, 107, 120), (120, 160, 119, 158), (158, 159, 156, 157)]
+    trading._link.give(NVDA, *BOX, UP, *path)
+    for n in range(7, 12):
+        await go_to(trading, OPENS + n * STEP, monkeypatch)
+    (step_by_step,) = await rows(database, "signals")
+    assert step_by_step["trail"] > 106
+    await database.pool.execute(
+        "UPDATE signals SET checked = at, moved_at = NULL, half = NULL, ran_at = NULL, trail = NULL"
+    )
+    await trading.evaluate(OPENS + 11 * STEP)
+    assert await rows(database, "signals") == [step_by_step]
 
 
 async def test_the_asian_account_trades_only_gold(client):
@@ -456,7 +576,8 @@ async def test_the_asian_account_trades_only_gold(client):
 def test_which_strategy_is_in_its_session():
     asia, america = session(DAY, ORB_ASIA)[0], OPENS
     assert in_session(asia + STEP) == [ORB_ASIA]
-    assert in_session(america + STEP) == [ORB]
+    assert in_session(america + STEP) == [ORB, ORB_LONDON]  # 14:35 in London
+    assert in_session(session(DAY, ORB_LONDON)[0] + STEP) == [ORB_LONDON]
     assert in_session(asia) == []
     christmas = date(2026, 12, 25)
     assert trades_on(christmas, ORB_ASIA)  # gold has no candles then, so there is no box

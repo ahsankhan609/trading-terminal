@@ -52,9 +52,12 @@ Where each number in Macro Terminal comes from, and what it cannot do.
 ## Signals and paper accounts
 
 - The Opening Range Breakout (ORB) is checked with every finished 5-minute candle of IC Markets, while the app and MetaTrader 5 are open. These candles are kept apart from those of the charts, and are not loaded for older days.
-- For shares it uses the symbols that trade around the clock, such as `NVDA.NAS-24`, so a stop or target can also be reached at night.
-- When the computer was off, a signal is shown as "Missed" and is not traded. Open trades are not lost: whether they reached the stop or target is worked out from the candles afterwards.
-- A trade is checked with whole 5-minute candles. If one reaches both the stop and the target, the stop counts.
+- For shares it uses the symbols that trade around the clock, such as `NVDA.NAS-24`, so a stop or 1.5R can also be reached at night.
+- When the computer was off, a signal is shown as "Missed" and is not traded. Open trades are not lost: whether they reached the stop, 1R or 1.5R is worked out from the candles afterwards.
+- A trade is checked with whole 5-minute candles. If one reaches both the stop and 1R or 1.5R, the stop counts.
+- At 1R a half of a trade is closed, and the stop of the rest goes to the entry. Such a trade counts as won, with +0.5R when the rest ends at the entry.
+- At 1.5R the stop of the rest goes to 1R. After every candle it then follows the best price at a distance of three times the average range of the last 14 candles (3 ATR), until the session ends. If 1.5R comes only after the session, the rest is closed there.
+- The same breakout is also traded in two other sessions, each on a paper account of its own: gold in the Asian session, and US100, US500, gold, silver, WTI and Brent in the London session. On older prices London lost about 0.05R for each trade after costs.
 - Prices include the spread. Overnight costs use the yearly rates of IC Markets of December 2026, which can change. Dividends are left out.
 - The strategy is not proven. On older prices its results were close to zero after costs, and the 35 shares were chosen because they cost the least to trade.
 

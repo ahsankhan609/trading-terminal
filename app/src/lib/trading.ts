@@ -3,11 +3,21 @@ import { type Instrument, openInstrument } from "@/lib/api";
 import type { Which } from "@/lib/instrument";
 
 export type MarketKind = "share" | "index" | "metal" | "energy";
-export type Result = "win" | "loss" | "even" | "void";
+/** win: it reached 1.5R. half: it reached only 1R, where a half was closed. Both are won. */
+export type Result = "win" | "half" | "loss" | "void";
 export type Market = { symbol: string; broker_symbol: string; name: string; kind: MarketKind };
 
-export type StrategyKey = "orb" | "orb-asia";
-export const STRATEGY_NAMES: Record<StrategyKey, string> = { orb: "ORB", "orb-asia": "ORB Asia" };
+/** Where a half is closed. */
+export const oneR = ({ entry, stop }: { entry: number; stop: number }) => 2 * entry - stop;
+
+export type StrategyKey = "orb" | "orb-asia" | "orb-london";
+export const STRATEGY_NAMES: Record<StrategyKey, string> = { orb: "ORB", "orb-asia": "ORB Asia", "orb-london": "ORB London" };
+/** Where the session is, and when its signals come there. */
+export const STRATEGY_TIMES: Record<StrategyKey, { place: string; when: string; hours: number }> = {
+  orb: { place: "New York", when: "on American trading days, from 10:05 to 15:55 in New York", hours: 6.5 },
+  "orb-asia": { place: "Tokyo", when: "from 09:35 to 15:30 in Tokyo, from Monday to Friday", hours: 6.5 },
+  "orb-london": { place: "London", when: "from 08:35 to 15:55 in London, from Monday to Friday", hours: 8 },
+};
 
 export type SignalRow = Market & {
   id: number;
@@ -25,12 +35,18 @@ export type SignalRow = Market & {
   target: number;
   box_high: number;
   box_low: number;
-  /** When the stop went to the entry. */
+  /** When a half was closed at 1R, and the stop went to the entry. */
   moved_at: string | null;
+  /** What that half was closed at. */
+  half: number | null;
+  /** When 1.5R was reached, and the stop began to follow the price. */
+  ran_at: string | null;
+  /** Where that stop is, or was at the end. */
+  trail: number | null;
   closed_at: string | null;
   exit: number | null;
   result: Result | null;
-  /** In risks, after the spread. */
+  /** Of both halves together, in risks, after the spread. */
   r: number | null;
 };
 export type Count = {
@@ -40,14 +56,15 @@ export type Count = {
   buys: number;
   buys_won: number;
   buys_lost: number;
-  buys_even: number;
+  /** Of the won ones: only 1R, not 1.5R. */
+  buys_half: number;
   sells: number;
   sells_won: number;
   sells_lost: number;
-  sells_even: number;
+  sells_half: number;
   r: number;
 };
-export type SignalFilters = { symbol: string; side: "" | "buy" | "sell"; result: "" | "open" | "win" | "loss" | "even" | "late"; skip: number };
+export type SignalFilters = { symbol: string; side: "" | "buy" | "sell"; result: "" | "open" | "won" | "win" | "half" | "loss" | "late"; skip: number };
 export type SignalPage = { count: number; rows: SignalRow[]; markets: Count[]; total: Count; ok: boolean; message: string; read_until: string | null };
 export type OpenedSignal = {
   row: SignalRow;
@@ -58,9 +75,9 @@ export type OpenedSignal = {
   now: number | null;
   taken: { id: number; name: string; currency: string; state: TradeState; reason: string; units: number | null; profit: number | null }[];
 };
-type Tested = { wins: number; losses: number; even: number; r: number };
+type Tested = { wins: number; halves: number; losses: number; r: number };
 type Backtest = { since: string; buy: Tested; sell: Tested };
-export type Strategy = { markets: Market[]; live: Count[]; total: Count; backtest: Record<string, Backtest>; asia: { live: Count; backtest: Backtest } };
+export type Strategy = { markets: Market[]; live: Count[]; total: Count; backtest: Record<string, Backtest>; others: Partial<Record<StrategyKey, { markets: string[]; live: Count; backtest: Record<string, Backtest> }>> };
 
 export type AccountWanted = {
   name: string;
@@ -93,7 +110,7 @@ export type Account = AccountWanted & {
   closed_trades: number;
   win_rate: number | null;
 };
-export type Score = { trades: number; wins: number; losses: number; even: number; win_rate: number | null; profit: number; r: number | null; profit_factor: number | null };
+export type Score = { trades: number; wins: number; halves: number; losses: number; win_rate: number | null; profit: number; r: number | null; profit_factor: number | null };
 export type Group = Score & { name: string };
 export type Analysis = {
   account: Account;
@@ -133,6 +150,8 @@ export type Trade = Market & {
   target: number;
   entry: number;
   moved_at: string | null;
+  ran_at: string | null;
+  trail: number | null;
   state: TradeState;
   reason: string;
   units: number | null;
@@ -142,7 +161,11 @@ export type Trade = Market & {
   nights: number | null;
   closed_at: string | null;
   exit: number | null;
-  /** Of an open trade: as if it was closed now. */
+  /** What was closed at 1R. */
+  half_units: number | null;
+  half_exit: number | null;
+  half_profit: number | null;
+  /** Of an open trade: as if it was closed now. With the half that was closed before. */
   profit: number | null;
   now?: number;
   result: Result | null;
@@ -172,7 +195,7 @@ export function money(value: number | null, currency: string, signed = false) {
 export const priceOf = (value: number | null, { decimals }: { decimals: number }) =>
   value === null ? "–" : value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 export const tone = (value: number | null) => (!value ? "" : value > 0 ? "text-positive" : "text-destructive");
-export const RESULTS: Record<Result, string> = { win: "Target", loss: "Stop", even: "Breakeven", void: "Cancelled: share split" };
+export const RESULTS: Record<Result, string> = { win: "1.5R or more", half: "Only 1R", loss: "Stop", void: "Cancelled: share split" };
 
 type Named = Pick<Market, "symbol" | "broker_symbol" | "kind">;
 

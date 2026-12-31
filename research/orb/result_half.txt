@@ -1,0 +1,9 @@
+US100               595 won  50.9% (target 37.1%, only 1R 13.8%) old  43.1% | new +0.017R  old +0.040R  without costs +0.040R | difference -0.0224 +- 0.0098, touched exactly 0
+US500               614 won  52.4% (target 35.7%, only 1R 16.8%) old  42.9% | new +0.034R  old +0.034R  without costs +0.057R | difference +0.0008 +- 0.0110, touched exactly 0
+GOLD                597 won  47.2% (target 31.7%, only 1R 15.6%) old  37.5% | new -0.068R  old -0.065R  without costs -0.056R | difference -0.0026 +- 0.0099, touched exactly 0
+SILVER              602 won  47.3% (target 33.6%, only 1R 13.8%) old  38.9% | new -0.062R  old -0.046R  without costs -0.051R | difference -0.0167 +- 0.0096, touched exactly 0
+WTI                 620 won  51.0% (target 35.8%, only 1R 15.2%) old  42.2% | new +0.019R  old +0.031R  without costs +0.030R | difference -0.0124 +- 0.0101, touched exactly 0
+BRENT               663 won  51.7% (target 36.3%, only 1R 15.4%) old  43.0% | new +0.036R  old +0.053R  without costs +0.045R | difference -0.0176 +- 0.0098, touched exactly 0
+six markets        3691 won  50.1% (target 35.1%, only 1R 15.1%) old  41.3% | new -0.003R  old +0.009R  without costs +0.012R | difference -0.0119 +- 0.0041, touched exactly 0
+35 shares         18814 won  50.3% (target 35.9%, only 1R 14.4%) old  42.0% | new +0.023R  old +0.026R  without costs +0.038R | difference -0.0034 +- 0.0026, touched exactly 5
+gold in Asia       1421 won  55.0% (target 35.5%, only 1R 19.5%) old  44.1% | new +0.082R  old +0.075R  without costs +0.092R | difference +0.0065 +- 0.0071, touched exactly 0

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import paper
 from .database import Database
-from .orb import ORB, ORB_ASIA, STEP, STRATEGIES, Rules, session
+from .orb import ORB, STEP, STRATEGIES, WON, Rules, session
 from .trading import Trading, looks_at
 
 PAGE = 100
@@ -21,7 +21,7 @@ MINUTES = 5, 15, 60, 240, 1440
 AFTER = timedelta(hours=1)  # shown after it was closed
 MOST_POINTS = 1500  # of the curve of an account
 
-Strategy = Literal["orb", "orb-asia"]
+Strategy = Literal["orb", "orb-asia", "orb-london"]
 Text = StringConstraints(strip_whitespace=True)
 Symbol = Annotated[str, Field(max_length=20)]
 
@@ -44,6 +44,9 @@ class Row(BaseModel):
     box_high: float
     box_low: float
     moved_at: datetime | None
+    half: float | None  # what a half was closed at, at 1R
+    ran_at: datetime | None  # when 1.5R was reached, and the stop began to follow the price
+    trail: float | None  # that stop
     closed_at: datetime | None
     exit: float | None
     result: str | None
@@ -51,18 +54,18 @@ class Row(BaseModel):
 
 
 class Count(BaseModel):
-    """Buys and sells of one market, or of all."""
+    """Buys and sells of one market, or of all. A half reached only 1R, and is one of the won."""
 
     strategy: str  # empty: all
     symbol: str
     buys: int
     buys_won: int
     buys_lost: int
-    buys_even: int
+    buys_half: int
     sells: int
     sells_won: int
     sells_lost: int
-    sells_even: int
+    sells_half: int
     r: float  # the sum
 
 
@@ -127,7 +130,8 @@ def backtest() -> dict[str, Any]:
 SIGNALS = (
     "SELECT s.id, s.strategy, m.symbol, m.broker_symbol, m.name, m.kind, m.decimals, s.number,"
     " s.side, s.at, s.late, s.entry, s.stop, s.target, s.box_high, s.box_low, s.moved_at,"
-    " s.closed_at, s.exit, s.result, s.r FROM signals s JOIN trade_markets m ON m.id = s.market_id"
+    " s.half, s.ran_at, s.trail, s.closed_at, s.exit, s.result, s.r"
+    " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
 )
 
 
@@ -137,9 +141,9 @@ async def counts(db: asyncpg.Pool, rules: Rules) -> list[Count]:
         for name, side in (("buys", 1), ("sells", -1))
         for suffix, more in (
             ("", ""),
-            ("_won", " AND s.result = 'win'"),
+            ("_won", f" AND s.result IN {WON}"),
             ("_lost", " AND s.result = 'loss'"),
-            ("_even", " AND s.result = 'even'"),
+            ("_half", " AND s.result = 'half'"),
         )
     )
     rows = await db.fetch(
@@ -165,6 +169,7 @@ async def trades_of(
         " m.decimals, m.night_buy, m.night_sell, s.number, s.side, s.at, s.stop, s.target,"
         " s.moved_at, s.spread, s.entry, t.state, t.reason, t.units, t.price, t.rate, t.risked,"
         " t.commission, t.nights, t.closed_at, t.exit, t.profit, t.balance,"
+        " s.ran_at, s.trail, t.half_at, t.half_units, t.half_exit, t.half_profit,"
         " CASE WHEN t.state = 'closed' THEN s.result END AS result"
         " FROM paper_trades t JOIN signals s ON s.id = t.signal_id"
         " JOIN trade_markets m ON m.id = s.market_id WHERE t.account_id = $1"
@@ -222,8 +227,8 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         open_trades = await trades_of(database.pool, account, "open")
         await newest(open_trades)
         closed = await database.pool.fetchrow(
-            "SELECT count(*) AS trades, coalesce(sum(t.profit), 0) AS profit,"
-            " count(*) FILTER (WHERE s.result = 'win') AS wins,"
+            "SELECT count(*) AS trades, coalesce(sum(t.profit), 0) AS profit,"  # noqa: S608
+            f" count(*) FILTER (WHERE s.result IN {WON}) AS wins,"
             " count(*) FILTER (WHERE s.result = 'loss') AS losses"
             " FROM paper_trades t JOIN signals s ON s.id = t.signal_id"
             " WHERE t.account_id = $1 AND t.state = 'closed'",
@@ -231,17 +236,18 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         )
         at = await database.pool.fetchval("SELECT now()")
         for t in open_trades:
-            gross = (t["now"] - t["price"]) * t["side"] * t["units"] * t["rate"]
             t["nights"] = paper.night_cost(t, at, t["rate"], costs)
-            t["profit"] = gross - t["opening"] - t["nights"]
-        balance = account["start_balance"] + closed["profit"]
+            t["left"] = paper.open_worth(t, t["now"], at, t["rate"], costs)
+            t["profit"] = t["left"] + (t["half_profit"] or 0)
+        banked = sum(t["half_profit"] or 0 for t in open_trades)
+        balance = account["start_balance"] + closed["profit"] + banked
         ended = closed["wins"] + closed["losses"]
-        worth = sum(t["units"] * t["now"] * t["rate"] for t in open_trades)
+        worth = sum(paper.units_at(t, at) * t["now"] * t["rate"] for t in open_trades)
         found = Account(
             **account,
             fixed=bool(open_trades or closed["trades"]),
             balance=balance,
-            equity=balance + sum(t["profit"] for t in open_trades),
+            equity=balance + sum(t["left"] for t in open_trades),
             open_trades=len(open_trades),
             open_risk=sum(t["risked"] for t in open_trades if t["moved_at"] is None),
             leverage=worth / balance if balance > 0 else 0,
@@ -260,13 +266,13 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
     async def list_signals(
         symbol: Annotated[str, Query(max_length=20)] = "",
         side: Literal["", "buy", "sell"] = "",
-        result: Literal["", "open", "win", "loss", "even", "late"] = "",
+        result: Literal["", "open", "won", "win", "half", "loss", "late"] = "",
         skip: Annotated[int, Query(ge=0)] = 0,
     ) -> SignalPage:
         where = (
             " WHERE ($1 = '' OR m.symbol = $1) AND ($2 = 0 OR s.side = $2) AND CASE $3"
             " WHEN '' THEN true WHEN 'open' THEN s.closed_at IS NULL WHEN 'late' THEN s.late"
-            " ELSE s.result = $3 END"
+            f" WHEN 'won' THEN s.result IN {WON} ELSE s.result = $3 END"
         )
         asked = symbol, {"": 0, "buy": 1, "sell": -1}[side], result
         db = database.pool
@@ -341,9 +347,14 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             "live": markets,
             "total": total(markets),
             "backtest": backtest()[ORB.key],
-            "asia": {
-                "live": total(await counts(database.pool, ORB_ASIA)),
-                "backtest": backtest()[ORB_ASIA.key]["GOLD"],
+            "others": {
+                key: {
+                    "markets": rules.symbols,
+                    "live": total(await counts(database.pool, rules)),
+                    "backtest": backtest()[key],
+                }
+                for key, rules in STRATEGIES.items()
+                if rules is not ORB
             },
         }
 
@@ -448,7 +459,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             points = await paper.curve(conn, row, real, costs_of(row))
         fall, part = paper.drawdown(points)
         profits = [t["profit"] for t in counted]
-        won = [t["profit"] for t in counted if t["result"] == "win"]
+        won = [t["profit"] for t in counted if t["result"] in WON]
         lost = [t["profit"] for t in counted if t["result"] == "loss"]
         held = [(t["closed_at"] - t["at"]).total_seconds() for t in counted]
 
@@ -467,8 +478,8 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
                 "average_loss": mean(lost),
                 "drawdown": fall,
                 "drawdown_part": part,
-                "wins_in_a_row": paper.longest(counted, "win"),
-                "losses_in_a_row": paper.longest(counted, "loss"),
+                "wins_in_a_row": paper.longest(counted, WON),
+                "losses_in_a_row": paper.longest(counted, ("loss",)),
                 "held": mean(held),
                 "commission": sum(t["commission"] for t in closed),
                 "nights": sum(t["nights"] for t in closed),

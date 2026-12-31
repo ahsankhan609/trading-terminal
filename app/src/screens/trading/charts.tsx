@@ -5,11 +5,10 @@ import { useEffect, useRef } from "react";
 import { type Attached, Drawing, type Target } from "@/chart/drawings";
 import { CHART_FONT } from "@/lib/look";
 import { formatShort } from "@/lib/time";
-import type { OpenedSignal } from "@/lib/trading";
+import { oneR, type OpenedSignal, STRATEGY_TIMES } from "@/lib/trading";
 
 const STEP = 300; // seconds of a candle
 const BOX = 1800; // and of the opening range
-const SESSION = 6.5 * 3600;
 
 const colour = (variable: string) => getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
 const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000);
@@ -61,7 +60,7 @@ class Zones extends Drawing {
   }
 }
 
-/** The day of a signal: the box, the entry, the stop and the target. */
+/** The day of a signal: the box, the entry, the stop, 1R, 1.5R, and the stop that follows. */
 export function SignalChart({ signal: { row, candles, opens }, timezone }: { signal: OpenedSignal; timezone: string }) {
   const box = useRef<HTMLDivElement>(null);
   /** What was on screen before the newest candle came. */
@@ -86,14 +85,17 @@ export function SignalChart({ signal: { row, candles, opens }, timezone }: { sig
       // Its price stands at the right, with its name.
       if (name) series.createPriceLine({ price: value, color: hue, lineVisible: false, axisLabelVisible: true, title: name, axisLabelTextColor: card });
     };
-    const [boxed, last] = [near(start), near(start + SESSION - STEP)];
+    const [boxed, last] = [near(start), near(start + STRATEGY_TIMES[row.strategy].hours * 3600 - STEP)];
     const range = colour("--second");
     line("", row.box_high, boxed, last, range);
     line("", row.box_low, boxed, last, range);
     line("", (row.box_high + row.box_low) / 2, boxed, last, range, LineStyle.Dashed);
     line("Entry", row.entry, entered, ended, colour("--foreground"));
     line("Stop", row.stop, entered, ended, colour("--destructive"));
-    line("Target", row.target, entered, ended, colour("--positive"));
+    line("1R", oneR(row), entered, ended, colour("--positive"), LineStyle.Dashed);
+    line("1.5R", row.target, entered, ended, colour("--positive"));
+    // Only its newest place is known, so it is drawn at the last candles and not since 1.5R.
+    if (row.ran_at && row.trail !== null) line(row.closed_at ? "Last stop" : "Stop now", row.trail, Math.max(near(seconds(row.ran_at) - STEP), near(ended - 3 * STEP)), ended, colour("--destructive"), LineStyle.Dashed);
     const between = (a: number, b: number, fill: string) => ({ from: entered, to: ended, low: Math.min(a, b), high: Math.max(a, b), fill });
     series.attachPrimitive(new Zones([
       { from: boxed, to: near(start + BOX - STEP), low: row.box_low, high: row.box_high, fill: `${range}33` },
@@ -108,7 +110,7 @@ export function SignalChart({ signal: { row, candles, opens }, timezone }: { sig
     };
   }, [row, candles, opens, timezone]);
   if (!candles.length) return <p className="py-8 text-center text-muted-foreground">There are no candles for this day.</p>;
-  return <div ref={box} role="img" aria-label={`Candles of ${row.symbol} with the opening range, entry, stop and target`} className="h-[28rem]" />;
+  return <div ref={box} role="img" aria-label={`Candles of ${row.symbol} with the opening range, entry, stop, 1R and 1.5R`} className="h-[28rem]" />;
 }
 
 /** Balance and equity over time. */

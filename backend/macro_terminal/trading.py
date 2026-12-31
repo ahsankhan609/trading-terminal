@@ -8,6 +8,7 @@ not traded, and open trades go on from the stored candles. Nothing is ever sent 
 import asyncio
 import logging
 import time
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
@@ -279,7 +280,8 @@ class Trading:
                 # Open signals that were already followed past such a candle go back to it.
                 await conn.execute(
                     "UPDATE signals SET checked = greatest(at, $2),"
-                    " moved_at = CASE WHEN moved_at <= $2 THEN moved_at END"
+                    " moved_at = CASE WHEN moved_at <= $2 THEN moved_at END,"
+                    " half = CASE WHEN moved_at <= $2 THEN half END"
                     " WHERE market_id = $1 AND closed_at IS NULL AND checked > $2",
                     market.id,
                     min(r["ts"] for r in changed),
@@ -371,48 +373,60 @@ class Trading:
         for row in await conn.fetch("SELECT * FROM signals WHERE closed_at IS NULL ORDER BY id"):
             share = kinds[row["market_id"]] == "share"
             signal = orb.Signal(*(row[name] for name in orb.Signal._fields))
-            state, checked = orb.State(row["moved_at"]), row["checked"]
+            ends = orb.session(row["day"], orb.STRATEGIES[row["strategy"]])[1]
+            state, checked = orb.State(row["moved_at"], row["half"]), row["checked"]
+            if checked < ends:  # from the start: a stop that follows the price needs all of it
+                state, checked = orb.State(), row["at"]
+            before = await _bars_before(conn, row["market_id"], checked)
             # In parts: after a long break most trades end soon, and the rest is not needed.
             while state.result is None and (
                 bars := await _bars(conn, row["market_id"], checked, END_OF_TIME, PART)
             ):
-                state = await _go_on_with(conn, row["market_id"], signal, bars, state, share=share)
-                checked = bars[-1].ts + orb.STEP
-            if checked == row["checked"]:
+                state = _go_on_with(signal, bars, state, ends, before, share=share)
+                checked, before = bars[-1].ts + orb.STEP, bars[-orb.RANGE_CANDLES - 1 :]
+            if checked == row["checked"] and state.result is None:
                 continue
             await conn.execute(
-                "UPDATE signals SET checked = $2, moved_at = $3, closed_at = $4, exit = $5,"
-                " result = $6, r = $7 WHERE id = $1",
+                "UPDATE signals SET checked = $2, moved_at = $3, half = $4, closed_at = $5,"
+                " exit = $6, result = $7, r = $8, ran_at = $9, trail = $10 WHERE id = $1",
                 row["id"],
                 checked,
                 *state,
             )
-            changed |= state.result is not None or state.moved_at != row["moved_at"]
+            old = row["moved_at"], row["trail"]
+            changed |= state.result is not None or (state.moved_at, state.trail) != old
         return changed
 
 
-async def _go_on_with(
-    conn: asyncpg.Connection,
-    market_id: int,
+def _go_on_with(
     signal: orb.Signal,
     bars: list[orb.Bar],
     state: orb.State,
+    ends: datetime,
+    before: Sequence[orb.Bar],
     *,
     share: bool,
 ) -> orb.State:
     if not share:
-        return orb.follow(signal, bars, state)
-    before = await conn.fetchval(
-        "SELECT close FROM trade_candles WHERE market_id = $1 AND ts < $2 ORDER BY ts DESC LIMIT 1",
-        market_id,
-        bars[0].ts,
-    )
-    closes = [before or bars[0].open, *(b.close for b in bars)]
+        return orb.follow(signal, bars, state, ends, before)
+    closes = [before[-1].close if before else bars[0].open, *(b.close for b in bars)]
     split = next((n for n, b in enumerate(bars) if is_split(closes[n], b.open)), None)
-    state = orb.follow(signal, bars[:split], state)
+    state = orb.follow(signal, bars[:split], state, ends, before)
     if split is not None and state.result is None:
-        return orb.State(state.moved_at, bars[split].ts, closes[split], "void", 0.0)
+        return orb.State(*state[:2], bars[split].ts, closes[split], "void", 0.0)
     return state
+
+
+async def _bars_before(conn: asyncpg.Connection, market_id: int, at: datetime) -> list[orb.Bar]:
+    """The candles from which the usual range of the next one is known."""
+    rows = await conn.fetch(
+        "SELECT ts, open, high, low, close, coalesce(spread, 0) FROM trade_candles"
+        " WHERE market_id = $1 AND ts < $2 ORDER BY ts DESC LIMIT $3",
+        market_id,
+        at,
+        orb.RANGE_CANDLES + 1,
+    )
+    return [orb.Bar(*r) for r in reversed(rows)]
 
 
 async def _bars(

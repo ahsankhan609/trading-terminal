@@ -61,14 +61,14 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
   if (!page) return error ? <Problem>{error}</Problem> : <div className="surface p-4"><Shapes label="Loading the signals." /></div>;
   const { total } = page;
   const of = new Map(page.markets.map((m) => [`${m.strategy} ${m.symbol}`, m]));
-  const even = total.buys_even + total.sells_even;
+  const half = total.buys_half + total.sells_half;
   const rate = winRate(total.buys_won + total.sells_won, total.buys_lost + total.sells_lost);
   const rateOf = (key: StrategyKey) => {
     const all = page.markets.filter((m) => m.strategy === key);
     const sum = (pick: (m: Count) => number) => all.reduce((n, m) => n + pick(m), 0);
     return winRate(sum((m) => m.buys_won + m.sells_won), sum((m) => m.buys_lost + m.sells_lost));
   };
-  const rates = { orb: rateOf("orb"), "orb-asia": rateOf("orb-asia") };
+  const rates = { orb: rateOf("orb"), "orb-asia": rateOf("orb-asia"), "orb-london": rateOf("orb-london") };
   const change = (next: Partial<SignalFilters>) => onFilters({ ...filters, skip: 0, ...next });
   return (
     <div className="space-y-2">
@@ -79,7 +79,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
         <Tile name="Win rate">{percent(rate, 1)}</Tile>
         <Tile name="Buys · win rate">{total.buys} · {percent(winRate(total.buys_won, total.buys_lost))}</Tile>
         <Tile name="Sells · win rate">{total.sells} · {percent(winRate(total.sells_won, total.sells_lost))}</Tile>
-        <Tile name="Breakeven">{even}</Tile>
+        <Tile name="Won with 1R only">{half}</Tile>
         <Tile name="Prices read until">{page.read_until ? formatShort(page.read_until, timezone) : "–"}</Tile>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -92,17 +92,18 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
         <Select aria-label="Result" value={filters.result} onChange={(e) => change({ result: e.target.value as SignalFilters["result"] })} className="w-44 bg-card">
           <option value="">All results</option>
           <option value="open">Still open</option>
-          <option value="win">Reached the target</option>
+          <option value="won">Won, all</option>
+          <option value="win">Won with 1.5R or more</option>
+          <option value="half">Won with 1R only</option>
           <option value="loss">Stopped</option>
-          <option value="even">Breakeven</option>
           <option value="late">Missed</option>
         </Select>
-        <span className="text-muted-foreground">A win rate leaves out breakeven and open signals.</span>
+        <span className="text-muted-foreground">A signal is won when it reaches 1R, where a half is closed. A win rate leaves out open signals.</span>
       </div>
       <section className="surface overflow-x-auto py-2">
         {!page.rows.length ? (
           <p className="px-4 py-2">
-            {total.buys + total.sells ? "No signal fits these filters." : "There are no signals yet. They come on American trading days, from 10:05 to 15:55 in New York, and for gold also in the Asian session, while this app and MetaTrader 5 are open."}
+            {total.buys + total.sells ? "No signal fits these filters." : "There are no signals yet. They come on American trading days, from 10:05 to 15:55 in New York, for six markets also in the London session, and for gold in the Asian one, while this app and MetaTrader 5 are open."}
           </p>
         ) : (
           <table className="w-full">
@@ -117,7 +118,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
                 <th className={cn(HEAD, "text-right")} title="All signals of this strategy and instrument until now">Signals</th>
                 <th className={cn(HEAD, "text-right")}>Buys · win</th>
                 <th className={cn(HEAD, "text-right")}>Sells · win</th>
-                <th className={cn(HEAD, "text-right")}>Breakeven</th>
+                <th className={cn(HEAD, "text-right")} title="It reached 1R, and the rest was stopped at the entry. These are among the won ones.">Only 1R</th>
                 <th className={cn(HEAD, "text-right")}>Strategy win rate</th>
               </tr>
             </thead>
@@ -161,7 +162,7 @@ function Counts({ count }: { count: Count }) {
       <td className={right}>{count.buys + count.sells}</td>
       <td className={right}>{count.buys} · {percent(winRate(count.buys_won, count.buys_lost))}</td>
       <td className={right}>{count.sells} · {percent(winRate(count.sells_won, count.sells_lost))}</td>
-      <td className={right}>{count.buys_even + count.sells_even}</td>
+      <td className={right}>{count.buys_half + count.sells_half}</td>
     </>
   );
 }

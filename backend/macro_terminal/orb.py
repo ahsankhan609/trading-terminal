@@ -1,17 +1,21 @@
 """The Opening Range Breakout, by the rules of the user. Only calculations: no database, no clock.
 
 The box is the high and low of the first 30 minutes of the American session. A 5-minute candle that
-closes outside of it is a signal. The stop is the middle of the box, the target 1.5 times the risk,
-and the stop goes to the entry when the price has gone as far as the risk. Nothing else closes a
-trade. A second signal needs a close back inside the box, or on its other side, before the first
-one has reached its target.
+closes outside of it is a signal. The stop is the middle of the box. When the price has gone as far
+as the risk (1R), a half is closed there, which makes it a won trade, and the stop of the rest goes
+to the entry. At 1.5R the stop goes to 1R, and from then on it follows the best price at a distance
+of three usual candles, until the session ends. When 1.5R comes after the session, the rest is
+closed there. A second signal needs a close back inside the box, or on its other side, before the
+first one has reached 1.5R.
 
-"ORB Asia" is the same on gold in the first 30 minutes of the Asian session, with any number of
-signals in a session, also after one has reached its target.
+"ORB Asia" is the same on gold in the first 30 minutes of the Asian session, and "ORB London" on six
+markets in those of London. Both have any number of signals in a session, also after a 1.5R.
 """
 
+from collections import deque
 from collections.abc import Iterable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
+from itertools import pairwise
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
@@ -20,7 +24,9 @@ from .candles import NEW_YORK
 STEP = timedelta(minutes=5)
 BOX_CANDLES = 6
 TARGET = 1.5
-NEARLY_EVEN = -0.25  # a stop at the entry can still be filled lower, by a jump of the price
+TRAIL = 3  # usual candles between the best price and the stop that follows it
+RANGE_CANDLES = 14  # that the usual one is the average of
+WON = "win", "half"  # the results that count as won
 
 
 class Rules(NamedTuple):
@@ -33,7 +39,7 @@ class Rules(NamedTuple):
     box_ends: time
     last_entry: time  # when the last candle opens that can be a signal
     closes: time
-    most: int | None  # signals of one day. None: no limit, also after a target was reached
+    most: int | None  # signals of one day. None: no limit, also after a 1.5R
     symbols: tuple[str, ...]  # empty: all
     share_days: bool  # only when the American share market opens
 
@@ -53,7 +59,19 @@ ORB_ASIA = Rules(
     ("GOLD",),
     share_days=False,
 )
-STRATEGIES = {rules.key: rules for rules in (ORB, ORB_ASIA)}
+ORB_LONDON = Rules(
+    "orb-london",
+    "ORB London",
+    ZoneInfo("Europe/London"),
+    time(8),
+    time(8, 30),
+    time(15, 55),
+    time(16),
+    None,
+    ("US100", "US500", "GOLD", "SILVER", "WTI", "BRENT"),
+    share_days=False,
+)
+STRATEGIES = {rules.key: rules for rules in (ORB, ORB_ASIA, ORB_LONDON)}
 
 
 class Bar(NamedTuple):
@@ -80,11 +98,14 @@ class Signal(NamedTuple):
 class State(NamedTuple):
     """What became of a signal."""
 
-    moved_at: datetime | None = None
+    moved_at: datetime | None = None  # when a half was closed, and the stop went to the entry
+    half: float | None = None  # what that half was closed at
     closed_at: datetime | None = None
     exit: float | None = None
-    result: str | None = None  # win, loss, even or void
-    r: float | None = None
+    result: str | None = None  # win: 1.5R was reached, half: only 1R, loss or void
+    r: float | None = None  # of both halves together
+    ran_at: datetime | None = None  # when the stop began to follow the price
+    trail: float | None = None  # and where it is
 
 
 def session(day: date, rules: Rules = ORB) -> tuple[datetime, datetime]:
@@ -94,32 +115,70 @@ def session(day: date, rules: Rules = ORB) -> tuple[datetime, datetime]:
     return start, end
 
 
-def follow(signal: Signal, bars: Iterable[Bar], state: State) -> State:
-    """Go on with an open signal. A candle that reaches both stop and target counts as the stop."""
+def usual_range(bars: Sequence[Bar]) -> float:
+    """The average true range of the last candles. The first one is only there for its close."""
+    ranges = [
+        max(b.high, before.close) - min(b.low, before.close)
+        for before, b in pairwise(bars[-RANGE_CANDLES - 1 :])
+    ]
+    return sum(ranges) / len(ranges) if ranges else 0.0
+
+
+def follow(
+    signal: Signal, bars: Iterable[Bar], state: State, ends: datetime, before: Sequence[Bar] = ()
+) -> State:
+    """Go on with an open signal. A candle that reaches both stop and target counts as the stop.
+
+    `ends` is the end of its session, and `before` are the candles just before these. A trade whose
+    stop follows the price already cannot be continued: begin again at the signal.
+    """
     side, entry, target = signal.side, signal.entry, signal.target
     risk = (entry - signal.stop) * side
-    moved = state.moved_at
+    one = entry + side * risk
+    moved, half = state.moved_at, state.half
     stop = entry if moved else signal.stop
+    ran: datetime | None = None
+    top = entry
+    seen = deque(before, RANGE_CANDLES + 1)
+    better, worse = (max, min) if side > 0 else (min, max)
 
-    def closed(bar: Bar, price: float, *, won: bool) -> State:
+    def closed(bar: Bar, price: float, *, won: bool = False) -> State:
         r = (price - entry) * side / risk
-        even = moved is not None and not won and r > NEARLY_EVEN
-        result = "even" if even else "win" if r > 0 else "loss"
-        return State(moved, bar.ts + STEP, price, result, r)
+        if half is not None:
+            r = (r + (half - entry) * side / risk) / 2
+        # A jump of the price far beyond the entry can still take more than the first half earned.
+        result = "win" if won or (ran and r > 0) else "half" if r > 0 else "loss"
+        return State(moved, half, bar.ts + STEP, price, result, r, ran, stop if ran else None)
 
     for bar in bars:
+        seen.append(bar)
         extra = 0.0 if side > 0 else bar.spread  # a sell is closed at the price to buy
         opened, high, low, close = (p + extra for p in bar[1:5])
         worst, best = (low, high) if side > 0 else (high, low)
+        if ran and bar.ts >= ends:  # the last candles of the session are missing
+            return closed(bar, opened)
         if (worst - stop) * side <= 0:
-            return closed(bar, min(opened, stop) if side > 0 else max(opened, stop), won=False)
-        if (best - target) * side >= 0:
-            return closed(bar, max(opened, target) if side > 0 else min(opened, target), won=True)
-        if moved is None and (best - entry) * side >= risk * (1 - 1e-9):
+            return closed(bar, worse(opened, stop))
+        first = moved is None and (best - entry) * side >= risk * (1 - 1e-9)
+        if first:
             moved, stop = bar.ts + STEP, entry
-            if (close - entry) * side <= 0:
-                return closed(bar, entry, won=False)
-    return State(moved)
+            half = better(opened, one)
+        if ran is None and (best - target) * side >= 0:
+            if bar.ts >= ends:
+                return closed(bar, better(opened, target), won=True)
+            ran, stop = bar.ts + STEP, one
+            if (close - stop) * side <= 0:
+                return closed(bar, stop)
+        elif first and (close - entry) * side <= 0:
+            return closed(bar, entry)
+        if ran:
+            if bar.ts + STEP >= ends:
+                return closed(bar, close)
+            top = better(top, best)
+            stop = better(stop, top - side * TRAIL * usual_range(tuple(seen)))
+            if (close - stop) * side <= 0:
+                return closed(bar, close)
+    return State(moved, half, ran_at=ran, trail=stop if ran else None)
 
 
 def signals_of(day: date, bars: Sequence[Bar], rules: Rules = ORB) -> list[Signal]:
@@ -144,15 +203,15 @@ def signals_of(day: date, bars: Sequence[Bar], rules: Rules = ORB) -> list[Signa
     for bar in bars:
         if not box_ends <= bar.ts <= last_entry:
             continue
-        if rules.most and found and first.result is None:
-            first = follow(found[0], [bar], first)
+        if rules.most and found and first.result is None and not first.ran_at:
+            first = follow(found[0], [bar], first, at(rules.closes))
         side = 1 if bar.close > high else -1 if bar.close < low else 0
         if side == 0:
             ready = True
             continue
         if not ready and side == last:
             continue
-        if rules.most and (len(found) == rules.most or first.result == "win"):
+        if rules.most and (len(found) == rules.most or first.ran_at):
             break
         ready, last = False, side
         entry = bar.close + (bar.spread if side > 0 else 0)

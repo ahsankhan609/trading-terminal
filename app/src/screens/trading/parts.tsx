@@ -18,10 +18,10 @@ export function MarketName({ market, instruments }: { market: Market; instrument
   );
 }
 
-export function Outcome({ row: { result, r, late, moved_at } }: { row: Pick<SignalRow, "result" | "r" | "late" | "moved_at"> }) {
+export function Outcome({ row: { result, r, late, moved_at, ran_at } }: { row: Pick<SignalRow, "result" | "r" | "late" | "moved_at" | "ran_at"> }) {
   return (
     <>
-      {result === null ? <span className="text-primary">{moved_at ? "Open, stop at entry" : "Open"}</span> : <>{RESULTS[result]} <span className={tone(result === "even" ? 0 : r)}>{result !== "void" && rText(r)}</span></>}
+      {result === null ? <span className="text-primary">{ran_at ? "Open, past 1.5R" : moved_at ? "Open, half closed at 1R" : "Open"}</span> : <>{RESULTS[result]} <span className={tone(r)}>{result !== "void" && rText(r)}</span></>}
       {late && <span className="relative z-10 ml-2 text-urgent" title="The app was not running when it came, so no account traded it.">Missed</span>}
     </>
   );
