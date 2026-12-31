@@ -91,8 +91,8 @@ export type OpenedSignal = {
   taken: { id: number; name: string; currency: string; state: TradeState; reason: string; units: number | null; profit: number | null }[];
 };
 type Tested = { wins: number; halves: number; losses: number; r: number };
-type Backtest = { since: string; buy: Tested; sell: Tested };
-export type Strategy = { markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest> }> };
+export type Backtest = { since: string; buy: Tested; sell: Tested };
+export type Strategy = { markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest>; }> };
 
 /** One group of signals on the Dashboard. The four parts add up to its signals. */
 export type Stat = {

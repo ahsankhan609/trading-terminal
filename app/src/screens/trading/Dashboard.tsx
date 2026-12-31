@@ -7,6 +7,7 @@ import { formatShort } from "@/lib/time";
 import { percent, type ResultFilters, type Results, rText, SESSION_KEYS, SESSIONS, type Standing, type Stat, tone, usePolled } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
+import { Compared } from "./Compared";
 import { Problem, Tile, TILES } from "./parts";
 import { type Bar, Bars, type Column, Columns, Curves, Key, Swatch, Tips, Whole } from "./plots";
 
@@ -84,6 +85,7 @@ type Props = {
 export function Dashboard({ version, timezone, onInstrument }: Props) {
   const [filters, setFilters] = useState(NONE);
   const { data, error } = usePolled(JSON.stringify([filters, version]), () => api.strategyResults(filters), 30_000);
+  const { data: strategy } = usePolled(`orb ${version}`, api.strategy, 60_000);
   const [last, setLast] = useState<Results | null>(null); // stays while the next one loads
   useEffect(() => void (data && setLast(data)), [data]);
   const found = data ?? last;
@@ -119,6 +121,7 @@ export function Dashboard({ version, timezone, onInstrument }: Props) {
         {!found ? !error && <div className="surface p-4"><Shapes label="Loading the dashboard." /></div>
           : !found.total.signals ? <p className="surface p-4">No signal fits these filters yet.</p>
           : <div className={cn("space-y-2 transition-opacity", !data && "opacity-60")}><Charts {...{ found, timezone, onInstrument }} /></div>}
+        {strategy && !Object.values(filters).some(Boolean) && <Compared data={strategy} />}
       </div>
     </Tips>
   );

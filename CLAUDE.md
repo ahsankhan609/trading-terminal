@@ -29,7 +29,7 @@ Personal Windows 11 trading terminal. Read `README.md` first for the layout, roa
 - IC Markets changes its clock on the American dates: it is always 7 hours ahead of New York. Many other brokers change on the European ones.
 - The IC Markets server has no candles before 20 March 2023 in any timeframe, monthly included (asked directly for 12 symbols).
 - Older history is in hidden rows such as `GOLD.MQ` (MetaQuotes-Demo, no longer updated) and `US100.YAHOO` (loaded once, days and weeks only). `charts.py` continues with them. MetaQuotes times are wrong for `XAGUSD` in the weeks between the American and European clock changes (one hour late), and for `USTEC` and `US500` from October 2024 to January 2025.
-- Never mix two sources' candles in one series.
+- Never mix two sources' candles in one series. The one exception is the view `trade_bars`: for the rules of ORB, the 09:30 candle of shares is that of the exchange.
 - Names at IC Markets: `XAUUSD`, `XAGUSD`, `US500`, `USTEC` (US100), `XBRUSD` and `XTIUSD` (oil). It has the dollar index only as futures, and no US 10-year yield.
 - The saved broker login is used only inside the child process. Never pass it on a command line, and never retry a refused one: that could lock the account.
 

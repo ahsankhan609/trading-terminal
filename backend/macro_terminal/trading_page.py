@@ -136,7 +136,7 @@ class Account(Wanted):
 
 @cache
 def backtest() -> dict[str, Any]:
-    """How the rules did on older prices, by session: research/orb of the project, not live."""
+    """How the rules did on older prices, by session: research/orb/backtest.py, not live."""
     return json.loads(Path(__file__).with_name("orb_backtest.json").read_text(encoding="utf-8"))
 
 
@@ -352,7 +352,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         fits = (m for m in MINUTES if (until - start) / timedelta(minutes=m) <= MOST_CANDLES)
         candles = await db.fetch(
             "SELECT extract(epoch FROM time_bucket($4::interval, ts))::float8 AS t,"
-            " first(open, ts), max(high), min(low), last(close, ts) FROM trade_candles"
+            " first(open, ts), max(high), min(low), last(close, ts) FROM trade_bars"
             " WHERE market_id = (SELECT market_id FROM signals WHERE id = $1)"
             " AND ts >= $2 AND ts < $3 GROUP BY t ORDER BY t",
             id,
@@ -385,7 +385,11 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         return {
             "markets": [dict(n) for n in names],
             "sessions": {
-                key: {"live": found, "total": total(found), "backtest": backtest()[key]}
+                key: {
+                    "live": found,
+                    "total": total(found),
+                    "backtest": backtest()[key],
+                }
                 for key, found in live.items()
             },
         }

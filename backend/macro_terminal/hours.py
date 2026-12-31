@@ -7,6 +7,7 @@ Checked against the closures of Christmas 2025 and New Year 2026 at IC Markets.
 
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
+from functools import cache
 from typing import NamedTuple
 
 import asyncpg
@@ -86,6 +87,22 @@ def holiday(day: date, asset_class: str) -> str | None:
         _nth(day.year, 11, 3, 4): "Thanksgiving",
     }
     return names.get(day)
+
+
+@cache
+def share_hours(day: date) -> tuple[datetime, datetime] | None:
+    """When American shares open and close on this day, in UTC. None: not at all."""
+    if day.weekday() >= 5 or holiday(day, "stock"):
+        return None
+    thanksgiving = _nth(day.year, 11, 3, 4)
+    # The day before Independence Day is a short one only when that is a weekday too.
+    july = day == date(day.year, 7, 3) and date(day.year, 7, 4).weekday() < 5
+    early = july or day in (thanksgiving + DAY, date(day.year, 12, 24))
+    opens, closes = (
+        datetime.combine(day, t, NEW_YORK).astimezone(UTC)
+        for t in (time(9, 30), time(13) if early else time(16))
+    )
+    return opens, closes
 
 
 def _is_open(ny: datetime, hours: Hours, asset_class: str) -> bool:

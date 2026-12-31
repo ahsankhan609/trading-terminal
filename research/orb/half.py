@@ -1,4 +1,5 @@
-"""The same trades under the exit of the app: a half closed at 1R, and from 1.5R a stop that follows the price. Writes its figures into the app.
+"""The same trades under the exit of the app: a half closed at 1R, and from 1.5R a stop that follows the price.
+The figures of the app come from backtest.py since 31 December 2026: these entries leave out 15:50, and trades that ran until the end of the session closed a day late.
 
 python half.py: needs out/, out5/ and sessions_out/ of the older tests, for the entries. An entry does not depend on the exit,
 except that a second one needs that the first did not reach its target, and that did not change.
@@ -61,6 +62,3 @@ if __name__=='__main__':
     line('six markets',allof(markets.NAMES)); line('35 shares',allof(set(first)-set(markets.NAMES))); line(f'{len(added)} of US100',allof(added)); line('all shares',allof(set(new)-set(markets.NAMES))); gold=AS[1]; line('gold in Asia',gold[1]+gold[-1])
     for s,(f,q) in LO.items(): line(f'{s} London',q[1]+q[-1])
     line('London, all',[a for f,q in LO.values() for k in (1,-1) for a in q[k]])
-    j=lambda k,v:f'  {json.dumps(k)}: {json.dumps(v)}'
-    parts={'asia':{'GOLD':entry(*AS)},'london':{s:entry(*v) for s,v in LO.items()},'new-york':new}
-    APP.write_text('{\n'+',\n'.join(f' {json.dumps(n)}: {{\n'+',\n'.join(j(k,v) for k,v in d.items())+'\n }' for n,d in parts.items())+'\n}\n',encoding='utf-8',newline='\n')

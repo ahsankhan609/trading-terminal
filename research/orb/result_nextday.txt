@@ -1,0 +1,11 @@
+Asia, gold            until March 2026     649 trades,     31 changed | now +0.0150R  follow on +0.0179R | difference +0.0029R, t +0.4 by week
+Asia, gold            from April 2026      772 trades,     53 changed | now +0.1592R  follow on +0.1619R | difference +0.0027R, t +0.5 by week
+London                until March 2026    5314 trades,    116 changed | now -0.0378R  follow on -0.0384R | difference -0.0006R, t -0.5 by week
+London                from April 2026     6279 trades,    122 changed | now -0.0609R  follow on -0.0611R | difference -0.0002R, t -0.2 by week
+New York, six markets until March 2026    1786 trades,    112 changed | now +0.0378R  follow on +0.0357R | difference -0.0021R, t -0.9 by week
+New York, six markets from April 2026     1912 trades,     94 changed | now -0.0313R  follow on -0.0328R | difference -0.0015R, t -0.7 by week
+New York, shares      until March 2026   81371 trades,  11832 changed | now -0.0693R  follow on -0.0668R | difference +0.0024R, t +2.0 by week
+New York, shares      from April 2026    29996 trades,   5697 changed | now -0.0242R  follow on -0.0217R | difference +0.0026R, t +0.9 by week
+all                   until March 2026   89120 trades,  12091 changed | now -0.0646R  follow on -0.0624R | difference +0.0022R, t +1.9 by week
+all                   from April 2026    38959 trades,   5966 changed | now -0.0269R  follow on -0.0249R | difference +0.0019R, t +0.8 by week
+

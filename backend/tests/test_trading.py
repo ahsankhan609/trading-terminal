@@ -7,10 +7,20 @@ from conftest import TOKEN
 
 from macro_terminal import paper
 from macro_terminal.api import create_app
-from macro_terminal.candles import ICMARKETS_CLOCK, utc_to_server
+from macro_terminal.candles import ICMARKETS_CLOCK, Candle, utc_to_server
+from macro_terminal.hours import share_hours
 from macro_terminal.mt5 import Mt5RequestFailed, Mt5Unavailable
 from macro_terminal.orb import ORB_ASIA, ORB_LONDON, ORB_NEW_YORK, STEP, session
-from macro_terminal.trading import Market, Trading, in_session, is_split, trades_on
+from macro_terminal.trading import (
+    Market,
+    Trading,
+    in_hours,
+    in_session,
+    is_split,
+    last_close,
+    trades_on,
+)
+from macro_terminal.yahoo import YahooRefused, YahooUnavailable
 
 DAY = date(2026, 12, 16)
 OPENS = session(DAY)[0]
@@ -55,11 +65,26 @@ class FakeLink:
         return [r for r in rows if start <= r[0] < end]
 
 
+class FakeYahoo:
+    """The exchange has the prices of the broker, or those that a test gives it."""
+
+    def __init__(self, link):
+        self._link = link
+        self.candles_of, self.error, self.asked = {}, None, 0
+
+    async def candles(self, symbol, timeframe, start, end):
+        self.asked += 1
+        if self.error:
+            raise self.error
+        found = self.candles_of.get(symbol, self._link.candles.get(f"{symbol}.NAS-24", {}))
+        return [Candle(ts, *row) for ts, row in sorted(found.items()) if start <= ts < end]
+
+
 @pytest.fixture
 async def trading(database, monkeypatch):
     monkeypatch.setattr("macro_terminal.trading.ASK_FOR", 0)
     monkeypatch.setattr("macro_terminal.trading.LOADS", 0)
-    found = Trading(database, FakeLink())
+    found = Trading(database, link := FakeLink(), FakeYahoo(link))
     # One account that takes everything in New York, instead of the two that the app begins with.
     await database.pool.execute("DELETE FROM paper_accounts")
     await database.pool.execute(
@@ -116,14 +141,17 @@ async def test_a_signal_is_traded_and_closed(trading, database, monkeypatch):
     trading._link.give(NVDA, (103, 109, 103, 109), start=OPENS + 7 * STEP, spread=0.5)
     await go_to(trading, OPENS + 8 * STEP, monkeypatch)
     (signal,) = await rows(database, "signals")
-    assert (signal["result"], signal["trail"]) == (None, 107)  # 1.5R: its stop is now at 1R
+    assert (signal["result"], signal["trail"]) == (
+        None,
+        103.5,
+    )  # 1.5R: it follows, but still far away
     trading._link.give(NVDA, (109, 109, 100, 101), start=OPENS + 8 * STEP, spread=0.5)
     await go_to(trading, OPENS + 9 * STEP, monkeypatch)
     (trade,) = await rows(database, "paper_trades")
     assert trade["state"] == "closed"
     assert trade["commission"] == 3  # one dollar to buy, and one to sell each half
     assert (trade["half_units"], trade["half_exit"]) == (35, 107)
-    assert trade["profit"] == pytest.approx(71 * 3.5 - 3)
+    assert trade["profit"] == pytest.approx(35 * 3.5 - 3)  # the rest went back to the entry
     assert trade["balance"] == pytest.approx(100_000 + trade["profit"])
     assert await trading.notes() == []
 
@@ -186,10 +214,10 @@ async def test_a_trade_that_cannot_be_halved_is_skipped(trading, database, monke
 async def test_only_the_rest_costs_nights_after_the_half(trading, database, monkeypatch):
     trading._link.give(NVDA, *BOX, UP)
     await go_to(trading, OPENS + 7 * STEP, monkeypatch)
-    first, second = OPENS + timedelta(hours=12), OPENS + timedelta(hours=36)
+    first, second = OPENS + timedelta(days=1), OPENS + timedelta(days=2)
     trading._link.give(NVDA, (103, 106, 103, 105), start=first)
     trading._link.give(NVDA, (105, 105, 102, 104), start=second)
-    await go_to(trading, second + STEP, monkeypatch)
+    await go_to(trading, second + 7 * STEP, monkeypatch)
     (trade,) = await rows(database, "paper_trades")
     assert trade["nights"] == pytest.approx((83 + 42) * 103 * 0.00016611)
     assert trade["profit"] == pytest.approx(41 * 3 - 3 - trade["nights"])
@@ -398,28 +426,94 @@ async def test_an_account_in_euro(trading, database, monkeypatch):
     assert trade["profit"] == pytest.approx(-104 * 3 / 1.6 - 2)
 
 
-async def test_a_trade_goes_on_at_night_and_the_nights_cost(trading, database, monkeypatch):
+async def test_a_trade_goes_on_the_next_day_and_the_nights_cost(trading, database, monkeypatch):
     trading._link.give(NVDA, *BOX, UP)
     await go_to(trading, OPENS + 7 * STEP, monkeypatch)
-    night = OPENS + timedelta(hours=12)
-    trading._link.give(NVDA, LOST, start=night)
+    # A quote of the night, far below the stop, does not end the trade of a share.
+    night = OPENS + timedelta(hours=7)
+    trading._link.give(NVDA, (90, 90, 90, 90), start=night, spread=20)
     await go_to(trading, night + STEP, monkeypatch)
     (trade,) = await rows(database, "paper_trades")
+    assert trade["state"] == "open"
+    assert trading.prices == {}  # nor does it change what the account is worth
+    assert await database.pool.fetchval("SELECT max(ts) FROM trade_candles") == OPENS + 6 * STEP
+    morning = OPENS + timedelta(days=1)
+    trading._link.give(NVDA, LOST, start=morning)
+    await go_to(trading, morning + 7 * STEP, monkeypatch)  # its opening is final then
+    (trade,) = await rows(database, "paper_trades")
+    assert trade["closed_at"] == morning + STEP
     assert trade["nights"] == pytest.approx(83 * 103 * 0.0598 / 360, rel=1e-4)
     assert trade["profit"] == pytest.approx(-83 * 3 - 2 - trade["nights"])
+
+
+async def test_a_target_on_the_next_day_is_followed_until_its_end(trading, database, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP, *[(103, 103.5, 102.5, 103)] * 71)
+    await go_to(trading, OPENS + 78 * STEP, monkeypatch)
+    morning = OPENS + timedelta(days=1)
+    trading._link.give(NVDA, *[(103, 103.5, 102.5, 103)] * 7, (103, 108, 103, 107.9), start=morning)
+    await go_to(trading, morning + 8 * STEP, monkeypatch)
+    signal = (await rows(database, "signals"))[0]
+    assert (signal["ran_at"], signal["result"]) == (morning + 8 * STEP, None)
+    trading._link.give(NVDA, *[(108, 112, 107.9, 112)] * 70, start=morning + 8 * STEP)
+    await go_to(trading, morning + 78 * STEP, monkeypatch)
+    signal = (await rows(database, "signals"))[0]
+    assert (signal["closed_at"], signal["exit"]) == (morning + 78 * STEP, 112)
+    assert (signal["result"], signal["r"]) == ("win", 2)
 
 
 async def test_the_split_of_a_share_is_no_loss(trading, database, monkeypatch):
     trading._link.give(NVDA, *BOX, UP)
     await go_to(trading, OPENS + 7 * STEP, monkeypatch)
-    morning = OPENS + timedelta(hours=20)
+    morning = OPENS + timedelta(days=1)
     trading._link.give(NVDA, (10.3, 10.4, 10.2, 10.3), start=morning)
-    await go_to(trading, morning + STEP, monkeypatch)
+    await go_to(trading, morning + 7 * STEP, monkeypatch)  # its opening is final then
     (trade,) = await rows(database, "paper_trades")
     assert (trade["state"], trade["profit"]) == ("closed", 0)
     assert is_split(100, 25.2)
     assert is_split(10, 100)
     assert not is_split(100, 60)
+
+
+async def test_shares_rest_at_night_and_are_read_again_in_the_morning(trading, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP)
+    trading._link.give("AAPL.NAS-24", *BOX)
+    closes = OPENS + timedelta(hours=6.5)
+    for symbol in ("XAUUSD", "EURUSD", "GBPUSD"):
+        trading._link.give(symbol, *[(1, 1, 1, 1)] * 100)
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    await go_to(trading, closes, monkeypatch)
+    await go_to(trading, closes + timedelta(minutes=35), monkeypatch)
+    trading._link.asked.clear()
+    await go_to(trading, closes + timedelta(minutes=40), monkeypatch)
+    assert trading._link.asked.count("candles_between") == 3  # gold and the currencies
+    trading._link.asked.clear()
+    await go_to(trading, OPENS + timedelta(days=1) + STEP, monkeypatch)
+    assert trading._link.asked.count("candles_between") >= 5
+
+
+async def test_a_short_day_ends_at_one(trading, database, monkeypatch):
+    day = date(2026, 12, 24)
+    opens, closes = share_hours(day)
+    assert closes - opens == timedelta(hours=3.5)
+    run = (103, 109, 103, 109)
+    trading._link.give(NVDA, *BOX, UP, run, start=opens)
+    trading._link.give(NVDA, (109, 110, 109, 110), (80, 80, 80, 80), start=closes - STEP)
+    await go_to(trading, closes + STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert (signal["result"], signal["closed_at"], signal["exit"]) == ("win", closes, 110)
+
+
+def test_the_hours_of_shares():
+    assert share_hours(date(2026, 12, 25)) is None
+    assert not in_hours(OPENS - STEP)
+    assert in_hours(OPENS)
+    assert not in_hours(OPENS + timedelta(hours=6.5))
+    assert last_close(OPENS + STEP) == OPENS + STEP
+    # Before the opening on Monday, it is the close of Friday.
+    monday = share_hours(date(2026, 12, 21))[0]
+    assert last_close(monday) == share_hours(date(2026, 12, 18))[1]
+    assert share_hours(date(2026, 11, 27))[1].hour == 18
+    assert share_hours(date(2026, 7, 2))[1].hour == 20  # the 3rd is the holiday itself
 
 
 def test_days_without_trading():
@@ -725,3 +819,74 @@ def test_which_sessions_are_open():
     christmas = date(2026, 12, 25)
     assert trades_on(christmas, ORB_ASIA)  # gold has no candles then, so there is no box
     assert not trades_on(christmas)
+
+
+async def test_the_box_of_a_share_is_that_of_the_exchange(trading, database, monkeypatch):
+    # An old quote of 90 begins the candle of the broker, as for CCEP on 31 December 2026.
+    trading._link.give(NVDA, (90, 102, 90, 100), *BOX[1:], (99, 99, 96, 96.5))
+    exchange = {OPENS + n * STEP: (*p, 1, None) for n, p in enumerate(BOX)}
+    exchange[OPENS] = (100, 101.9999990, 98.0000009, 100, 1, None)  # as Yahoo sends them
+    trading._openings._yahoo.candles_of["NVDA"] = exchange
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert (signal["box_high"], signal["box_low"], signal["side"]) == (102, 98, -1)
+    assert (signal["stop"], signal["late"]) == (100, False)
+
+
+async def test_an_old_quote_at_the_opening_does_not_end_a_trade(trading, database, monkeypatch):
+    trading._link.give(NVDA, *BOX, DOWN)
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    morning = OPENS + timedelta(days=1)
+    trading._link.give(NVDA, (80, 97, 80, 97), start=morning)
+    quiet = {morning + n * STEP: (97, 97.5, 96, 97, 1, None) for n in range(6)}
+    trading._openings._yahoo.candles_of["NVDA"] = quiet
+    # The opening of the exchange is not final yet, so the trade waits.
+    await go_to(trading, morning + STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert signal["checked"] == OPENS + 7 * STEP
+    trading._link.give(NVDA, *[(97, 97.5, 96, 97)] * 6, start=morning + STEP)
+    await go_to(trading, morning + 7 * STEP, monkeypatch)
+    signal = (await rows(database, "signals"))[0]
+    assert (signal["closed_at"], signal["moved_at"]) == (None, None)
+    assert signal["checked"] == morning + 7 * STEP
+
+
+async def test_shares_wait_for_an_exchange_that_does_not_answer(trading, database, monkeypatch):
+    yahoo = trading._openings._yahoo
+    trading._link.give(NVDA, *BOX, UP)
+    trading._link.give("XAUUSD", *BOX, UP)
+    yahoo.error = YahooUnavailable("away")
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    names = "SELECT m.symbol, s.late FROM signals s JOIN trade_markets m ON m.id = s.market_id"
+    assert [tuple(r) for r in await database.pool.fetch(names)] == [("GOLD", False)]
+    assert "Yahoo" in trading.message
+    asked, yahoo.error = yahoo.asked, None
+    await go_to(trading, OPENS + 8 * STEP, monkeypatch)
+    assert yahoo.asked == asked  # not again at once
+    trading._openings._asked_at -= 60
+    await go_to(trading, OPENS + 9 * STEP, monkeypatch)
+    found = {tuple(r) for r in await database.pool.fetch(names)}
+    assert found == {("GOLD", False), ("NVDA", True)}  # found, but too late to trade
+    assert trading.message == ""
+
+
+async def test_a_share_that_yahoo_does_not_have_uses_its_own_box(trading, database, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP)
+    trading._openings._yahoo.error = YahooRefused("NVDA")
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    # For ten minutes it is asked again, and then the prices of the broker count.
+    assert await rows(database, "signals") == []
+    trading._openings._asked_at -= 60
+    await go_to(trading, OPENS + 8 * STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert (signal["box_high"], signal["box_low"]) == (102, 98)
+
+
+async def test_prices_from_before_a_split_are_not_used(trading, database, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP)
+    trading._openings._yahoo.candles_of["NVDA"] = {
+        OPENS + n * STEP: (10, 10.2, 9.8, 10, 1, None) for n in range(6)
+    }
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert signal["box_high"] == 102

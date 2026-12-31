@@ -63,3 +63,18 @@ The user's rule: after 1.5R the rest is not closed. Its stop is protected and fo
 The user's rule: a wick through the stop that follows does not end the trade, only a 5-minute candle that closes beyond it. The stop at 1R still works by touch, so the profit stays protected.
 `touch.py` compares this with the touch on about 42,000 trades. **Result** (`result_touch.txt`): no difference that can be told from chance: -0.0003R for each trade until March 2026 (t -0.4), and +0.0006R from April to December (t 0.4). A close for 1R as well is worse, by 0.002 to 0.003R.
 `half.py` was run again (`result_app.txt`): 35 shares +0.021R, six markets in New York 0.000R, gold in Asia +0.093R, London -0.050R. `result_trail.txt` is from before this change.
+
+# One program for the backtest of the app, and shares without nights (31 December 2026)
+
+`backtest.py` takes entries and exits from the code of the app and replaces `half.py` as the source of its figures. It found three faults: no entries at 15:50 for shares, trades that ran until the end of the session closed on the next morning, and a wrong scale of CMCSA. Asia and London are the same to the last trade.
+The live signals use other symbols of the shares, which trade around the clock (`load24.py`, since April 2026 or later). **Result** (`result_app.txt`), on the same days and shares: in regular hours -0.011R on these symbols and -0.007R in the backtest, but -0.145R with their nights, because the spread is often 50 times wider then. The user decided the same day that shares are only followed in regular hours.
+
+**1.5R on a later day.** The user's idea: when 1.5R comes only after the session, do not close the rest, but let the stop follow the price until the next end of that session. The test (`result_nextday.txt`): +0.002R for each trade until March 2026 (t 1.9 by week), and +0.002R from April (t 0.8). In New York it is slightly worse on the six markets. Not proven.
+
+# The box of shares from the exchange (31 December 2026)
+
+The user showed that CCEP had another box at the Nasdaq than in the app: its 09:30 candle at IC Markets began with an old quote. `open5.py` and `open5test.py` compare both on the symbols of the live signals, 7,055 share days since October 2026. **Result:** the box of IC Markets was wrong by more than a fifth of its height on 17.5% of them. With the box and the 09:30 candle of the exchange 52.2% of 10,471 trades won, +0.045R on average, against 52.1% and +0.040R. This is a repair, no better strategy: the long backtest used the box of the exchange already.
+
+# Only 3 ATR after 1.5R (1 January 2027)
+
+The user decided that from 1.5R on only the stop at 3 ATR ends a trade, without the touch of 1R, and that a trade which reaches 1.5R on a later day is followed too. **Test before** (without later days): -0.0648R against -0.0646R until March 2026, and -0.0284R against -0.0269R from April, so no difference (t -0.5 and -0.8 by week). **With both rules** (`result_app.txt`): Asia +0.111R (was +0.093R), London -0.055R (-0.050R), New York +0.003R on the six markets (+0.002R) and -0.057R on shares (-0.056R).

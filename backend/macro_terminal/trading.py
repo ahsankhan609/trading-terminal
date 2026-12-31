@@ -3,12 +3,17 @@
 Every 5 minutes it reads the finished candles of all markets, on a connection of its own to
 MetaTrader 5. After a break it reads what is missing: signals that are found too late are kept, but
 not traded, and open trades go on from the stored candles. Nothing is ever sent to the broker.
+
+Shares are read from symbols that trade around the clock, because only those have a candle at 09:30.
+Their nights are left out: a single quote with a spread of 50 times the usual one would end trades
+at prices that no exchange had. The opening of a share comes from the exchange (openings.py), so
+what happens to it from 09:30 is only worked out once the first half hour is over.
 """
 
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import NamedTuple
 
@@ -18,9 +23,11 @@ from . import orb, paper
 from .bell import Note
 from .candles import ICMARKETS_CLOCK, NEW_YORK, Candle, server_to_utc, utc_to_server
 from .database import Database
-from .hours import holiday
+from .hours import share_hours
 from .jobs import DATABASE_ERRORS
 from .mt5 import Mt5Link, Mt5RequestFailed, Mt5Unavailable
+from .openings import Openings
+from .yahoo import Yahoo
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +38,7 @@ LOADS = 1.0  # between two looks at what MT5 has after a break
 ASK_FOR = 60.0  # and for how long
 LATE = timedelta(minutes=3)  # a signal that is found later is not traded any more
 SPAN = timedelta(days=5)  # of one request
+SHARES_REST = timedelta(minutes=30)  # after their close
 OVERLAP = timedelta(hours=1)  # read again, in case a candle was missing
 TIMEOUT = 90.0
 QUOTE_SECONDS = 1.0
@@ -71,7 +79,40 @@ def is_split(before: float, after: float) -> bool:
 
 def trades_on(day: date, rules: orb.Rules = orb.ORB_NEW_YORK) -> bool:
     """Whether signals are looked for in this session on this day."""
-    return day.weekday() < 5 and not (rules.share_days and holiday(day, "stock"))
+    return share_hours(day) is not None if rules.share_days else day.weekday() < 5
+
+
+def in_hours(ts: datetime) -> bool:
+    """Whether American shares trade at this time."""
+    hours = share_hours(ts.astimezone(NEW_YORK).date())
+    return hours is not None and hours[0] <= ts < hours[1]
+
+
+def last_close(at: datetime) -> datetime:
+    """The newest time until which shares have candles: now, or the last time that they closed."""
+    day = at.astimezone(NEW_YORK).date()
+    while True:
+        hours = share_hours(day)
+        if hours and hours[0] < at:
+            return min(at, hours[1])
+        day -= timedelta(days=1)
+
+
+def ends_of(rules: orb.Rules, *, share: bool) -> Callable[[datetime], datetime]:
+    """Gives the first end of a session after a time."""
+
+    def ends(ts: datetime) -> datetime:
+        day = ts.astimezone(rules.zone).date()
+        while True:
+            if trades_on(day, rules):
+                end = orb.session(day, rules)[1]
+                if share and (hours := share_hours(day)):
+                    end = min(end, hours[1])
+                if ts < end:
+                    return end
+            day += timedelta(days=1)
+
+    return ends
 
 
 def looks_at(rules: orb.Rules, symbol: str) -> bool:
@@ -95,8 +136,9 @@ def slot(now: datetime) -> datetime:
 
 
 class Trading:
-    def __init__(self, database: Database, link: Mt5Link) -> None:
+    def __init__(self, database: Database, link: Mt5Link, yahoo: Yahoo) -> None:
         self._database = database
+        self._openings = Openings(database, yahoo)
         self._link = link
         self._markets: list[Market] = []
         self._prepared = False  # the symbols are in Market Watch
@@ -160,6 +202,8 @@ class Trading:
         end = slot(datetime.now(UTC) - timedelta(seconds=SETTLES))
         if self.read_until is None or end > self.read_until:
             await self.step(end)
+        elif self._openings.due(datetime.now(UTC)):
+            await self._read_openings()
         elif time.monotonic() - self._watched_at < WATCHED:
             await self._read_quotes()
         await asyncio.sleep(QUOTE_SECONDS)
@@ -181,9 +225,14 @@ class Trading:
         """Returns the time of the newest one: the clock of the broker, not of this computer."""
         ids = {m.broker_symbol: m.id for m in self._markets if m.broker_symbol not in self._missing}
         rows = await self._link.call("quotes", list(ids), timeout=TIMEOUT)
-        self.prices = {ids[name]: Price(bid, ask) for name, _, bid, ask, _ in rows if bid and ask}
-        newest = max((row[1] for row in rows), default=0)
-        return server_to_utc(newest, ICMARKETS_CLOCK)
+        newest = server_to_utc(max((row[1] for row in rows), default=0), ICMARKETS_CLOCK)
+        closed = set() if in_hours(newest) else {m.id for m in self._markets if m.kind == "share"}
+        self.prices = {
+            ids[name]: Price(bid, ask)
+            for name, _, bid, ask, _ in rows
+            if bid and ask and ids[name] not in closed
+        }
+        return newest
 
     # ------------------------------------------------------------ one step
     async def step(self, end: datetime) -> None:
@@ -191,14 +240,23 @@ class Trading:
         started = time.monotonic()
         # Fails when MT5 has no connection to the broker: then its candles can be unfinished.
         broker = await self._read_quotes()
+        shares_end = last_close(end)
+        # After the close they are read for a while, in case a candle comes late, and then rest.
+        rest = not (self._fresh or self._again) and self.read_until >= shares_end + SHARES_REST
+        markets = [
+            m
+            for m in self._markets
+            if m.broker_symbol not in self._missing and not (rest and m.kind == "share")
+        ]
         starts, long = {}, False
-        for m in self._markets:
-            starts[m.id], is_long = await self._start_of(m, end)
-            long |= is_long and m.broker_symbol not in self._missing
+        for m in markets:
+            until = shares_end if m.kind == "share" else end
+            starts[m.id], is_long = await self._start_of(m, until)
+            long |= is_long
         failed: set[str] = set()
         if long or self._fresh:
             await self._load(starts, end)
-        waiting = [m for m in self._markets if m.broker_symbol not in self._missing]
+        waiting = markets
         # At night and in quiet moments a candle can be missing for good, so not for long.
         while True:
             late = []
@@ -210,7 +268,7 @@ class Trading:
                 except Mt5RequestFailed as exc:
                     log.warning("trading: no candles of %s (%s)", m.broker_symbol, exc)
                     failed.add(m.symbol)
-            if len(failed) == len(self._markets) - len(self._missing):
+            if len(failed) == len(markets):
                 raise Mt5RequestFailed("no market can be read")
             active = in_session(end)
             waiting = [m for m in late if any(looks_at(rules, m.symbol) for rules in active)]
@@ -226,6 +284,16 @@ class Trading:
         missing = failed | {m.symbol for m in self._markets if m.broker_symbol in self._missing}
         names = ", ".join(sorted(missing))
         self.ok, self.message = True, f"IC Markets gives no prices for {names}." if names else ""
+        await self._read_openings()
+
+    async def _read_openings(self) -> None:
+        now = datetime.now(UTC)
+        if self._openings.due(now) and await self._openings.read(now):
+            await self.evaluate()
+        if self._openings.failed:
+            self.message = "Yahoo gives no opening prices. The signals of shares wait for them."
+        elif self.message.startswith("Yahoo"):
+            self.message = ""
 
     async def _start_of(self, market: Market, end: datetime) -> tuple[datetime, bool]:
         """From when candles are read, and whether that is after a break."""
@@ -242,7 +310,9 @@ class Trading:
             midnight = datetime(day.year, day.month, day.day, tzinfo=NEW_YORK)
             return midnight.astimezone(UTC), True
         start = last + orb.STEP - OVERLAP
-        return start, end - start > 2 * OVERLAP
+        # A market without newer candles, such as a halted share, is no break when we were here.
+        away = self.read_until is None or end - self.read_until > OVERLAP
+        return start, away and end - start > 2 * OVERLAP
 
     async def _load(self, starts: dict[int, datetime], end: datetime) -> None:
         """After a break MT5 is still loading, and answers with a part. Ask until it is the same."""
@@ -250,7 +320,7 @@ class Trading:
         for _ in range(5):
             counts = []
             for m in self._markets:
-                if m.broker_symbol in self._missing:
+                if m.id not in starts:
                     continue
                 try:
                     counts.append(len(await self._candles(m, starts[m.id], end)))
@@ -264,8 +334,11 @@ class Trading:
     async def _read(self, market: Market, start: datetime, end: datetime, broker: datetime) -> bool:
         """Store the candles of a market. True when the newest one is there."""
         candles = [c for c in await self._candles(market, start, end) if c.ts + orb.STEP <= broker]
+        newest = any(c.ts == end - orb.STEP for c in candles)
+        if market.kind == "share":
+            candles = [c for c in candles if in_hours(c.ts)]
         if not candles:
-            return False
+            return newest
         columns = list(zip(*candles, strict=True))
         async with self._database.pool.acquire() as conn, conn.transaction():
             changed = await conn.fetch(
@@ -290,7 +363,7 @@ class Trading:
                     market.id,
                     min(r["ts"] for r in changed),
                 )
-        return any(c.ts == end - orb.STEP for c in candles)
+        return newest
 
     async def _candles(self, market: Market, start: datetime, end: datetime) -> list[Candle]:
         found: list[Candle] = []
@@ -349,7 +422,13 @@ class Trading:
         while day <= until:
             if trades_on(day, rules):
                 bars = await _bars(conn, m.id, *orb.session(day, rules))
-                for s in orb.signals_of(day, bars, rules):
+                edges = await conn.fetchrow(
+                    "SELECT box_high, box_low FROM trade_openings WHERE market_id = $1"
+                    " AND day = $2 AND box_high IS NOT NULL",
+                    m.id,
+                    day,
+                )
+                for s in orb.signals_of(day, bars, rules, tuple(edges) if edges else None):
                     late = now - s.at > LATE
                     new = await conn.fetchval(
                         "INSERT INTO signals (session, market_id, day, number, side, at,"
@@ -377,16 +456,21 @@ class Trading:
         for row in await conn.fetch("SELECT * FROM signals WHERE closed_at IS NULL ORDER BY id"):
             share = kinds[row["market_id"]] == "share"
             signal = orb.Signal(*(row[name] for name in orb.Signal._fields))
-            ends = orb.session(row["day"], orb.SESSIONS[row["session"]])[1]
+            ends = ends_of(orb.SESSIONS[row["session"]], share=share)
             state, checked = orb.State(row["moved_at"], row["half"]), row["checked"]
-            if checked < ends:  # from the start: a stop that follows the price needs all of it
+            if row["ran_at"]:  # from the start: a stop that follows the price needs all of it
                 state, checked = orb.State(), row["at"]
             before = await _bars_before(conn, row["market_id"], checked)
             # In parts: after a long break most trades end soon, and the rest is not needed.
+            most = PART
             while state.result is None and (
-                bars := await _bars(conn, row["market_id"], checked, END_OF_TIME, PART)
+                bars := await _bars(conn, row["market_id"], checked, END_OF_TIME, most)
             ):
-                state = _go_on_with(signal, bars, state, ends, before, share=share)
+                found = _go_on_with(signal, bars, state, ends, before, share=share)
+                if found.ran_at and found.result is None and len(bars) == most:
+                    most *= 2  # nor can it be continued from the next part
+                    continue
+                state = found
                 checked, before = bars[-1].ts + orb.STEP, bars[-orb.RANGE_CANDLES - 1 :]
             if checked == row["checked"] and state.result is None:
                 continue
@@ -406,7 +490,7 @@ def _go_on_with(
     signal: orb.Signal,
     bars: list[orb.Bar],
     state: orb.State,
-    ends: datetime,
+    ends: Callable[[datetime], datetime],
     before: Sequence[orb.Bar],
     *,
     share: bool,
@@ -424,8 +508,8 @@ def _go_on_with(
 async def _bars_before(conn: asyncpg.Connection, market_id: int, at: datetime) -> list[orb.Bar]:
     """The candles from which the usual range of the next one is known."""
     rows = await conn.fetch(
-        "SELECT ts, open, high, low, close, coalesce(spread, 0) FROM trade_candles"
-        " WHERE market_id = $1 AND ts < $2 ORDER BY ts DESC LIMIT $3",
+        "SELECT ts, open, high, low, close, coalesce(spread, 0) FROM trade_bars"
+        " WHERE known AND market_id = $1 AND ts < $2 ORDER BY ts DESC LIMIT $3",
         market_id,
         at,
         orb.RANGE_CANDLES + 1,
@@ -438,8 +522,8 @@ async def _bars(
 ) -> list[orb.Bar]:
     """Stored candles. One without a spread has the one before it."""
     rows = await conn.fetch(
-        "SELECT ts, open, high, low, close, spread FROM trade_candles"
-        " WHERE market_id = $1 AND ts >= $2 AND ts < $3 ORDER BY ts LIMIT $4",
+        "SELECT ts, open, high, low, close, spread FROM trade_bars"
+        " WHERE known AND market_id = $1 AND ts >= $2 AND ts < $3 ORDER BY ts LIMIT $4",
         market_id,
         start,
         end,
@@ -450,7 +534,7 @@ async def _bars(
     spread = rows[0]["spread"]
     if spread is None:
         spread = await conn.fetchval(
-            "SELECT spread FROM trade_candles WHERE market_id = $1 AND spread IS NOT NULL"
+            "SELECT spread FROM trade_bars WHERE market_id = $1 AND spread IS NOT NULL"
             " ORDER BY abs(extract(epoch FROM ts - $2::timestamptz)) LIMIT 1",
             market_id,
             start,

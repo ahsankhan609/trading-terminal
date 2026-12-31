@@ -28,6 +28,7 @@ async def test_schema_matches_the_plan(database):
         "signals",
         "trade_candles",
         "trade_markets",
+        "trade_openings",
         "instruments",
         "candles",
         "calendar_changes",

@@ -319,7 +319,7 @@ def create_app(
     yahoo = Yahoo()
     book.laptop = laptop
     prices = Prices(database, brokers, yahoo, laptop)
-    trading = Trading(database, brokers[0].trade_link)
+    trading = Trading(database, brokers[0].trade_link, yahoo)
     collector = news.News(database)
     reader = articles.Reader(database, collector)
     linker = news_links.Linker(database, collector, lambda: prices.offered)

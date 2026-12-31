@@ -4,6 +4,22 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 
 ## [Unreleased]
 
+### Added
+
+- The Dashboard shows the three sessions live and on older prices side by side, with the shares of New York apart from the indices, metals and oil.
+- Results on older prices for the 8 shares that had none, for a shorter time.
+
+### Changed
+
+- Shares are only followed while the American share market is open, 09:30 to 16:00 in New York, and until 13:00 on short days. Quotes of the night with a very wide spread had stopped trades at prices that no exchange had. All signals and paper trades of shares were worked out again.
+- The box and the first candle of a share come from the exchange now, by way of Yahoo. At IC Markets that candle can begin with an old quote, which made boxes too high on about 1 of 6 days, delayed or hid signals, and ended trades at wrong prices. All signals and paper trades of shares were worked out again.
+- From 1.5R on only the stop that follows the price at 3 ATR ends a trade, and no longer a touch of 1R. A trade that reaches 1.5R on a later day is followed until that session ends, instead of being closed at 1.5R. Both hold for all instruments and sessions. All signals and paper trades were worked out again. On older prices gold in Asia got better by 0.02R, and the rest stayed about the same.
+- An open trade past 1.5R is called "Following", because its stop follows the price.
+
+### Fixed
+
+- The results of ORB on older prices come from the code of the live signals now. Before, entries at 15:50 in New York were missing, a trade that ran until the end of the session was closed on the next morning, and the prices of CMCSA had a wrong scale. Asia and London did not change.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added
