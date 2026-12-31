@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
-import { type Account, type AccountWanted, growthText, marketsText, money, percent, PLAYGROUND, tone, usePolled, strategiesText } from "@/lib/trading";
+import { type Account, type AccountWanted, growthText, marketsText, money, percent, PLAYGROUND, tone, usePolled, sessionsText } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 import { AccountForm } from "@/screens/trading/AccountForm";
@@ -51,8 +51,8 @@ export function Paper({ part, onPart, onSignal, version, instruments, timezone }
 }
 
 const wantedOf = (from: Omit<Account, "name">): Omit<AccountWanted, "name"> => {
-  const { notes, currency, start_balance, strategies, markets, risk, most_risk, commission, commission_buy, commission_sell, slippage, nights } = from;
-  return { notes, currency, start_balance, strategies, markets, risk, most_risk, commission, commission_buy, commission_sell, slippage, nights };
+  const { notes, currency, start_balance, sessions, markets, risk, most_risk, commission, commission_buy, commission_sell, slippage, nights } = from;
+  return { notes, currency, start_balance, sessions, markets, risk, most_risk, commission, commission_buy, commission_sell, slippage, nights };
 };
 
 function Accounts({ version, onOpen, onNew }: { version: number | undefined; onOpen: (id: number) => void; onNew: () => void }) {
@@ -81,7 +81,7 @@ function Accounts({ version, onOpen, onNew }: { version: number | undefined; onO
               <thead>
                 <tr className="text-left">
                   <th className={HEAD}>Account</th>
-                  <th className={HEAD}>Strategies</th>
+                  <th className={HEAD}>Sessions of ORB</th>
                   <th className={HEAD}>Instruments</th>
                   <th className={right}>Balance</th>
                   <th className={right}>Equity</th>
@@ -99,7 +99,7 @@ function Accounts({ version, onOpen, onNew }: { version: number | undefined; onO
                   return (
                     <tr key={a.id} onClick={() => onOpen(a.id)} className="relative cursor-pointer border-t border-border/60 hover:bg-muted/50">
                       <td className={CELL}><PageLink row to={screenPath("paper", `${a.id}`)} className="font-semibold hover:text-primary" onOpen={() => onOpen(a.id)}>{a.name}</PageLink></td>
-                      <td className={CELL}>{strategiesText(a.strategies)}</td>
+                      <td className={CELL}>{sessionsText(a.sessions)}</td>
                       <td className={CELL}><span className="relative z-10" title={a.markets.join(", ")}>{marketsText(a.markets)}</span></td>
                       <td className={cell}>{money(a.balance, a.currency)}</td>
                       <td className={cell}>{money(a.equity, a.currency)}</td>

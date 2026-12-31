@@ -1,0 +1,45 @@
+
+Everything: 20166 and 21972 trades
+  Touch (now)                    | -0.0026R, against now +0.0000 (t +0.0) | -0.0084R, against now +0.0000 (t +0.0)
+  Closed at 1.5R                 | -0.0123R, against now -0.0097 (t -2.8) | -0.0095R, against now -0.0011 (t -0.4)
+  Close beyond, 1R still by touch | -0.0029R, against now -0.0003 (t -0.4) | -0.0078R, against now +0.0006 (t +0.4)
+  Close beyond, 1R too           | -0.0050R, against now -0.0024 (t -1.2) | -0.0114R, against now -0.0030 (t -1.1)
+
+Six markets, Asia: 3633 and 4404 trades
+  Touch (now)                    | -0.0311R, against now +0.0000 (t +0.0) | +0.0085R, against now +0.0000 (t +0.0)
+  Closed at 1.5R                 | -0.0392R, against now -0.0081 (t -1.2) | +0.0023R, against now -0.0062 (t -0.9)
+  Close beyond, 1R still by touch | -0.0282R, against now +0.0029 (t +1.5) | +0.0128R, against now +0.0044 (t +0.9)
+  Close beyond, 1R too           | -0.0337R, against now -0.0026 (t -0.7) | +0.0134R, against now +0.0050 (t +0.8)
+
+Six markets, London: 5314 and 6279 trades
+  Touch (now)                    | -0.0352R, against now +0.0000 (t +0.0) | -0.0605R, against now +0.0000 (t +0.0)
+  Closed at 1.5R                 | -0.0596R, against now -0.0245 (t -2.5) | -0.0676R, against now -0.0070 (t -1.2)
+  Close beyond, 1R still by touch | -0.0369R, against now -0.0017 (t -0.6) | -0.0592R, against now +0.0013 (t +0.4)
+  Close beyond, 1R too           | -0.0376R, against now -0.0024 (t -0.5) | -0.0703R, against now -0.0098 (t -1.3)
+
+Six markets, NewYork: 1785 and 1909 trades
+  Touch (now)                    | +0.0360R, against now +0.0000 (t +0.0) | -0.0274R, against now +0.0000 (t +0.0)
+  Closed at 1.5R                 | +0.0195R, against now -0.0166 (t -1.6) | -0.0220R, against now +0.0054 (t +0.8)
+  Close beyond, 1R still by touch | +0.0356R, against now -0.0004 (t -0.2) | -0.0304R, against now -0.0030 (t -1.0)
+  Close beyond, 1R too           | +0.0281R, against now -0.0080 (t -2.3) | -0.0333R, against now -0.0059 (t -0.8)
+
+Gold, Asia: 649 and 772 trades
+  Touch (now)                    | -0.0009R, against now +0.0000 (t +0.0) | +0.1617R, against now +0.0000 (t +0.0)
+  Closed at 1.5R                 | +0.0045R, against now +0.0054 (t +0.5) | +0.1467R, against now -0.0150 (t -1.0)
+  Close beyond, 1R still by touch | +0.0064R, against now +0.0073 (t +1.7) | +0.1585R, against now -0.0032 (t -1.5)
+  Close beyond, 1R too           | +0.0193R, against now +0.0202 (t +1.7) | +0.1517R, against now -0.0100 (t -1.5)
+
+Gold, London: 986 and 1026 trades
+  Touch (now)                    | -0.0733R, against now +0.0000 (t +0.0) | -0.0115R, against now +0.0000 (t +0.0)
+  Closed at 1.5R                 | -0.0734R, against now -0.0002 (t -0.0) | -0.0269R, against now -0.0154 (t -1.0)
+  Close beyond, 1R still by touch | -0.0745R, against now -0.0013 (t -0.3) | -0.0175R, against now -0.0060 (t -1.5)
+  Close beyond, 1R too           | -0.0758R, against now -0.0025 (t -0.2) | -0.0309R, against now -0.0194 (t -2.5)
+
+35 shares, New York: 9434 and 9380 trades
+  Touch (now)                    | +0.0194R, against now +0.0000 (t +0.0) | +0.0225R, against now +0.0000 (t +0.0)
+  Closed at 1.5R                 | +0.0187R, against now -0.0008 (t -0.3) | +0.0264R, against now +0.0039 (t +2.3)
+  Close beyond, 1R still by touch | +0.0186R, against now -0.0008 (t -1.6) | +0.0215R, against now -0.0010 (t -1.8)
+  Close beyond, 1R too           | +0.0182R, against now -0.0012 (t -1.1) | +0.0208R, against now -0.0017 (t -1.8)
+
+trades where touch and close differ 0.07549005648108596 close better 602 worse 2579
+R below 0.5 after 1.5R, n3 165

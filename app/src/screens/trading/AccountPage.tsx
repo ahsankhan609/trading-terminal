@@ -7,13 +7,13 @@ import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
 import { MONTHS } from "@/lib/macro";
 import { formatShort, formatSpan } from "@/lib/time";
-import { type Account, type Analysis, type Group, growthText, marketsText, money, percent, priceOf, rText, tone, type Trade, type TradePage, usePolled, STRATEGY_TIMES, strategiesText } from "@/lib/trading";
+import { type Account, type Analysis, type Group, growthText, marketsText, money, percent, priceOf, rText, tone, type Trade, type TradePage, usePolled, SESSIONS, sessionsText } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
 import { AccountForm } from "./AccountForm";
 import { EquityChart } from "./charts";
 import { Guide } from "./Guide";
-import { MarketName, Outcome, Problem, SideMark, Tile, TILES } from "./parts";
+import { MarketName, Outcome, Problem, SessionMark, SideMark, Tile, TILES } from "./parts";
 
 type Props = {
   id: number;
@@ -68,11 +68,11 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
     ["Signals skipped", facts.skipped],
     ["Signals missed", facts.missed],
   ];
-  const session = STRATEGY_TIMES[account.strategies[0] ?? "orb"];
+  const clock = account.sessions.length === 1 ? SESSIONS[account.sessions[0]!].place : "UTC";
   const rules: [string, ReactNode][] = [
     ["Started", formatShort(account.created_at, timezone)],
     ["Starting balance", cash(account.start_balance)],
-    ["Strategies", strategiesText(account.strategies)],
+    ["Sessions of ORB", account.sessions.map((key) => SESSIONS[key].name).join(", ")],
     ["Instruments", account.markets.join(", ") || "All"],
     ["Risk of a trade", percent(account.risk, 2)],
     ["Limit for all open trades", percent(account.most_risk, 1)],
@@ -84,7 +84,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
     <div className="space-y-2">
       <section className="surface flex flex-wrap items-center gap-2 p-4">
         <Button variant="outline" onClick={onBack}>All accounts</Button>
-        <h2 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{account.name} <span className="font-normal text-muted-foreground">{strategiesText(account.strategies)} · {marketsText(account.markets) === "All" ? "all instruments" : marketsText(account.markets)}</span></h2>
+        <h2 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{account.name} <span className="font-normal text-muted-foreground">ORB · {sessionsText(account.sessions) === "All" ? "all sessions" : sessionsText(account.sessions)} · {marketsText(account.markets) === "All" ? "all instruments" : marketsText(account.markets)}</span></h2>
         {doing === "delete" ? (
           <div role="alertdialog" aria-label="Delete this account" className="flex flex-wrap items-center gap-2">
             <span>Delete the account and its {account.closed_trades + account.open_trades} trades for good?</span>
@@ -119,7 +119,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
           <h3 className="font-semibold">Balance and equity</h3>
           <Legend lines={[BALANCE, EQUITY]} />
         </div>
-        {data.curve.length > 1 ? <EquityChart curve={data.curve} timezone={timezone} /> : <p className="py-6 text-muted-foreground">The line begins with the first trade. Signals come {session.when}.</p>}
+        {data.curve.length > 1 ? <EquityChart curve={data.curve} timezone={timezone} /> : <p className="py-6 text-muted-foreground">The line begins with the first trade. Signals come {account.sessions.map((key) => `from ${SESSIONS[key].signals} in ${SESSIONS[key].place}`).join(", ")}.</p>}
       </section>
       <Trades id={id} account={account} version={version} {...{ onSignal, instruments, timezone }} />
       <Months months={data.months} />
@@ -127,10 +127,11 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
         <div className="grid gap-2 xl:grid-cols-2">
           <Groups title="By instrument" groups={data.markets} cash={cash} />
           <div className="space-y-2">
+            {account.sessions.length > 1 && <Groups title="By session" groups={data.sessions} cash={cash} />}
             <Groups title="Buys and sells" groups={data.sides} cash={cash} />
-            <Groups title="By entry of the day" groups={data.entries} cash={cash} />
+            <Groups title="By entry of the session" groups={data.entries} cash={cash} />
             <Groups title="By weekday" groups={data.weekdays} cash={cash} />
-            <Groups title={`By hour of the signal, ${session.place}`} groups={data.hours} cash={cash} />
+            <Groups title={`By hour of the signal, ${clock}`} groups={data.hours} cash={cash} />
           </div>
         </div>
       )}
@@ -226,12 +227,13 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
   const page = data ?? (last?.kind === kind ? last.page : null);
   const cash = (value: number | null, signed = false) => money(value, account.currency, signed);
   const empty = { open: "No trade is open.", closed: "No trade was closed yet.", left: "Every signal was traded." }[kind];
-  const heads = kind === "left" ? ["Signal", "Instrument", "Side", "Why it was not traded", ""]
-    : ["Signal", "Instrument", "Side", "Units", "Entry", ...(kind === "open" ? ["Now", "Stop", "1.5R", "Risk"] : ["Exit", "Closed", "Result", "Costs"]), "Profit", ""];
+  const heads = kind === "left" ? ["Signal", "Instrument", "Session", "Side", "Why it was not traded", ""]
+    : ["Signal", "Instrument", "Session", "Side", "Units", "Entry", ...(kind === "open" ? ["Now", "Stop", "1.5R", "Risk"] : ["Exit", "Closed", "Result", "Costs"]), "Profit", ""];
   const row = (t: Trade) => (
     <tr key={t.id} onClick={() => onSignal(`${t.id}`)} className="relative cursor-pointer border-t border-border/60 hover:bg-muted/50">
       <td className={CELL}><PageLink row to={screenPath("signals", `${t.id}`)} className="hover:text-primary" onOpen={() => onSignal(`${t.id}`)}>{formatShort(t.at, timezone)}</PageLink></td>
       <td className={CELL}><MarketName market={t} instruments={instruments} /></td>
+      <td className={CELL}><SessionMark session={t.session} /></td>
       <td className={CELL}><SideMark side={t.side} /></td>
       {kind === "left" ? <td className={CELL}>{t.state === "missed" ? "Missed" : "Skipped"}: {t.reason}</td> : (
         <>
@@ -240,7 +242,7 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
           {kind === "open" ? (
             <>
               <td className={CELL}>{priceOf(t.now ?? null, t)}</td>
-              <td className={CELL}>{t.trail !== null ? <span className="relative z-10" title="It follows the price">{priceOf(t.trail, t)} (follows)</span> : t.moved_at ? <span className="relative z-10" title="Moved to the entry">{priceOf(t.entry, t)} (entry)</span> : priceOf(t.stop, t)}</td>
+              <td className={CELL}>{t.trail !== null ? <span className="relative z-10" title="It follows the price. A candle has to close beyond it.">{priceOf(t.trail, t)} (follows)</span> : t.moved_at ? <span className="relative z-10" title="Moved to the entry">{priceOf(t.entry, t)} (entry)</span> : priceOf(t.stop, t)}</td>
               <td className={CELL}>{priceOf(t.target, t)}</td>
               <td className={CELL}>{t.moved_at ? "None" : cash(t.risked)}</td>
             </>

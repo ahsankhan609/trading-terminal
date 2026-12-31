@@ -103,11 +103,11 @@ async def _settle(conn: asyncpg.Connection, account: asyncpg.Record) -> bool:
         " t.rate, t.risked, t.half_at, t.half_units, t.half_paid, t.half_profit"
         " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
         " LEFT JOIN paper_trades t ON t.signal_id = s.id AND t.account_id = $1"
-        " WHERE s.at >= $2 AND s.strategy = ANY($3) AND ($4::text[] = '{}' OR m.symbol = ANY($4))"
+        " WHERE s.at >= $2 AND s.session = ANY($3) AND ($4::text[] = '{}' OR m.symbol = ANY($4))"
         " AND (t.id IS NULL OR t.state = 'open')",
         account["id"],
         account["created_at"],
-        account["strategies"],
+        account["sessions"],
         account["markets"],
     )
     costs = Costs(

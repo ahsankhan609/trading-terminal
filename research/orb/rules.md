@@ -57,3 +57,9 @@ The user's rule: after 1.5R the rest is not closed. Its stop is protected and fo
 `trail.py` compares ten ways, with the half at 1R as above. Chosen by the average of all markets and sessions until 31 March 2026: **3 ATR behind the best price** (14 candles of 5 minutes), never below 1R.
 **Result** (`result_trail.txt`): against closing at 1.5R it adds +0.010R for each trade in the period of the choice (t 2.8), and +0.001R from April to December 2026 (t 0.4). So the gain is not proven. All ten ways are close to each other.
 `half.py` now follows the entries with the code of the app and this exit (`result_app.txt`). It writes the figures that the app shows: 35 shares +0.022R, six markets in New York +0.002R, gold in Asia +0.091R, six markets in London -0.049R (11,593 trades, 47% won). London was added because the user wants to see it on new prices, not because it passed. `result_half.txt` is from before this change.
+
+# The 3 ATR stop needs a close, and 1R a touch (31 December 2026)
+
+The user's rule: a wick through the stop that follows does not end the trade, only a 5-minute candle that closes beyond it. The stop at 1R still works by touch, so the profit stays protected.
+`touch.py` compares this with the touch on about 42,000 trades. **Result** (`result_touch.txt`): no difference that can be told from chance: -0.0003R for each trade until March 2026 (t -0.4), and +0.0006R from April to December (t 0.4). A close for 1R as well is worse, by 0.002 to 0.003R.
+`half.py` was run again (`result_app.txt`): 35 shares +0.021R, six markets in New York 0.000R, gold in Asia +0.093R, London -0.050R. `result_trail.txt` is from before this change.

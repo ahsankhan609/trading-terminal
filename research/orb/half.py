@@ -8,7 +8,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime,timezone
 from engine import *
-from macro_terminal.orb import Bar,ORB,ORB_ASIA,ORB_LONDON,Signal,State,WON,follow,session
+from macro_terminal.orb import Bar,ORB_ASIA,ORB_LONDON,ORB_NEW_YORK,Signal,State,WON,follow,session
 from macro_terminal.paper import nights_between
 import markets
 APP=HERE/'../../backend/macro_terminal/orb_backtest.json'; FEE3=1/250
@@ -31,7 +31,7 @@ def one(sym):
     if f: ticker=f.stem; x=load(ticker,daily(sym))[0]; cost=(.0598/360,-.0098/360)
     else: f=HERE/'out5'/f'{sym}.pkl'; x=prices(sym); cost=markets.NIGHT[sym]
     d=pickle.load(open(f,'rb'))
-    return sym,d['first'],{k:[a for t in d['trades']['yours'] if t.side==k and (a:=again(x,t,*cost,ORB))] for k in (1,-1)}
+    return sym,d['first'],{k:[a for t in d['trades']['yours'] if t.side==k and (a:=again(x,t,*cost,ORB_NEW_YORK))] for k in (1,-1)}
 def session_of(sym,rules,name):
     """Asia and London, from the older test of three sessions with any number of entries."""
     from sessions import T as _  # the pickle needs it
@@ -49,7 +49,7 @@ def line(name,q):
 if __name__=='__main__':
     known=json.loads(APP.read_text(encoding='utf-8'))
     with ProcessPoolExecutor(5) as p:
-        R=list(p.map(one,known['orb']))
+        R=list(p.map(one,known['new-york']))
         AS=session_of('GOLD',ORB_ASIA,'Asia'); LO=dict(zip(ORB_LONDON.symbols,p.map(session_of,ORB_LONDON.symbols,[ORB_LONDON]*6,['London']*6)))
     entry=lambda f,q:{'since':f,'buy':side(q[1]),'sell':side(q[-1])}; new={s:entry(f,q) for s,f,q in R}
     allof=lambda names:[a for s,_,q in R if s in names for k in (1,-1) for a in q[k]]
@@ -58,5 +58,5 @@ if __name__=='__main__':
     for s,(f,q) in LO.items(): line(f'{s} London',q[1]+q[-1])
     line('London, all',[a for f,q in LO.values() for k in (1,-1) for a in q[k]])
     j=lambda k,v:f'  {json.dumps(k)}: {json.dumps(v)}'
-    parts={'orb':new,'orb-asia':{'GOLD':entry(*AS)},'orb-london':{s:entry(*v) for s,v in LO.items()}}
+    parts={'asia':{'GOLD':entry(*AS)},'london':{s:entry(*v) for s,v in LO.items()},'new-york':new}
     APP.write_text('{\n'+',\n'.join(f' {json.dumps(n)}: {{\n'+',\n'.join(j(k,v) for k,v in d.items())+'\n }' for n,d in parts.items())+'\n}\n',encoding='utf-8',newline='\n')

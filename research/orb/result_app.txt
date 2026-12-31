@@ -1,16 +1,16 @@
-US100               595 won  50.9% (1.5R 37.1%, only 1R 13.8%) old  43.1% | new +0.016R  old +0.040R  without costs +0.039R | difference -0.0237 +- 0.0137
-US500               614 won  52.4% (1.5R 35.7%, only 1R 16.8%) old  42.9% | new +0.040R  old +0.034R  without costs +0.063R | difference +0.0066 +- 0.0153
-GOLD                597 won  47.2% (1.5R 31.7%, only 1R 15.6%) old  37.5% | new -0.075R  old -0.065R  without costs -0.063R | difference -0.0096 +- 0.0140
-SILVER              602 won  47.3% (1.5R 33.6%, only 1R 13.8%) old  38.9% | new -0.044R  old -0.046R  without costs -0.032R | difference +0.0018 +- 0.0140
-WTI                 620 won  51.0% (1.5R 35.8%, only 1R 15.2%) old  42.2% | new +0.010R  old +0.031R  without costs +0.022R | difference -0.0211 +- 0.0148
-BRENT               663 won  51.7% (1.5R 36.3%, only 1R 15.4%) old  43.0% | new +0.056R  old +0.053R  without costs +0.065R | difference +0.0022 +- 0.0183
-six markets        3691 won  50.1% (1.5R 35.1%, only 1R 15.1%) old  41.3% | new +0.002R  old +0.009R  without costs +0.017R | difference -0.0071 +- 0.0062
-35 shares         18814 won  50.2% (1.5R 35.8%, only 1R 14.4%) old  41.9% | new +0.022R  old +0.026R  without costs +0.038R | difference -0.0036 +- 0.0032
-gold in Asia       1421 won  55.0% (1.5R 35.5%, only 1R 19.5%) old  44.1% | new +0.091R  old +0.075R  without costs +0.101R | difference +0.0157 +- 0.0120
-US100 London       1962 won  49.6% (1.5R 34.6%, only 1R 15.0%) old  40.7% | new +0.016R  old +0.005R  without costs +0.026R | difference +0.0108 +- 0.0125
-US500 London       2022 won  44.0% (1.5R 30.0%, only 1R 14.0%) old  34.9% | new -0.116R  old -0.118R  without costs -0.106R | difference +0.0020 +- 0.0095
-GOLD London        2012 won  47.7% (1.5R 32.7%, only 1R 15.0%) old  38.5% | new -0.039R  old -0.041R  without costs -0.029R | difference +0.0014 +- 0.0100
-SILVER London      1970 won  44.3% (1.5R 30.1%, only 1R 14.2%) old  35.1% | new -0.119R  old -0.115R  without costs -0.109R | difference -0.0047 +- 0.0096
-WTI London         1765 won  47.9% (1.5R 33.1%, only 1R 14.7%) old  38.9% | new -0.008R  old -0.031R  without costs +0.002R | difference +0.0227 +- 0.0117
-BRENT London       1862 won  48.9% (1.5R 32.4%, only 1R 16.4%) old  38.8% | new -0.017R  old -0.032R  without costs -0.007R | difference +0.0146 +- 0.0106
-London, all       11593 won  47.0% (1.5R 32.1%, only 1R 14.9%) old  37.7% | new -0.049R  old -0.056R  without costs -0.039R | difference +0.0074 +- 0.0044
+US100               595 won  50.9% (1.5R 37.1%, only 1R 13.8%) old  43.1% | new +0.022R  old +0.040R  without costs +0.046R | difference -0.0178 +- 0.0139
+US500               614 won  52.4% (1.5R 35.7%, only 1R 16.8%) old  42.9% | new +0.039R  old +0.034R  without costs +0.062R | difference +0.0055 +- 0.0156
+GOLD                597 won  47.2% (1.5R 31.7%, only 1R 15.6%) old  37.5% | new -0.079R  old -0.065R  without costs -0.066R | difference -0.0132 +- 0.0140
+SILVER              602 won  47.3% (1.5R 33.6%, only 1R 13.8%) old  38.9% | new -0.048R  old -0.046R  without costs -0.037R | difference -0.0025 +- 0.0140
+WTI                 620 won  51.0% (1.5R 35.8%, only 1R 15.2%) old  42.2% | new +0.009R  old +0.031R  without costs +0.020R | difference -0.0229 +- 0.0154
+BRENT               663 won  51.7% (1.5R 36.3%, only 1R 15.4%) old  43.0% | new +0.052R  old +0.053R  without costs +0.061R | difference -0.0019 +- 0.0180
+six markets        3691 won  50.1% (1.5R 35.1%, only 1R 15.1%) old  41.3% | new +0.000R  old +0.009R  without costs +0.015R | difference -0.0087 +- 0.0063
+35 shares         18814 won  50.2% (1.5R 35.8%, only 1R 14.4%) old  41.8% | new +0.021R  old +0.026R  without costs +0.036R | difference -0.0052 +- 0.0033
+gold in Asia       1421 won  55.0% (1.5R 35.5%, only 1R 19.5%) old  44.1% | new +0.093R  old +0.075R  without costs +0.104R | difference +0.0181 +- 0.0123
+US100 London       1962 won  49.6% (1.5R 34.6%, only 1R 15.0%) old  40.7% | new +0.021R  old +0.005R  without costs +0.031R | difference +0.0153 +- 0.0139
+US500 London       2022 won  44.0% (1.5R 30.0%, only 1R 14.0%) old  34.9% | new -0.117R  old -0.118R  without costs -0.107R | difference +0.0007 +- 0.0103
+GOLD London        2012 won  47.7% (1.5R 32.7%, only 1R 15.0%) old  38.5% | new -0.044R  old -0.041R  without costs -0.034R | difference -0.0034 +- 0.0099
+SILVER London      1970 won  44.3% (1.5R 30.1%, only 1R 14.2%) old  35.1% | new -0.122R  old -0.115R  without costs -0.112R | difference -0.0076 +- 0.0100
+WTI London         1765 won  47.9% (1.5R 33.1%, only 1R 14.7%) old  38.9% | new -0.012R  old -0.031R  without costs -0.002R | difference +0.0189 +- 0.0117
+BRENT London       1862 won  48.9% (1.5R 32.4%, only 1R 16.4%) old  38.8% | new -0.020R  old -0.032R  without costs -0.010R | difference +0.0124 +- 0.0107
+London, all       11593 won  47.0% (1.5R 32.1%, only 1R 14.9%) old  37.7% | new -0.050R  old -0.056R  without costs -0.040R | difference +0.0057 +- 0.0045

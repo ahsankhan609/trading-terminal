@@ -1,4 +1,4 @@
-"""Finds the signals of the strategies while the app is open, and trades them on paper.
+"""Finds the signals of ORB while the app is open, and trades them on paper.
 
 Every 5 minutes it reads the finished candles of all markets, on a connection of its own to
 MetaTrader 5. After a break it reads what is missing: signals that are found too late are kept, but
@@ -69,8 +69,8 @@ def is_split(before: float, after: float) -> bool:
     return any(abs(ratio / n - 1) < JUMP for n in SPLITS)
 
 
-def trades_on(day: date, rules: orb.Rules = orb.ORB) -> bool:
-    """Whether a strategy looks for signals on this day."""
+def trades_on(day: date, rules: orb.Rules = orb.ORB_NEW_YORK) -> bool:
+    """Whether signals are looked for in this session on this day."""
     return day.weekday() < 5 and not (rules.share_days and holiday(day, "stock"))
 
 
@@ -79,9 +79,9 @@ def looks_at(rules: orb.Rules, symbol: str) -> bool:
 
 
 def in_session(end: datetime) -> list[orb.Rules]:
-    """The strategies for which a candle that ended now can be a signal."""
+    """The sessions for which a candle that ended now can be a signal."""
     found = []
-    for rules in orb.STRATEGIES.values():
+    for rules in orb.SESSIONS.values():
         day = end.astimezone(rules.zone).date()
         opens, closes = orb.session(day, rules)
         if opens < end <= closes and trades_on(day, rules):
@@ -319,7 +319,7 @@ class Trading:
     async def _find(self, conn: asyncpg.Connection, now: datetime) -> list[Fresh]:
         """Returns the new ones that can still be traded."""
         fresh: list[Fresh] = []
-        for rules in orb.STRATEGIES.values():
+        for rules in orb.SESSIONS.values():
             for m in self._markets:
                 if m.kind != "rate" and looks_at(rules, m.symbol):
                     fresh += await self._find_in(conn, now, rules, m)
@@ -331,7 +331,7 @@ class Trading:
         fresh = []
         # The newest day that was looked at, and all days after it.
         since = await conn.fetchval(
-            "SELECT max(day) FROM signals WHERE market_id = $1 AND strategy = $2", m.id, rules.key
+            "SELECT max(day) FROM signals WHERE market_id = $1 AND session = $2", m.id, rules.key
         )
         first, last = await conn.fetchrow(
             "SELECT min(ts), max(ts) FROM trade_candles WHERE market_id = $1"
@@ -348,7 +348,7 @@ class Trading:
                 for s in orb.signals_of(day, bars, rules):
                     late = now - s.at > LATE
                     new = await conn.fetchval(
-                        "INSERT INTO signals (strategy, market_id, day, number, side, at,"
+                        "INSERT INTO signals (session, market_id, day, number, side, at,"
                         " seen_at, late, entry, stop, target, box_high, box_low, spread,"
                         " checked) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,"
                         " $13, $14, $6) ON CONFLICT DO NOTHING RETURNING id",
@@ -373,7 +373,7 @@ class Trading:
         for row in await conn.fetch("SELECT * FROM signals WHERE closed_at IS NULL ORDER BY id"):
             share = kinds[row["market_id"]] == "share"
             signal = orb.Signal(*(row[name] for name in orb.Signal._fields))
-            ends = orb.session(row["day"], orb.STRATEGIES[row["strategy"]])[1]
+            ends = orb.session(row["day"], orb.SESSIONS[row["session"]])[1]
             state, checked = orb.State(row["moved_at"], row["half"]), row["checked"]
             if checked < ends:  # from the start: a stop that follows the price needs all of it
                 state, checked = orb.State(), row["at"]
@@ -459,9 +459,9 @@ async def _bars(
 
 
 def _notes(fresh: list[Fresh]) -> list[Note]:
-    """One for each strategy."""
+    """One for each session."""
     notes = []
-    for rules in orb.STRATEGIES.values():
+    for rules in orb.SESSIONS.values():
         named = [
             f"{f.market.symbol} {'buy' if f.side > 0 else 'sell'}"
             for f in fresh
@@ -469,6 +469,6 @@ def _notes(fresh: list[Fresh]) -> list[Note]:
         ]
         if named:
             one = len(named) == 1
-            title = f"{rules.name}: {named[0]}" if one else f"{len(named)} new {rules.name} signals"
+            title = f"ORB {rules.name}: " + (named[0] if one else f"{len(named)} new signals")
             notes.append(Note(title=title, lines=[", ".join(named)], about="signals"))
     return notes

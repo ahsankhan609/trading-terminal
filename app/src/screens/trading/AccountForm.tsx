@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { type AccountWanted, CURRENCIES, type Market, type MarketKind, strategiesText } from "@/lib/trading";
+import { type AccountWanted, CURRENCIES, type Market, type MarketKind, SESSION_KEYS, type SessionKey, SESSIONS, type Strategy } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { Problem } from "./parts";
 
@@ -27,15 +27,10 @@ function Field({ name, help, children }: { name: string; help?: string; children
 
 const KINDS: [MarketKind, string][] = [["index", "Indices"], ["metal", "Metals"], ["energy", "Energy"], ["share", "Shares"]];
 
-type MarketsProps = { chosen: string[]; some: boolean; disabled: boolean; onChange: (chosen: string[], some: boolean) => void };
+type MarketsProps = { markets: Market[]; chosen: string[]; some: boolean; disabled: boolean; onChange: (chosen: string[], some: boolean) => void };
 
-/** All instruments of the strategy, or only those that are switched on. */
-function Markets({ chosen, some, disabled, onChange }: MarketsProps) {
-  const [markets, setMarkets] = useState<Market[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    api.strategy().then((s) => setMarkets(s.markets), (e: Error) => setError(e.message));
-  }, []);
+/** All instruments of the chosen sessions, or only those that are switched on. */
+function Markets({ markets, chosen, some, disabled, onChange }: MarketsProps) {
   const choice = (name: string, on: boolean) => (
     <label className="flex w-fit items-center gap-2">
       <input type="radio" name="which-markets" className="size-4 accent-primary" checked={some === on} disabled={disabled} onChange={() => onChange(chosen, on)} />
@@ -49,8 +44,7 @@ function Markets({ chosen, some, disabled, onChange }: MarketsProps) {
         {choice(`All ${markets.length || ""} instruments`, false)}
         {choice(`Only those I choose${some && chosen.length ? ` (${chosen.length})` : ""}`, true)}
       </div>
-      <Problem>{error}</Problem>
-      {some && KINDS.map(([kind, title]) => (
+      {some && KINDS.filter(([kind]) => markets.some((m) => m.kind === kind)).map(([kind, title]) => (
         <div key={kind} role="group" aria-label={title} className="flex flex-wrap items-center gap-2">
           <span className="w-16 text-muted-foreground">{title}</span>
           {markets.filter((m) => m.kind === kind).map(({ symbol, name }) => {
@@ -79,8 +73,19 @@ export function AccountForm({ title, start, fixed = false, onSave, onCancel }: P
   });
   const [markets, setMarkets] = useState({ chosen: start.markets, some: start.markets.length > 0 });
   const [nights, setNights] = useState(start.nights);
-  /** The others trade fixed markets in a session of their own. */
-  const main = start.strategies.includes("orb");
+  const [sessions, setSessions] = useState(start.sessions);
+  const [strategy, setStrategy] = useState<Strategy | null>(null);
+  useEffect(() => {
+    api.strategy().then(setStrategy, (e: Error) => setError(e.message));
+  }, []);
+  /** Those that at least one of these sessions trades. */
+  const inSessions = (keys: SessionKey[]) => strategy?.markets.filter((m) => keys.some((key) => strategy.sessions[key].live.some((c) => c.symbol === m.symbol))) ?? [];
+  function changeSession(key: SessionKey, on: boolean) {
+    const next = SESSION_KEYS.filter((k) => (k === key ? on : sessions.includes(k)));
+    const left = inSessions(next);
+    setSessions(next);
+    setMarkets((old) => ({ ...old, chosen: old.chosen.filter((symbol) => left.some((m) => m.symbol === symbol)) }));
+  }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const field = (name: keyof typeof texts) => ({
@@ -91,6 +96,7 @@ export function AccountForm({ title, start, fixed = false, onSave, onCancel }: P
   const each = { order: `${texts.currency} for each order`, unit: `${texts.currency} for each share, ounce or barrel`, percent: "% of the value of the order" }[texts.commission];
 
   async function save() {
+    if (!sessions.length) return setError("Choose at least one session.");
     if (markets.some && !markets.chosen.length) return setError("Choose at least one instrument, or all of them.");
     setSaving(true);
     setError("");
@@ -102,7 +108,7 @@ export function AccountForm({ title, start, fixed = false, onSave, onCancel }: P
         name: name.trim(),
         notes: notes.trim(),
         ...(!fixed && {
-          currency, commission, nights, markets: markets.some ? markets.chosen : [],
+          currency, commission, nights, sessions, markets: markets.some ? markets.chosen : [],
           start_balance: Number(texts.start_balance), risk: Number(texts.risk) / 100, most_risk: Number(texts.most_risk) / 100,
           commission_buy: Number(texts.commission_buy), commission_sell: Number(texts.commission_sell), slippage: Number(texts.slippage) / 100,
         }),
@@ -140,8 +146,18 @@ export function AccountForm({ title, start, fixed = false, onSave, onCancel }: P
         <input type="checkbox" className="size-4 accent-primary" checked={nights} disabled={fixed} onChange={(e) => setNights(e.target.checked)} />
         Overnight costs, as at a broker
       </label>
-      <p><span className="font-semibold">Strategy:</span> {strategiesText(start.strategies)}{!main && `. It trades ${start.markets.join(", ")}, in a session of its own.`}</p>
-      {main && <Markets {...markets} disabled={fixed} onChange={(chosen, some) => setMarkets({ chosen, some })} />}
+      <fieldset>
+        <legend className="mb-2 font-semibold">Sessions of ORB</legend>
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          {SESSION_KEYS.map((key) => (
+            <label key={key} className="flex items-center gap-2">
+              <input type="checkbox" className="size-4 accent-primary" checked={sessions.includes(key)} disabled={fixed || !strategy} onChange={(e) => changeSession(key, e.target.checked)} />
+              {SESSIONS[key].name} <span className="text-muted-foreground">{SESSIONS[key].markets}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <Markets {...markets} markets={inSessions(sessions)} disabled={fixed} onChange={(chosen, some) => setMarkets({ chosen, some })} />
       <Field name="Notes"><textarea rows={3} maxLength={2000} className="w-full max-w-5xl rounded-md border border-input bg-background px-2.5 py-1.5" {...field("notes")} /></Field>
       <Problem>{error}</Problem>
       <div className="flex gap-2">

@@ -79,7 +79,7 @@ def show(name,q):
         print(s)
 if __name__=='__main__':
     import json
-    syms=list(json.load(open(HERE/'../../backend/macro_terminal/orb_backtest.json'))['orb'])
+    syms=list(json.load(open(HERE/'../../backend/macro_terminal/orb_backtest.json'))['new-york'])
     with ProcessPoolExecutor(5) as p: R=dict(p.map(one,syms))
     pickle.dump(R,open(HERE/'trail.pkl','wb')); mk=[t for s in MARKETS for t in R[s]]
     show('Everything',[t for q in R.values() for t in q])

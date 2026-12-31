@@ -2,11 +2,17 @@ import type { ReactNode } from "react";
 import { PageLink } from "@/components/PageLink";
 import { instrumentPath } from "@/lib/address";
 import type { Instrument } from "@/lib/api";
-import { type Market, openMarket, RESULTS, rText, type SignalRow, tone, whichOf } from "@/lib/trading";
+import { type Market, openMarket, RESULTS, rText, type SessionKey, SESSIONS, type SignalRow, tone, whichOf } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 
 export function SideMark({ side }: { side: 1 | -1 }) {
   return <span className={cn("font-semibold", side > 0 ? "text-positive" : "text-destructive")}>{side > 0 ? "▲ Buy" : "▼ Sell"}</span>;
+}
+
+/** In which session a trade was made. */
+export function SessionMark({ session }: { session: SessionKey }) {
+  const { name, place, box } = SESSIONS[session];
+  return <span className="relative z-10 rounded-md border border-border bg-muted/40 px-2 py-0.5 whitespace-nowrap" title={`Its box is from ${box}, ${place} time`}>{name}</span>;
 }
 
 /** The name of a market. A click opens its own page. */

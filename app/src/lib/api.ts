@@ -797,7 +797,7 @@ export const api = {
     request<Similar[]>("GET", `/predictions/${id}/similar?${new URLSearchParams({ ahead: `${ahead}`, against: `${against}`, method: `${method}` })}`),
   predictionPath: (id: number, method: number) => request<PredictionPath>("GET", `/predictions/${id}/path?method=${method}`),
   savePredictionNote: (id: number, note: string) => request<void>("PUT", `/predictions/${id}/note`, { note }),
-  signals: ({ symbol, side, result, skip }: SignalFilters) => request<SignalPage>("GET", `/signals?${new URLSearchParams({ symbol, side, result, skip: `${skip}` })}`),
+  signals: ({ symbol, session, side, result, skip }: SignalFilters) => request<SignalPage>("GET", `/signals?${new URLSearchParams({ symbol, session, side, result, skip: `${skip}` })}`),
   signal: (id: number) => request<OpenedSignal>("GET", `/signals/${id}`),
   strategy: () => request<Strategy>("GET", "/strategies/orb"),
   accounts: () => request<Account[]>("GET", "/paper"),

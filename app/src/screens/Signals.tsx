@@ -6,13 +6,13 @@ import { Select } from "@/components/ui/input";
 import { screenPath } from "@/lib/address";
 import { api, type Instrument } from "@/lib/api";
 import { formatShort } from "@/lib/time";
-import { type Count, percent, type SignalFilters, type SignalPage, STRATEGY_NAMES, type StrategyKey, usePolled, winRate } from "@/lib/trading";
+import { type Count, percent, rateOf, SESSION_KEYS, type SessionKey, SESSIONS, type SignalFilters, type SignalPage, usePolled, winRate } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 import { OpenedSignalPage } from "@/screens/trading/OpenedSignal";
 import { Guide } from "@/screens/trading/Guide";
 import { MarketFilter } from "@/screens/trading/MarketFilter";
-import { MarketName, nth, Outcome, Problem, SideMark, Tile, TILES } from "@/screens/trading/parts";
+import { MarketName, nth, Outcome, Problem, SessionMark, SideMark, Tile, TILES } from "@/screens/trading/parts";
 import { StrategyPage } from "@/screens/trading/Strategy";
 
 type Props = {
@@ -26,9 +26,9 @@ type Props = {
   instruments: Instrument[];
   timezone: string;
 };
-const NONE: SignalFilters = { symbol: "", side: "", result: "", skip: 0 };
+const NONE: SignalFilters = { symbol: "", session: "", side: "", result: "", skip: 0 };
 
-/** What the technical strategies found, the newest first. */
+/** What ORB found in all its sessions, the newest first. */
 export function Signals({ part, onPart, onAccount, onReturn, version, instruments, timezone }: Props) {
   const [filters, setFilters] = useState(NONE);
   const shared = { instruments, timezone };
@@ -44,7 +44,7 @@ export function Signals({ part, onPart, onAccount, onReturn, version, instrument
       </div>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto rounded-lg pb-2">
         {part === "orb" ? <StrategyPage version={version} instruments={instruments} />
-          : id !== null ? <OpenedSignalPage key={id} id={id} back={onReturn ? "Back to the account" : "All signals"} onBack={onReturn ?? (() => onPart(""))} onAccount={onAccount} {...shared} />
+          : id !== null ? <OpenedSignalPage key={id} id={id} back={onReturn ? "Back to the account" : "All signals"} onBack={onReturn ?? (() => onPart(""))} onSignal={(next) => onPart(`${next}`)} version={version} onAccount={onAccount} {...shared} />
           : <List {...{ filters, version }} onFilters={setFilters} onPart={onPart} {...shared} />}
       </div>
     </div>
@@ -60,30 +60,33 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
   const page = data ?? last;
   if (!page) return error ? <Problem>{error}</Problem> : <div className="surface p-4"><Shapes label="Loading the signals." /></div>;
   const { total } = page;
-  const of = new Map(page.markets.map((m) => [`${m.strategy} ${m.symbol}`, m]));
+  const of = new Map(page.markets.map((m) => [`${m.session} ${m.symbol}`, m]));
   const half = total.buys_half + total.sells_half;
-  const rate = winRate(total.buys_won + total.sells_won, total.buys_lost + total.sells_lost);
-  const rateOf = (key: StrategyKey) => {
-    const all = page.markets.filter((m) => m.strategy === key);
+  const inSession = (key: SessionKey) => {
+    const all = page.markets.filter((m) => m.session === key);
     const sum = (pick: (m: Count) => number) => all.reduce((n, m) => n + pick(m), 0);
-    return winRate(sum((m) => m.buys_won + m.sells_won), sum((m) => m.buys_lost + m.sells_lost));
+    return { signals: sum((m) => m.buys + m.sells), rate: winRate(sum((m) => m.buys_won + m.sells_won), sum((m) => m.buys_lost + m.sells_lost)) };
   };
-  const rates = { orb: rateOf("orb"), "orb-asia": rateOf("orb-asia"), "orb-london": rateOf("orb-london") };
+  const sessions = { asia: inSession("asia"), london: inSession("london"), "new-york": inSession("new-york") };
   const change = (next: Partial<SignalFilters>) => onFilters({ ...filters, skip: 0, ...next });
   return (
     <div className="space-y-2">
       <Problem>{error}</Problem>
       {page.message && <p role="status" className="surface px-3 py-1.5 text-urgent">{!page.ok && "No new signals now: "}{page.message}</p>}
       <div className={TILES}>
-        <Tile name="Signals so far">{(total.buys + total.sells).toLocaleString("en-US")}</Tile>
-        <Tile name="Win rate">{percent(rate, 1)}</Tile>
+        <Tile name="ORB total · win rate">{(total.buys + total.sells).toLocaleString("en-US")} · {percent(rateOf(total), 1)}</Tile>
+        {SESSION_KEYS.map((key) => <Tile key={key} name={`${SESSIONS[key].name} · win rate`}>{sessions[key].signals.toLocaleString("en-US")} · {percent(sessions[key].rate, 1)}</Tile>)}
         <Tile name="Buys · win rate">{total.buys} · {percent(winRate(total.buys_won, total.buys_lost))}</Tile>
         <Tile name="Sells · win rate">{total.sells} · {percent(winRate(total.sells_won, total.sells_lost))}</Tile>
         <Tile name="Won with 1R only">{half}</Tile>
         <Tile name="Prices read until">{page.read_until ? formatShort(page.read_until, timezone) : "–"}</Tile>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <MarketFilter symbols={page.markets.filter((m) => m.strategy === "orb").map((m) => m.symbol)} value={filters.symbol} onChange={(symbol) => change({ symbol })} />
+        <MarketFilter symbols={page.markets.filter((m) => m.session === "new-york").map((m) => m.symbol)} value={filters.symbol} onChange={(symbol) => change({ symbol })} />
+        <Select aria-label="Session" value={filters.session} onChange={(e) => change({ session: e.target.value as SignalFilters["session"] })} className="w-40 bg-card">
+          <option value="">All sessions</option>
+          {SESSION_KEYS.map((key) => <option key={key} value={key}>{SESSIONS[key].name}</option>)}
+        </Select>
         <Select aria-label="Side" value={filters.side} onChange={(e) => change({ side: e.target.value as SignalFilters["side"] })} className="w-40 bg-card">
           <option value="">Buys and sells</option>
           <option value="buy">Only buys</option>
@@ -114,17 +117,18 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
                 <th className={HEAD}>Instrument</th>
                 <th className={HEAD}>Side</th>
                 <th className={HEAD}>Strategy</th>
+                <th className={HEAD}>Session</th>
                 <th className={HEAD}>Result</th>
-                <th className={cn(HEAD, "text-right")} title="All signals of this strategy and instrument until now">Signals</th>
+                <th className={cn(HEAD, "text-right")} title="All signals of this instrument in this session until now">Signals</th>
                 <th className={cn(HEAD, "text-right")}>Buys · win</th>
                 <th className={cn(HEAD, "text-right")}>Sells · win</th>
                 <th className={cn(HEAD, "text-right")} title="It reached 1R, and the rest was stopped at the entry. These are among the won ones.">Only 1R</th>
-                <th className={cn(HEAD, "text-right")}>Strategy win rate</th>
+                <th className={cn(HEAD, "text-right")}>Session win rate</th>
               </tr>
             </thead>
             <tbody>
               {page.rows.map((row) => {
-                const count = of.get(`${row.strategy} ${row.symbol}`)!;
+                const count = of.get(`${row.session} ${row.symbol}`)!;
                 return (
                   <tr key={row.id} onClick={() => onPart(`${row.id}`)} className="relative cursor-pointer border-t border-border/60 hover:bg-muted/50">
                     <td className={CELL}>
@@ -133,10 +137,11 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
                     <td className={cn(CELL, "text-muted-foreground")}>{formatShort(row.at, "UTC")}</td>
                     <td className={CELL}><MarketName market={row} instruments={instruments} /></td>
                     <td className={CELL}><SideMark side={row.side} />{row.number > 1 && <span className="ml-2 text-muted-foreground">{nth(row.number)} entry</span>}</td>
-                    <td className={CELL}><PageLink to={screenPath("signals", "orb")} className="relative z-10 hover:text-primary" onOpen={() => onPart("orb")}>{STRATEGY_NAMES[row.strategy]}</PageLink></td>
+                    <td className={CELL}><PageLink to={screenPath("signals", "orb")} className="relative z-10 hover:text-primary" onOpen={() => onPart("orb")}>ORB</PageLink></td>
+                    <td className={CELL}><SessionMark session={row.session} /></td>
                     <td className={CELL}><Outcome row={row} /></td>
                     <Counts count={count} />
-                    <td className={cn(CELL, "text-right")}>{percent(rates[row.strategy], 1)}</td>
+                    <td className={cn(CELL, "text-right")}>{percent(sessions[row.session].rate, 1)}</td>
                   </tr>
                 );
               })}

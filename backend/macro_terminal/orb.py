@@ -3,13 +3,14 @@
 The box is the high and low of the first 30 minutes of the American session. A 5-minute candle that
 closes outside of it is a signal. The stop is the middle of the box. When the price has gone as far
 as the risk (1R), a half is closed there, which makes it a won trade, and the stop of the rest goes
-to the entry. At 1.5R the stop goes to 1R, and from then on it follows the best price at a distance
-of three usual candles, until the session ends. When 1.5R comes after the session, the rest is
+to the entry. At 1.5R the stop goes to 1R. A second one then follows the best price at a distance of
+three usual candles: a candle that closes beyond it ends the trade, a touch does not. The rest is
+also closed when the session ends. When 1.5R comes after the session, the rest is
 closed there. A second signal needs a close back inside the box, or on its other side, before the
 first one has reached 1.5R.
 
-"ORB Asia" is the same on gold in the first 30 minutes of the Asian session, and "ORB London" on six
-markets in those of London. Both have any number of signals in a session, also after a 1.5R.
+The same is traded in two other sessions: on gold in the first 30 minutes of the Asian one, and on
+six markets in those of London. Both have any number of signals in a session, also after a 1.5R.
 """
 
 from collections import deque
@@ -30,7 +31,7 @@ WON = "win", "half"  # the results that count as won
 
 
 class Rules(NamedTuple):
-    """When and where a strategy trades. The clock is that of its session."""
+    """One session in which ORB is traded. The clock is that of its place."""
 
     key: str
     name: str
@@ -44,12 +45,21 @@ class Rules(NamedTuple):
     share_days: bool  # only when the American share market opens
 
 
-ORB = Rules(
-    "orb", "ORB", NEW_YORK, time(9, 30), time(10), time(15, 50), time(16), 2, (), share_days=True
+ORB_NEW_YORK = Rules(
+    "new-york",
+    "New York",
+    NEW_YORK,
+    time(9, 30),
+    time(10),
+    time(15, 50),
+    time(16),
+    2,
+    (),
+    share_days=True,
 )
 ORB_ASIA = Rules(
-    "orb-asia",
-    "ORB Asia",
+    "asia",
+    "Asia",
     ZoneInfo("Asia/Tokyo"),
     time(9),
     time(9, 30),
@@ -60,8 +70,8 @@ ORB_ASIA = Rules(
     share_days=False,
 )
 ORB_LONDON = Rules(
-    "orb-london",
-    "ORB London",
+    "london",
+    "London",
     ZoneInfo("Europe/London"),
     time(8),
     time(8, 30),
@@ -71,7 +81,7 @@ ORB_LONDON = Rules(
     ("US100", "US500", "GOLD", "SILVER", "WTI", "BRENT"),
     share_days=False,
 )
-STRATEGIES = {rules.key: rules for rules in (ORB, ORB_ASIA, ORB_LONDON)}
+SESSIONS = {rules.key: rules for rules in (ORB_ASIA, ORB_LONDON, ORB_NEW_YORK)}
 
 
 class Bar(NamedTuple):
@@ -105,11 +115,11 @@ class State(NamedTuple):
     result: str | None = None  # win: 1.5R was reached, half: only 1R, loss or void
     r: float | None = None  # of both halves together
     ran_at: datetime | None = None  # when the stop began to follow the price
-    trail: float | None = None  # and where it is
+    trail: float | None = None  # and where it is. Only a close beyond it counts
 
 
-def session(day: date, rules: Rules = ORB) -> tuple[datetime, datetime]:
-    """When the session of a strategy begins and ends on this day, in UTC."""
+def session(day: date, rules: Rules = ORB_NEW_YORK) -> tuple[datetime, datetime]:
+    """When a session begins and ends on this day, in UTC."""
     times = rules.opens, rules.closes
     start, end = (datetime.combine(day, t, rules.zone).astimezone(UTC) for t in times)
     return start, end
@@ -138,7 +148,7 @@ def follow(
     moved, half = state.moved_at, state.half
     stop = entry if moved else signal.stop
     ran: datetime | None = None
-    top = entry
+    top = trail = entry
     seen = deque(before, RANGE_CANDLES + 1)
     better, worse = (max, min) if side > 0 else (min, max)
 
@@ -148,7 +158,7 @@ def follow(
             r = (r + (half - entry) * side / risk) / 2
         # A jump of the price far beyond the entry can still take more than the first half earned.
         result = "win" if won or (ran and r > 0) else "half" if r > 0 else "loss"
-        return State(moved, half, bar.ts + STEP, price, result, r, ran, stop if ran else None)
+        return State(moved, half, bar.ts + STEP, price, result, r, ran, trail if ran else None)
 
     for bar in bars:
         seen.append(bar)
@@ -166,7 +176,7 @@ def follow(
         if ran is None and (best - target) * side >= 0:
             if bar.ts >= ends:
                 return closed(bar, better(opened, target), won=True)
-            ran, stop = bar.ts + STEP, one
+            ran, stop, trail = bar.ts + STEP, one, one
             if (close - stop) * side <= 0:
                 return closed(bar, stop)
         elif first and (close - entry) * side <= 0:
@@ -175,13 +185,13 @@ def follow(
             if bar.ts + STEP >= ends:
                 return closed(bar, close)
             top = better(top, best)
-            stop = better(stop, top - side * TRAIL * usual_range(tuple(seen)))
-            if (close - stop) * side <= 0:
+            trail = better(trail, top - side * TRAIL * usual_range(tuple(seen)))
+            if (close - trail) * side <= 0:
                 return closed(bar, close)
-    return State(moved, half, ran_at=ran, trail=stop if ran else None)
+    return State(moved, half, ran_at=ran, trail=trail if ran else None)
 
 
-def signals_of(day: date, bars: Sequence[Bar], rules: Rules = ORB) -> list[Signal]:
+def signals_of(day: date, bars: Sequence[Bar], rules: Rules = ORB_NEW_YORK) -> list[Signal]:
     """The signals of one day so far, from its candles since the session opened."""
 
     def at(clock: time) -> datetime:

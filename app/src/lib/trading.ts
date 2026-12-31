@@ -10,20 +10,30 @@ export type Market = { symbol: string; broker_symbol: string; name: string; kind
 /** Where a half is closed. */
 export const oneR = ({ entry, stop }: { entry: number; stop: number }) => 2 * entry - stop;
 
-export type StrategyKey = "orb" | "orb-asia" | "orb-london";
-export const STRATEGY_NAMES: Record<StrategyKey, string> = { orb: "ORB", "orb-asia": "ORB Asia", "orb-london": "ORB London" };
-/** Where the session is, and when its signals come there. */
-export const STRATEGY_TIMES: Record<StrategyKey, { place: string; when: string; hours: number }> = {
-  orb: { place: "New York", when: "on American trading days, from 10:05 to 15:55 in New York", hours: 6.5 },
-  "orb-asia": { place: "Tokyo", when: "from 09:35 to 15:30 in Tokyo, from Monday to Friday", hours: 6.5 },
-  "orb-london": { place: "London", when: "from 08:35 to 15:55 in London, from Monday to Friday", hours: 8 },
+/** ORB is one strategy, traded in three sessions. */
+export type SessionKey = "asia" | "london" | "new-york";
+type Session = {
+  name: string;
+  /** Whose clock the times below are of. */
+  place: string;
+  box: string;
+  signals: string;
+  hours: number;
+  entries: string;
+  markets: string;
 };
+export const SESSIONS: Record<SessionKey, Session> = {
+  asia: { name: "Asia", place: "Tokyo", box: "09:00 to 09:30", signals: "09:35 to 15:30", hours: 6.5, entries: "No limit", markets: "Gold" },
+  london: { name: "London", place: "London", box: "08:00 to 08:30", signals: "08:35 to 16:00", hours: 8, entries: "No limit", markets: "US100, US500, gold, silver, WTI, Brent" },
+  "new-york": { name: "New York", place: "New York", box: "09:30 to 10:00", signals: "10:05 to 15:55", hours: 6.5, entries: "2 a day", markets: "The same six, and 35 American shares" },
+};
+export const SESSION_KEYS = Object.keys(SESSIONS) as SessionKey[];
 
 export type SignalRow = Market & {
   id: number;
-  strategy: StrategyKey;
+  session: SessionKey;
   decimals: number;
-  /** Which entry of the day it is, from 1. */
+  /** Which entry of the session it is, from 1. */
   number: number;
   /** 1: buy, -1: sell. */
   side: 1 | -1;
@@ -41,7 +51,7 @@ export type SignalRow = Market & {
   half: number | null;
   /** When 1.5R was reached, and the stop began to follow the price. */
   ran_at: string | null;
-  /** Where that stop is, or was at the end. */
+  /** Where that stop is, or was at the end. A candle has to close beyond it. */
   trail: number | null;
   closed_at: string | null;
   exit: number | null;
@@ -51,7 +61,7 @@ export type SignalRow = Market & {
 };
 export type Count = {
   /** Empty: all. */
-  strategy: StrategyKey | "";
+  session: SessionKey | "";
   symbol: string;
   buys: number;
   buys_won: number;
@@ -64,27 +74,30 @@ export type Count = {
   sells_half: number;
   r: number;
 };
-export type SignalFilters = { symbol: string; side: "" | "buy" | "sell"; result: "" | "open" | "won" | "win" | "half" | "loss" | "late"; skip: number };
+export type SignalFilters = { symbol: string; session: SessionKey | ""; side: "" | "buy" | "sell"; result: "" | "open" | "won" | "win" | "half" | "loss" | "late"; skip: number };
 export type SignalPage = { count: number; rows: SignalRow[]; markets: Count[]; total: Count; ok: boolean; message: string; read_until: string | null };
 export type OpenedSignal = {
   row: SignalRow;
   /** Seconds, open, high, low, close. */
   candles: [number, number, number, number, number][];
-  opens: string;
+  /** All signals of this instrument on that day, in all sessions, the oldest first. */
+  day: SignalRow[];
+  /** When the sessions of these signals opened. */
+  opens: Partial<Record<SessionKey, string>>;
   /** What an open trade could be closed at. */
   now: number | null;
   taken: { id: number; name: string; currency: string; state: TradeState; reason: string; units: number | null; profit: number | null }[];
 };
 type Tested = { wins: number; halves: number; losses: number; r: number };
 type Backtest = { since: string; buy: Tested; sell: Tested };
-export type Strategy = { markets: Market[]; live: Count[]; total: Count; backtest: Record<string, Backtest>; others: Partial<Record<StrategyKey, { markets: string[]; live: Count; backtest: Record<string, Backtest> }>> };
+export type Strategy = { markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest> }> };
 
 export type AccountWanted = {
   name: string;
   notes: string;
   currency: string;
   start_balance: number;
-  strategies: StrategyKey[];
+  sessions: SessionKey[];
   /** Which instruments it trades. Empty: all. */
   markets: string[];
   /** Parts, such as 0.0025 for 0.25%. */
@@ -133,6 +146,7 @@ export type Analysis = {
   /** Seconds, balance, equity. */
   curve: [number, number, number][];
   months: { month: string; profit: number; growth: number }[];
+  sessions: Group[];
   sides: Group[];
   entries: Group[];
   markets: Group[];
@@ -142,6 +156,7 @@ export type Analysis = {
 export type TradeState = "open" | "closed" | "skipped" | "missed";
 export type Trade = Market & {
   id: number;
+  session: SessionKey;
   decimals: number;
   number: number;
   side: 1 | -1;
@@ -174,14 +189,16 @@ export type TradePage = { count: number; rows: Trade[] };
 
 export const CURRENCIES = ["USD", "EUR", "GBP", "AUD", "NZD", "CHF", "CAD", "JPY"];
 export const PLAYGROUND: AccountWanted = {
-  name: "", notes: "", currency: "USD", start_balance: 100_000, strategies: ["orb"], markets: [], risk: 0.0025, most_risk: 0.05,
+  name: "", notes: "", currency: "USD", start_balance: 100_000, sessions: SESSION_KEYS, markets: [], risk: 0.0025, most_risk: 0.05,
   commission: "order", commission_buy: 1, commission_sell: 1, slippage: 0, nights: true,
 };
 
 /** "US100, GOLD", or how many when there are too many to read. */
 export const marketsText = (markets: string[]) => (!markets.length ? "All" : markets.length > 4 ? `${markets.length} chosen` : markets.join(", "));
-export const strategiesText = (keys: StrategyKey[]) => keys.map((key) => STRATEGY_NAMES[key]).join(", ");
+export const sessionsText = (keys: SessionKey[]) => (keys.length === SESSION_KEYS.length ? "All" : keys.map((key) => SESSIONS[key].name).join(", "));
 export const winRate = (won: number, lost: number) => (won + lost ? won / (won + lost) : null);
+/** Of all signals of a count. */
+export const rateOf = (c: Count) => winRate(c.buys_won + c.sells_won, c.buys_lost + c.sells_lost);
 export const percent = (part: number | null, digits = 0) => (part === null ? "–" : `${(part * 100).toFixed(digits)}%`);
 const sign = (value: number, text: string) => (Number(text.replace(/[^\d]/g, "")) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`);
 /** "+1.50R" */

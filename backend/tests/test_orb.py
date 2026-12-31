@@ -162,9 +162,18 @@ def test_after_the_target_the_stop_follows_the_price():
     third = follow(BUY, bars(*path[:3]), State(), ENDS, QUIET)
     usual = (11 + 5 + 4.2 + 4) / 14
     assert third.trail == pytest.approx(115 - 3 * usual)
-    done = follow(BUY, bars(*path), State(), ENDS, QUIET)
-    assert (done.result, done.exit) == ("win", third.trail)
-    assert done.r == pytest.approx((1 + (third.trail - 103) / 3) / 2)
+    assert path[3][2] < third.trail < path[3][3]
+    touched = follow(BUY, bars(*path), State(), ENDS, QUIET)
+    assert (touched.result, touched.trail) == (None, third.trail)  # a wick below does not count
+    done = follow(BUY, bars(*path, (110, 110.5, 108, 109)), State(), ENDS, QUIET)
+    assert (done.result, done.exit) == ("win", 109)  # the close, and not the stop
+    assert done.r == pytest.approx((1 + (109 - 103) / 3) / 2)
+
+
+def test_a_touch_of_1r_ends_the_trade_after_the_target():
+    path = [(103, 108, 103, 107.8), (108, 109, 105.9, 108.9)]
+    state = follow(BUY, bars(*path), State(), ENDS, QUIET)
+    assert (state.result, state.exit, state.r) == ("win", 106, 1)
 
 
 def test_the_stop_that_follows_never_goes_back():

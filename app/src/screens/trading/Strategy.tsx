@@ -1,18 +1,18 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Shapes } from "@/components/Shapes";
 import { api, type Instrument } from "@/lib/api";
 import { dayText } from "@/lib/macro";
-import { percent, rText, type Strategy, STRATEGY_NAMES, type StrategyKey, tone, usePolled, winRate } from "@/lib/trading";
+import { type Count, percent, rateOf, rText, SESSION_KEYS, type SessionKey, SESSIONS, type Strategy, tone, usePolled, winRate } from "@/lib/trading";
 import { cn } from "@/lib/utils";
-import { CELL, HEAD } from "@/screens/macro/parts";
-import { MarketName, Problem, Tile, TILES } from "./parts";
+import { CELL, HEAD, Segments } from "@/screens/macro/parts";
+import { MarketName, Problem } from "./parts";
 
 const RULES: { title: string; steps: string[] }[] = [
   {
     title: "The box",
     steps: [
-      "Its high and low are those of the first 30 minutes of the American session, 09:30 to 10:00 in New York.",
-      "It is made only on days on which American shares are traded, for all instruments.",
+      "Its high and low are those of the first 30 minutes of a session. Each session has a box of its own.",
+      "Asia and London have one from Monday to Friday. New York has one only on days on which American shares are traded.",
     ],
   },
   {
@@ -20,8 +20,8 @@ const RULES: { title: string; steps: string[] }[] = [
     steps: [
       "The box is complete.",
       "A 5-minute candle closes above the high of the box. A wick above it does not count.",
-      "That candle closes by 15:55 in New York.",
-      "It is the first or second entry of the day.",
+      "That candle closes before the signals of the session end.",
+      "In New York, it is the first or second entry of the day.",
     ],
   },
   {
@@ -29,16 +29,17 @@ const RULES: { title: string; steps: string[] }[] = [
     steps: [
       "The box is complete.",
       "A 5-minute candle closes below the low of the box. A wick below it does not count.",
-      "That candle closes by 15:55 in New York.",
-      "It is the first or second entry of the day.",
+      "That candle closes before the signals of the session end.",
+      "In New York, it is the first or second entry of the day.",
     ],
   },
   {
-    title: "Second entry",
+    title: "Next entry",
     steps: [
-      "The price closed inside the box again, or on its other side, before the first entry reached 1.5R.",
+      "The price closed inside the box again, or on its other side.",
       "Then a candle closes outside the box again, on either side.",
-      "It is a trade of its own, with its own risk. The first one may still be open. There is no third entry.",
+      "It is a trade of its own, with its own risk. The one before may still be open.",
+      "New York allows two entries, and the second only before the first has reached 1.5R. Asia and London have no limit.",
     ],
   },
   {
@@ -47,8 +48,9 @@ const RULES: { title: string; steps: string[] }[] = [
       "Stop: the middle of the box (50%).",
       "When the price has gone as far as the risk (1R), a half is closed there, and the stop of the rest moves to the entry.",
       "The trade is won from then on: +0.5R when the rest is stopped at the entry.",
-      "At 1.5R the stop of the rest goes to 1R. After every candle it then follows the best price at a distance of three times the average range of the last 14 candles (3 ATR). It never goes back.",
-      "The rest is closed at that stop, or at the end of the session. If 1.5R comes only after the session, it is closed at 1.5R.",
+      "At 1.5R the stop of the rest goes to 1R. After every candle it then follows the best price at a distance of three times the average range of the last 14 candles (3 ATR). It never goes back. A candle that closes beyond it ends the trade, a touch does not.",
+      "1R stays as a fixed stop: a touch of it closes the rest at once.",
+      "What is still open is closed at the end of the session. If 1.5R comes only after the session, it is closed at 1.5R.",
       "A trade that has not reached 1.5R goes on after the session, also over a weekend or company results.",
     ],
   },
@@ -72,14 +74,14 @@ export function StrategyPage({ version, instruments }: { version: number | undef
       <section className="surface space-y-3 p-4">
         <h2 className="text-lg font-semibold">Opening Range Breakout (ORB)</h2>
         <p className="max-w-[80ch] leading-relaxed">
-          In the first 30 minutes after New York opens, buyers and sellers look for a price for the day. The high and low of that time make a box.
+          In the first 30 minutes after a market opens, buyers and sellers look for a price for the day. The high and low of that time make a box.
           The idea is that a 5-minute candle that closes outside this box shows who won, and that the price goes on in that direction. The strategy
-          trades with the breakout, and says it was wrong when the price is back in the middle of the box. It looks at 41 instruments: US100, US500, gold,
-          silver, WTI, Brent, and the 35 American shares with the smallest costs.
+          trades with the breakout, and says it was wrong when the price is back in the middle of the box. It is one
+          strategy, traded in three sessions: Asia, London and New York.
         </p>
         <p className="max-w-[80ch] leading-relaxed">
-          <strong>Not proven.</strong> On older prices the results of these instruments were close to zero after costs, and could be luck. That is why it only
-          trades on paper. If a candle reaches both the stop and 1R or 1.5R, the stop counts.
+          <strong>Not proven.</strong> On older prices the results were close to zero after costs in New York, and below zero in London. Gold in Asia did
+          best, but it was the best of many versions, which can be luck. That is why it only trades on paper. If a candle reaches both the stop and 1R or 1.5R, the stop counts.
         </p>
       </section>
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
@@ -91,74 +93,79 @@ export function StrategyPage({ version, instruments }: { version: number | undef
         ))}
       </div>
       <Problem>{error}</Problem>
-      {!data ? !error && <div className="surface p-4"><Shapes label="Loading the results." /></div> : <><Results data={data} instruments={instruments} />{(Object.keys(OTHERS) as (keyof typeof OTHERS)[]).map((key) => <Other key={key} name={key} data={data} />)}</>}
+      {!data ? !error && <div className="surface p-4"><Shapes label="Loading the results." /></div> : <><Sessions data={data} /><Results data={data} instruments={instruments} /></>}
     </div>
   );
 }
 
-const OTHERS: Record<Exclude<StrategyKey, "orb">, { title: string; text: string; proof: string }> = {
-  "orb-asia": {
-    title: "gold in the Asian session",
-    text: "The box is that of 09:00 to 09:30 in Tokyo, and signals come until 15:30. It trades only gold, on the paper account Gold Asia.",
-    proof: "It was the best of many versions on older prices, which can be luck, and it earned almost nothing until March 2026.",
-  },
-  "orb-london": {
-    title: "six markets in the London session",
-    text: "The box is that of 08:00 to 08:30 in London, and signals come until 15:55. It trades US100, US500, gold, silver, WTI and Brent, on the paper account London.",
-    proof: "On older prices it lost money after costs. It runs on paper to see what new prices do.",
-  },
-};
+const closed = (c: Count) => c.buys_won + c.buys_lost + c.sells_won + c.sells_lost;
+const mean = (r: number, n: number) => (n ? r / n : null);
 
-/** The same breakout in another session. It is counted apart. */
-function Other({ name, data }: { name: Exclude<StrategyKey, "orb">; data: Strategy }) {
-  const found = data.others[name];
-  if (!found) return null;
-  const { live, backtest } = found;
-  const { title, text, proof } = OTHERS[name];
-  const ended = live.buys_won + live.buys_lost + live.sells_won + live.sells_lost;
-  const sides = Object.values(backtest).flatMap(({ buy, sell }) => [buy, sell]);
-  const sum = (pick: (side: (typeof sides)[number]) => number) => sides.reduce((n, side) => n + pick(side), 0);
-  const [wins, losses] = [sum((s) => s.wins), sum((s) => s.losses)];
-  const [now, old] = [ended ? live.r / ended : null, sum((s) => s.r) / (wins + losses)];
-  const since = Object.values(backtest).map((b) => b.since).sort()[0]!;
+/** The three sessions side by side. */
+function Sessions({ data }: { data: Strategy }) {
+  const right = cn(CELL, "text-right");
   return (
-    <section className="surface space-y-3 p-4">
-      <h2 className="text-lg font-semibold">{STRATEGY_NAMES[name]}: {title}</h2>
-      <p className="max-w-[80ch] leading-relaxed">
-        {text} The stop and the exit are the same. There is no limit of entries, also after one has reached 1.5R: each needs a close back inside the box, or
-        on its other side.
-      </p>
-      <p className="max-w-[80ch] leading-relaxed"><strong>Not proven.</strong> {proof}</p>
-      <div className={TILES}>
-        <Tile name="Live signals">{live.buys + live.sells}</Tile>
-        <Tile name="Live win rate">{percent(winRate(live.buys_won + live.sells_won, live.buys_lost + live.sells_lost), 1)}</Tile>
-        <Tile name="Average live signal" className={tone(now)}>{rText(now)}</Tile>
-        <Tile name={`Backtest since ${dayText(since)}`}>{(wins + losses).toLocaleString("en-US")}</Tile>
-        <Tile name="Backtest win rate">{percent(winRate(wins, losses), 1)}</Tile>
-        <Tile name="Average in the backtest" className={tone(old)}>{rText(old)}</Tile>
+    <section className="surface py-3">
+      <h3 className="mb-2 px-4 font-semibold">The three sessions</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr>
+              <th colSpan={5} className={HEAD} />
+              <th colSpan={3} className={cn(HEAD, "border-l border-border text-foreground")}>Live</th>
+              <th colSpan={3} className={cn(HEAD, "border-l border-border text-foreground")}>Backtest</th>
+            </tr>
+            <tr className="text-left">
+              {["Session", "Box", "Signals from, to", "Entries", "Instruments"].map((h) => <th key={h} className={HEAD}>{h}</th>)}
+              {["Signals", "Win rate", "Average", "Trades", "Win rate", "Average"].map((h, n) => <th key={n} className={cn(HEAD, "text-right", n % 3 === 0 && "border-l border-border")}>{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {SESSION_KEYS.map((key) => {
+              const { name, place, box, signals, entries, markets } = SESSIONS[key];
+              const { total, backtest } = data.sessions[key];
+              const sides = Object.values(backtest).flatMap(({ buy, sell }) => [buy, sell]);
+              const sum = (pick: (side: (typeof sides)[number]) => number) => sides.reduce((n, side) => n + pick(side), 0);
+              const [wins, losses] = [sum((x) => x.wins), sum((x) => x.losses)];
+              const [now, old] = [mean(total.r, closed(total)), mean(sum((x) => x.r), wins + losses)];
+              return (
+                <tr key={key} className="border-t border-border/60">
+                  <td className={cn(CELL, "font-semibold")}>{name}</td>
+                  <td className={CELL}>{box} <span className="text-muted-foreground">{place}</span></td>
+                  <td className={CELL}>{signals}</td>
+                  <td className={CELL}>{entries}</td>
+                  <td className={CELL}>{markets}</td>
+                  <td className={cn(right, "border-l border-border")}>{total.buys + total.sells}</td>
+                  <td className={right}>{percent(rateOf(total), 1)}</td>
+                  <td className={cn(right, tone(now))}>{rText(now)}</td>
+                  <td className={cn(right, "border-l border-border")}>{(wins + losses).toLocaleString("en-US")}</td>
+                  <td className={right}>{percent(winRate(wins, losses), 1)}</td>
+                  <td className={cn(right, tone(old))}>{rText(old)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </section>
   );
 }
 
-function Results({ data: { markets, live, total, backtest }, instruments }: { data: Awaited<ReturnType<typeof api.strategy>>; instruments: Instrument[] }) {
+function Results({ data: { markets: known, sessions }, instruments }: { data: Strategy; instruments: Instrument[] }) {
+  const [session, setSession] = useState<SessionKey>("new-york");
+  const { live, backtest } = sessions[session];
   const lives = new Map(live.map((l) => [l.symbol, l]));
-  const closed = (c: typeof total) => c.buys_won + c.buys_lost + c.sells_won + c.sells_lost;
-  const mean = (r: number, n: number) => (n ? r / n : null);
+  const markets = known.filter((m) => lives.has(m.symbol));
   const tested = (side: { wins: number; losses: number; r: number }) => ({ n: side.wins + side.losses, rate: winRate(side.wins, side.losses), r: side.r });
   const r = (value: number | null): ReactNode => <td className={cn(CELL, "text-right", tone(value))}>{rText(value)}</td>;
   const plain = (value: ReactNode, edge = false) => <td className={cn(CELL, "text-right", edge && "border-l border-border")}>{value}</td>;
   return (
     <>
-      <div className={TILES}>
-        <Tile name="Live signals">{total.buys + total.sells}</Tile>
-        <Tile name="Live win rate">{percent(winRate(total.buys_won + total.sells_won, total.buys_lost + total.sells_lost), 1)}</Tile>
-        <Tile name="Buys · win rate">{total.buys} · {percent(winRate(total.buys_won, total.buys_lost))}</Tile>
-        <Tile name="Sells · win rate">{total.sells} · {percent(winRate(total.sells_won, total.sells_lost))}</Tile>
-        <Tile name="Average live signal" className={tone(mean(total.r, closed(total)))}>{rText(mean(total.r, closed(total)))}</Tile>
-      </div>
       <section className="surface py-3">
-        <h3 className="px-4 font-semibold">By instrument: live and backtest</h3>
+        <div className="mb-2 flex flex-wrap items-center gap-4 px-4">
+          <h3 className="font-semibold">By instrument: live and backtest</h3>
+          <Segments<SessionKey> label="Session" value={session} onChange={setSession} choices={SESSION_KEYS.map((key) => ({ id: key, name: SESSIONS[key].name }))} />
+        </div>
         <p className="mb-2 max-w-[80ch] px-4 text-muted-foreground">
           Live counts the signals since this page exists, after the spread. The backtest is the same rules on older prices, after the spread, a commission and
           the nights. It tested shares only in regular hours; live they can also reach the stop or 1.5R at night.

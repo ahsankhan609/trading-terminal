@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from . import paper
 from .database import Database
-from .orb import ORB, STEP, STRATEGIES, WON, Rules, session
+from .orb import SESSIONS, STEP, WON, Rules, session
 from .trading import Trading, looks_at
 
 PAGE = 100
@@ -21,14 +21,14 @@ MINUTES = 5, 15, 60, 240, 1440
 AFTER = timedelta(hours=1)  # shown after it was closed
 MOST_POINTS = 1500  # of the curve of an account
 
-Strategy = Literal["orb", "orb-asia", "orb-london"]
+Session = Literal["asia", "london", "new-york"]
 Text = StringConstraints(strip_whitespace=True)
 Symbol = Annotated[str, Field(max_length=20)]
 
 
 class Row(BaseModel):
     id: int
-    strategy: str
+    session: str
     symbol: str
     broker_symbol: str
     name: str
@@ -56,7 +56,7 @@ class Row(BaseModel):
 class Count(BaseModel):
     """Buys and sells of one market, or of all. A half reached only 1R, and is one of the won."""
 
-    strategy: str  # empty: all
+    session: str  # empty: all
     symbol: str
     buys: int
     buys_won: int
@@ -82,7 +82,8 @@ class SignalPage(BaseModel):
 class SignalOpened(BaseModel):
     row: Row
     candles: list[tuple[float, float, float, float, float]]  # seconds, and the four prices
-    opens: datetime
+    day: list[Row]  # all signals of this market on that day, in all sessions, the oldest first
+    opens: dict[str, datetime]  # when the sessions of these signals opened
     now: float | None  # what an open trade could be closed at
     taken: list[dict[str, Any]]
 
@@ -92,7 +93,7 @@ class Settings(BaseModel):
 
     currency: Literal[paper.CURRENCIES]
     start_balance: Annotated[float, Field(ge=100, le=1e9, allow_inf_nan=False)]
-    strategies: Annotated[list[Strategy], Field(min_length=1, max_length=1)]
+    sessions: Annotated[list[Session], Field(min_length=1, max_length=3)]
     markets: Annotated[list[Symbol], Field(max_length=200)] = []  # empty: all
     risk: Annotated[float, Field(ge=0.0001, le=0.05, allow_inf_nan=False)]
     most_risk: Annotated[float, Field(ge=0.0001, le=1, allow_inf_nan=False)]
@@ -123,12 +124,12 @@ class Account(Wanted):
 
 @cache
 def backtest() -> dict[str, Any]:
-    """How the rules did on older prices, by strategy: research/orb of the project, not live."""
+    """How the rules did on older prices, by session: research/orb of the project, not live."""
     return json.loads(Path(__file__).with_name("orb_backtest.json").read_text(encoding="utf-8"))
 
 
 SIGNALS = (
-    "SELECT s.id, s.strategy, m.symbol, m.broker_symbol, m.name, m.kind, m.decimals, s.number,"
+    "SELECT s.id, s.session, m.symbol, m.broker_symbol, m.name, m.kind, m.decimals, s.number,"
     " s.side, s.at, s.late, s.entry, s.stop, s.target, s.box_high, s.box_low, s.moved_at,"
     " s.half, s.ran_at, s.trail, s.closed_at, s.exit, s.result, s.r"
     " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
@@ -148,16 +149,16 @@ async def counts(db: asyncpg.Pool, rules: Rules) -> list[Count]:
     )
     rows = await db.fetch(
         f"SELECT m.symbol, {parts}, coalesce(sum(s.r), 0) AS r"  # noqa: S608 (only our own words)
-        " FROM trade_markets m LEFT JOIN signals s ON s.market_id = m.id AND s.strategy = $1"
+        " FROM trade_markets m LEFT JOIN signals s ON s.market_id = m.id AND s.session = $1"
         " WHERE m.kind <> 'rate' GROUP BY m.id ORDER BY m.id",
         rules.key,
     )
-    return [Count(strategy=rules.key, **r) for r in rows if looks_at(rules, r["symbol"])]
+    return [Count(session=rules.key, **r) for r in rows if looks_at(rules, r["symbol"])]
 
 
 def total(markets: list[Count]) -> Count:
-    fields = [name for name in Count.model_fields if name not in ("strategy", "symbol")]
-    return Count(strategy="", symbol="", **{f: sum(getattr(m, f) for m in markets) for f in fields})
+    fields = [name for name in Count.model_fields if name not in ("session", "symbol")]
+    return Count(session="", symbol="", **{f: sum(getattr(m, f) for m in markets) for f in fields})
 
 
 async def trades_of(
@@ -165,7 +166,7 @@ async def trades_of(
 ) -> list[dict[str, Any]]:
     """Those in one of the states, the oldest first."""
     rows = await db.fetch(
-        "SELECT s.id, s.strategy, m.id AS market_id, m.symbol, m.broker_symbol, m.name, m.kind,"
+        "SELECT s.id, s.session, m.id AS market_id, m.symbol, m.broker_symbol, m.name, m.kind,"
         " m.decimals, m.night_buy, m.night_sell, s.number, s.side, s.at, s.stop, s.target,"
         " s.moved_at, s.spread, s.entry, t.state, t.reason, t.units, t.price, t.rate, t.risked,"
         " t.commission, t.nights, t.closed_at, t.exit, t.profit, t.balance,"
@@ -265,6 +266,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
     @app.get("/signals")
     async def list_signals(
         symbol: Annotated[str, Query(max_length=20)] = "",
+        session: Literal["", "asia", "london", "new-york"] = "",
         side: Literal["", "buy", "sell"] = "",
         result: Literal["", "open", "won", "win", "half", "loss", "late"] = "",
         skip: Annotated[int, Query(ge=0)] = 0,
@@ -273,17 +275,18 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             " WHERE ($1 = '' OR m.symbol = $1) AND ($2 = 0 OR s.side = $2) AND CASE $3"
             " WHEN '' THEN true WHEN 'open' THEN s.closed_at IS NULL WHEN 'late' THEN s.late"
             f" WHEN 'won' THEN s.result IN {WON} ELSE s.result = $3 END"
+            " AND ($4 = '' OR s.session = $4)"
         )
-        asked = symbol, {"": 0, "buy": 1, "sell": -1}[side], result
+        asked = symbol, {"": 0, "buy": 1, "sell": -1}[side], result, session
         db = database.pool
         rows = await db.fetch(
-            f"{SIGNALS}{where} ORDER BY s.at DESC, s.id DESC LIMIT {PAGE} OFFSET $4", *asked, skip
+            f"{SIGNALS}{where} ORDER BY s.at DESC, s.id DESC LIMIT {PAGE} OFFSET $5", *asked, skip
         )
         count = await db.fetchval(
             f"SELECT count(*) FROM ({SIGNALS}{where}) AS found",  # noqa: S608
             *asked,
         )
-        markets = [c for rules in STRATEGIES.values() for c in await counts(db, rules)]
+        markets = [c for rules in SESSIONS.values() for c in await counts(db, rules)]
         return SignalPage(
             count=count,
             rows=[Row(**r) for r in rows],
@@ -300,16 +303,27 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         row = await db.fetchrow(f"{SIGNALS} WHERE s.id = $1", id)
         if row is None:
             raise HTTPException(404, "This signal does not exist.")
-        rules = STRATEGIES[row["strategy"]]
-        opens = session(row["at"].astimezone(rules.zone).date(), rules)[0]
+        # A day has the same date in all sessions: they open between 00:00 and 15:00 UTC.
+        day = await db.fetch(
+            f"{SIGNALS} WHERE (s.market_id, s.day) ="  # noqa: S608
+            " (SELECT market_id, day FROM signals WHERE id = $1) ORDER BY s.at, s.id",
+            id,
+        )
+        date = row["at"].astimezone(SESSIONS[row["session"]].zone).date()
+        hours = {key: session(date, SESSIONS[key]) for key in {r["session"] for r in day}}
         now = None
         if row["closed_at"] is None:
             trading.watch()
             market = await db.fetchval("SELECT market_id FROM signals WHERE id = $1", id)
             if live := trading.prices.get(market):
                 now = live.bid if row["side"] > 0 else live.ask
-        start = opens - AFTER
-        until = row["closed_at"] + AFTER if row["closed_at"] else datetime.now(UTC)
+        start = min(opens for opens, _ in hours.values()) - AFTER
+        # The other trades are shown until their session ends. Some go on for days.
+        ends = [
+            min(r["closed_at"] or hours[r["session"]][1], hours[r["session"]][1]) + AFTER
+            for r in day
+        ]
+        until = max(row["closed_at"] + AFTER if row["closed_at"] else datetime.now(UTC), *ends)
         fits = (m for m in MINUTES if (until - start) / timedelta(minutes=m) <= MOST_CANDLES)
         candles = await db.fetch(
             "SELECT extract(epoch FROM time_bucket($4::interval, ts))::float8 AS t,"
@@ -330,31 +344,24 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         return SignalOpened(
             row=Row(**row),
             candles=[tuple(c) for c in candles],
-            opens=opens,
+            day=[Row(**r) for r in day],
+            opens={key: opens for key, (opens, _) in hours.items()},
             now=now,
             taken=[dict(t) for t in taken],
         )
 
     @app.get("/strategies/orb")
     async def strategy() -> dict[str, Any]:
-        markets = await counts(database.pool, ORB)
         names = await database.pool.fetch(
             "SELECT symbol, broker_symbol, name, kind FROM trade_markets WHERE kind <> 'rate'"
             " ORDER BY id"
         )
+        live = {key: await counts(database.pool, rules) for key, rules in SESSIONS.items()}
         return {
             "markets": [dict(n) for n in names],
-            "live": markets,
-            "total": total(markets),
-            "backtest": backtest()[ORB.key],
-            "others": {
-                key: {
-                    "markets": rules.symbols,
-                    "live": total(await counts(database.pool, rules)),
-                    "backtest": backtest()[key],
-                }
-                for key, rules in STRATEGIES.items()
-                if rules is not ORB
+            "sessions": {
+                key: {"live": found, "total": total(found), "backtest": backtest()[key]}
+                for key, found in live.items()
             },
         }
 
@@ -369,12 +376,18 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         known = await database.pool.fetch(
             "SELECT symbol FROM trade_markets WHERE kind <> 'rate' ORDER BY id"
         )
-        (rules,) = (STRATEGIES[key] for key in wanted.strategies)
-        symbols = [r["symbol"] for r in known if looks_at(rules, r["symbol"])]
+        chosen = {key: rules for key, rules in SESSIONS.items() if key in wanted.sessions}
+        symbols = [
+            r["symbol"]
+            for r in known
+            if any(looks_at(rules, r["symbol"]) for rules in chosen.values())
+        ]
         if unknown := set(wanted.markets) - set(symbols):
-            raise HTTPException(422, f"{rules.name} does not look at {', '.join(sorted(unknown))}.")
-        chosen = wanted.markets or rules.symbols
-        return wanted.model_dump() | {"markets": [s for s in symbols if s in chosen]}
+            names = ", ".join(sorted(unknown))
+            raise HTTPException(422, f"{names} cannot be traded in the chosen sessions.")
+        some = wanted.markets or (symbols if len(symbols) < len(known) else [])
+        markets = [s for s in symbols if s in some]
+        return wanted.model_dump() | {"sessions": list(chosen), "markets": markets}
 
     @app.post("/paper")
     async def make_account(wanted: Wanted) -> dict[str, int]:
@@ -416,7 +429,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
                     id,
                     *values.values(),
                 )
-                if any(old[k] != values[k] for k in ("strategies", "markets")):
+                if any(old[k] != values[k] for k in ("sessions", "markets")):
                     # It begins again now: signals that are over already must not be traded.
                     await conn.execute(
                         "UPDATE paper_accounts SET created_at = now() WHERE id = $1", id
@@ -467,7 +480,13 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             return sum(values) / len(values) if values else None
 
         def opened(t: dict[str, Any]) -> datetime:
-            return (t["at"] - STEP).astimezone(STRATEGIES[t["strategy"]].zone)
+            return (t["at"] - STEP).astimezone(SESSIONS[t["session"]].zone)
+
+        # Hours of different places cannot be compared, so an account with several sessions has UTC.
+        one = len(row["sessions"]) == 1
+
+        def hour(t: dict[str, Any]) -> datetime:
+            return opened(t) if one else opened(t).astimezone(UTC)
 
         return {
             "score": paper.score(closed),
@@ -487,6 +506,11 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             },
             "curve": [(at.timestamp(), b, e) for at, b, e in thinned(points)],
             "months": paper.months(counted, row["start_balance"]),
+            "sessions": paper.groups(
+                counted,
+                lambda t: SESSIONS[t["session"]].name,
+                [rules.name for rules in SESSIONS.values()],
+            ),
             "sides": paper.groups(counted, lambda t: paper.SIDE[t["side"]], paper.SIDE.values()),
             "entries": paper.groups(
                 sorted(counted, key=lambda t: t["number"]), lambda t: f"Entry {t['number']}"
@@ -498,7 +522,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
                 counted, lambda t: paper.WEEKDAYS[opened(t).weekday()], paper.WEEKDAYS
             ),
             "hours": sorted(
-                paper.groups(counted, lambda t: f"{opened(t):%H}:00"), key=lambda g: g["name"]
+                paper.groups(counted, lambda t: f"{hour(t):%H}:00"), key=lambda g: g["name"]
             ),
         }
 
