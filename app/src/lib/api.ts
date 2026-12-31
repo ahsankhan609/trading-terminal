@@ -1,5 +1,5 @@
 import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, PredictionPath, Similar } from "@/lib/predictions";
-import type { Account, AccountWanted, Analysis as AccountAnalysis, OpenedSignal, SignalFilters, SignalPage, Strategy, TradePage } from "@/lib/trading";
+import type { Account, AccountWanted, Analysis as AccountAnalysis, OpenedSignal, ResultFilters, Results, SignalFilters, SignalPage, Strategy, TradePage } from "@/lib/trading";
 import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -800,6 +800,7 @@ export const api = {
   signals: ({ symbol, session, side, result, skip }: SignalFilters) => request<SignalPage>("GET", `/signals?${new URLSearchParams({ symbol, session, side, result, skip: `${skip}` })}`),
   signal: (id: number) => request<OpenedSignal>("GET", `/signals/${id}`),
   strategy: () => request<Strategy>("GET", "/strategies/orb"),
+  strategyResults: ({ days, session, side, kind }: ResultFilters) => request<Results>("GET", `/strategies/orb/results?${new URLSearchParams({ days: `${days}`, session, side, kind })}`),
   accounts: () => request<Account[]>("GET", "/paper"),
   account: (id: number) => request<AccountAnalysis>("GET", `/paper/${id}`),
   accountTrades: (id: number, state: "open" | "closed" | "left", skip: number) => request<TradePage>("GET", `/paper/${id}/trades?${new URLSearchParams({ state, skip: `${skip}` })}`),

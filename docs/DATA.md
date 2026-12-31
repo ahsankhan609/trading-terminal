@@ -51,15 +51,18 @@ Where each number in Macro Terminal comes from, and what it cannot do.
 
 ## Signals and paper accounts
 
-- The Opening Range Breakout (ORB) is checked with every finished 5-minute candle of IC Markets, while the app and MetaTrader 5 are open. These candles are kept apart from those of the charts, and are not loaded for older days.
+- The Opening Range Breakout (ORB) is checked with every finished 5-minute candle of IC Markets, while the app and MetaTrader 5 are open. These candles are kept apart from those of the charts, and are loaded from the day of the first signal, also for an instrument that is added later.
 - For shares it uses the symbols that trade around the clock, such as `NVDA.NAS-24`, so a stop or 1.5R can also be reached at night.
-- When the computer was off, a signal is shown as "Missed" and is not traded. Open trades are not lost: whether they reached the stop, 1R or 1.5R is worked out from the candles afterwards.
+- It looks at 121 American shares: 98 of the Nasdaq 100, and 23 others. IC Markets does not offer FER, GOOGL and HONA around the clock. The list is that of 31 December 2026, and does not follow the index by itself.
+- The Signals screen counts every signal in its win rates and averages, also those that no account traded. "Skipped" means that an account left it out, mostly because of its limit for all open trades.
+- The Dashboard beside it counts the same signals in groups, with R after the spread and before commission. Its sum is that of all signals with the same risk, which no single account could hold at once.
+- When the computer was off, or the instrument was added afterwards, a signal is shown as "Missed" and is not traded. Open trades are not lost: whether they reached the stop, 1R or 1.5R is worked out from the candles afterwards.
 - A trade is checked with whole 5-minute candles. If one reaches both the stop and 1R or 1.5R, the stop counts.
 - At 1R a half of a trade is closed, and the stop of the rest goes to the entry. Such a trade counts as won, with +0.5R when the rest ends at the entry.
 - At 1.5R the stop of the rest goes to 1R. After every candle it then follows the best price at a distance of three times the average range of the last 14 candles (3 ATR), until the session ends. If 1.5R comes only after the session, the rest is closed there.
 - The same breakout is also traded in two other sessions, each on a paper account of its own: gold in the Asian session, and US100, US500, gold, silver, WTI and Brent in the London session. On older prices London lost about 0.05R for each trade after costs.
 - Prices include the spread. Overnight costs use the yearly rates of IC Markets of December 2026, which can change. Dividends are left out.
-- The strategy is not proven. On older prices its results were close to zero after costs, and the 35 shares were chosen because they cost the least to trade.
+- The strategy is not proven. On older prices its results were close to zero after costs for the first 35 shares, which were chosen because they cost the least to trade. 78 other shares of the Nasdaq 100 lost about 0.065R for each of 91,511 trades. The last 8 are too new at IC Markets to be tested.
 
 ## Predictions and their limits
 

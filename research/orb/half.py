@@ -3,7 +3,7 @@
 python half.py: needs out/, out5/ and sessions_out/ of the older tests, for the entries. An entry does not depend on the exit,
 except that a second one needs that the first did not reach its target, and that did not change.
 """
-import json,pickle
+import json,pickle,re
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime,timezone
@@ -48,13 +48,17 @@ def line(name,q):
     old=c['win']; print(f"{name:16s}{n:7d} won {won/(won+c['loss']):6.1%} (1.5R {c['win']/n:5.1%}, only 1R {c['half']/n:5.1%}) old {old/(old+c['loss']):6.1%} | new {m[0]:+.3f}R  old {m[2]:+.3f}R  without costs {m[1]:+.3f}R | difference {d.mean():+.4f} +- {d.std()/n**.5:.4f}")
 if __name__=='__main__':
     known=json.loads(APP.read_text(encoding='utf-8'))
+    # The shares of the Nasdaq 100 that came later, as far as they were tested.
+    added=re.findall(r"\('(\w+)', '\w+\.NAS-24'",(APP.parent/'migrations/0043_nasdaq_100_shares.sql').read_text(encoding='utf-8'))
+    added=[s for s in added if any((HERE/'out').glob(f'{s}.*pkl'))]
+    first=[s for s in known['new-york'] if s not in added]
     with ProcessPoolExecutor(5) as p:
-        R=list(p.map(one,known['new-york']))
+        R=list(p.map(one,first+added))
         AS=session_of('GOLD',ORB_ASIA,'Asia'); LO=dict(zip(ORB_LONDON.symbols,p.map(session_of,ORB_LONDON.symbols,[ORB_LONDON]*6,['London']*6)))
     entry=lambda f,q:{'since':f,'buy':side(q[1]),'sell':side(q[-1])}; new={s:entry(f,q) for s,f,q in R}
     allof=lambda names:[a for s,_,q in R if s in names for k in (1,-1) for a in q[k]]
     for s in markets.NAMES: line(s,allof([s]))
-    line('six markets',allof(markets.NAMES)); line('35 shares',allof(set(new)-set(markets.NAMES))); gold=AS[1]; line('gold in Asia',gold[1]+gold[-1])
+    line('six markets',allof(markets.NAMES)); line('35 shares',allof(set(first)-set(markets.NAMES))); line(f'{len(added)} of US100',allof(added)); line('all shares',allof(set(new)-set(markets.NAMES))); gold=AS[1]; line('gold in Asia',gold[1]+gold[-1])
     for s,(f,q) in LO.items(): line(f'{s} London',q[1]+q[-1])
     line('London, all',[a for f,q in LO.values() for k in (1,-1) for a in q[k]])
     j=lambda k,v:f'  {json.dumps(k)}: {json.dumps(v)}'

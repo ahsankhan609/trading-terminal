@@ -24,11 +24,12 @@ export function MarketName({ market, instruments }: { market: Market; instrument
   );
 }
 
-export function Outcome({ row: { result, r, late, moved_at, ran_at } }: { row: Pick<SignalRow, "result" | "r" | "late" | "moved_at" | "ran_at"> }) {
+export function Outcome({ row: { result, r, late, skipped, moved_at, ran_at } }: { row: Pick<SignalRow, "result" | "r" | "late" | "skipped" | "moved_at" | "ran_at"> }) {
   return (
     <>
       {result === null ? <span className="text-primary">{ran_at ? "Open, past 1.5R" : moved_at ? "Open, half closed at 1R" : "Open"}</span> : <>{RESULTS[result]} <span className={tone(r)}>{result !== "void" && rText(r)}</span></>}
-      {late && <span className="relative z-10 ml-2 text-urgent" title="The app was not running when it came, so no account traded it.">Missed</span>}
+      {late && <span className="relative z-10 ml-2 text-urgent" title="It was found too late, so no account traded it: the app was not running, or the instrument was added afterwards.">Missed</span>}
+      {skipped && <span className="relative z-10 ml-2 text-news" title={`Not traded, but counted here.\n${skipped}`}>Skipped</span>}
     </>
   );
 }

@@ -6,9 +6,10 @@ import { Select } from "@/components/ui/input";
 import { screenPath } from "@/lib/address";
 import { api, type Instrument } from "@/lib/api";
 import { formatShort } from "@/lib/time";
-import { type Count, percent, rateOf, SESSION_KEYS, type SessionKey, SESSIONS, type SignalFilters, type SignalPage, usePolled, winRate } from "@/lib/trading";
+import { averageOf, type Count, percent, rateOf, rText, SESSION_KEYS, type SessionKey, SESSIONS, type SignalFilters, type SignalPage, tone, usePolled, winRate } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
+import { Dashboard } from "@/screens/trading/Dashboard";
 import { OpenedSignalPage } from "@/screens/trading/OpenedSignal";
 import { Guide } from "@/screens/trading/Guide";
 import { MarketFilter } from "@/screens/trading/MarketFilter";
@@ -16,7 +17,7 @@ import { MarketName, nth, Outcome, Problem, SessionMark, SideMark, Tile, TILES }
 import { StrategyPage } from "@/screens/trading/Strategy";
 
 type Props = {
-  /** "orb", or the number of the signal that is open. */
+  /** "orb", "dashboard", or the number of the signal that is open. */
   part: string;
   onPart: (part: string) => void;
   onAccount: (id: number) => void;
@@ -37,13 +38,18 @@ export function Signals({ part, onPart, onAccount, onReturn, version, instrument
     <div className="flex h-full flex-col gap-2 px-2">
       <div className="flex shrink-0 items-center gap-2">
       <div role="tablist" aria-label="Signals" className="segmented w-fit">
-        <PageLink to={screenPath("signals")} role="tab" aria-selected={part !== "orb"} onOpen={() => onPart("")}>Signals</PageLink>
+        <PageLink to={screenPath("signals")} role="tab" aria-selected={part !== "orb" && part !== "dashboard"} onOpen={() => onPart("")}>Signals</PageLink>
+        <PageLink to={screenPath("signals", "dashboard")} role="tab" aria-selected={part === "dashboard"} onOpen={() => onPart("dashboard")}>Dashboard</PageLink>
         <PageLink to={screenPath("signals", "orb")} role="tab" aria-selected={part === "orb"} onOpen={() => onPart("orb")}>ORB strategy</PageLink>
       </div>
       <Guide />
       </div>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto rounded-lg pb-2">
         {part === "orb" ? <StrategyPage version={version} instruments={instruments} />
+          : part === "dashboard" ? <Dashboard version={version} timezone={timezone} onInstrument={(symbol) => {
+            setFilters({ ...NONE, symbol });
+            onPart("");
+          }} />
           : id !== null ? <OpenedSignalPage key={id} id={id} back={onReturn ? "Back to the account" : "All signals"} onBack={onReturn ?? (() => onPart(""))} onSignal={(next) => onPart(`${next}`)} version={version} onAccount={onAccount} {...shared} />
           : <List {...{ filters, version }} onFilters={setFilters} onPart={onPart} {...shared} />}
       </div>
@@ -59,7 +65,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
   useEffect(() => void (data && setLast(data)), [data]);
   const page = data ?? last;
   if (!page) return error ? <Problem>{error}</Problem> : <div className="surface p-4"><Shapes label="Loading the signals." /></div>;
-  const { total } = page;
+  const { total, skipped } = page;
   const of = new Map(page.markets.map((m) => [`${m.session} ${m.symbol}`, m]));
   const half = total.buys_half + total.sells_half;
   const inSession = (key: SessionKey) => {
@@ -74,12 +80,13 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
       <Problem>{error}</Problem>
       {page.message && <p role="status" className="surface px-3 py-1.5 text-urgent">{!page.ok && "No new signals now: "}{page.message}</p>}
       <div className={TILES}>
-        <Tile name="ORB total · win rate">{(total.buys + total.sells).toLocaleString("en-US")} · {percent(rateOf(total), 1)}</Tile>
+        <Tile name="ORB · win rate">{(total.buys + total.sells).toLocaleString("en-US")} · {percent(rateOf(total), 1)}</Tile>
         {SESSION_KEYS.map((key) => <Tile key={key} name={`${SESSIONS[key].name} · win rate`}>{sessions[key].signals.toLocaleString("en-US")} · {percent(sessions[key].rate, 1)}</Tile>)}
         <Tile name="Buys · win rate">{total.buys} · {percent(winRate(total.buys_won, total.buys_lost))}</Tile>
         <Tile name="Sells · win rate">{total.sells} · {percent(winRate(total.sells_won, total.sells_lost))}</Tile>
         <Tile name="Won with 1R only">{half}</Tile>
-        <Tile name="Prices read until">{page.read_until ? formatShort(page.read_until, timezone) : "–"}</Tile>
+        <Tile name="Average of a trade" className={tone(averageOf(total))}>{rText(averageOf(total))}</Tile>
+        <Tile name="Skipped · win rate">{skipped.signals.toLocaleString("en-US")} · {percent(winRate(skipped.won, skipped.lost))}</Tile>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <MarketFilter symbols={page.markets.filter((m) => m.session === "new-york").map((m) => m.symbol)} value={filters.symbol} onChange={(symbol) => change({ symbol })} />
@@ -100,8 +107,9 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
           <option value="half">Won with 1R only</option>
           <option value="loss">Stopped</option>
           <option value="late">Missed</option>
+          <option value="skipped">Skipped</option>
         </Select>
-        <span className="text-muted-foreground">A signal is won when it reaches 1R, where a half is closed. A win rate leaves out open signals.</span>
+        <span className="text-muted-foreground">A signal is won when it reaches 1R, where a half is closed. A win rate leaves out open signals, and counts missed and skipped ones.{page.read_until && ` Prices are read until ${formatShort(page.read_until, timezone)}.`}</span>
       </div>
       <section className="surface overflow-x-auto py-2">
         {!page.rows.length ? (

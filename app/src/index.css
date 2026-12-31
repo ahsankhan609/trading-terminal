@@ -25,6 +25,11 @@
   --urgent: #ff9a57;
   --news: #c99bf5;
   --second: #5cc8e0;
+  /* Told apart also by people who are colour-blind: checked together on the card colour. */
+  --half: #8fd9b6; /* won, but only 1R */
+  --asia: #c98500;
+  --london: #d55181;
+  --new-york: #3987e5;
 
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --fade: 120ms; /* under the mouse and choosing */

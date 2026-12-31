@@ -80,7 +80,7 @@ export function StrategyPage({ version, instruments }: { version: number | undef
           strategy, traded in three sessions: Asia, London and New York.
         </p>
         <p className="max-w-[80ch] leading-relaxed">
-          <strong>Not proven.</strong> On older prices the results were close to zero after costs in New York, and below zero in London. Gold in Asia did
+          <strong>Not proven.</strong> On older prices the results in New York were close to zero after costs for the six markets and the first 35 shares, and below zero for the other shares of the Nasdaq 100. London was below zero too. Gold in Asia did
           best, but it was the best of many versions, which can be luck. That is why it only trades on paper. If a candle reaches both the stop and 1R or 1.5R, the stop counts.
         </p>
       </section>
@@ -167,7 +167,7 @@ function Results({ data: { markets: known, sessions }, instruments }: { data: St
           <Segments<SessionKey> label="Session" value={session} onChange={setSession} choices={SESSION_KEYS.map((key) => ({ id: key, name: SESSIONS[key].name }))} />
         </div>
         <p className="mb-2 max-w-[80ch] px-4 text-muted-foreground">
-          Live counts the signals since this page exists, after the spread. The backtest is the same rules on older prices, after the spread, a commission and
+          Live counts all signals since 30 December 2026, after the spread, also those that no account traded. The backtest is the same rules on older prices, after the spread, a commission and
           the nights. It tested shares only in regular hours; live they can also reach the stop or 1.5R at night.
         </p>
         <div className="overflow-x-auto">
@@ -195,7 +195,7 @@ function Results({ data: { markets: known, sessions }, instruments }: { data: St
                     {plain(now.buys + now.sells, true)}
                     {plain(percent(winRate(now.buys_won + now.sells_won, now.buys_lost + now.sells_lost)))}
                     {r(mean(now.r, closed(now)))}
-                    {old && buy && sell && (
+                    {!(old && buy && sell) ? <td colSpan={7} className={cn(CELL, "border-l border-border text-muted-foreground")}>Not tested on older prices</td> : (
                       <>
                         {plain(dayText(old.since), true)}
                         {plain(buy.n)}{plain(percent(buy.rate))}{r(mean(buy.r, buy.n))}

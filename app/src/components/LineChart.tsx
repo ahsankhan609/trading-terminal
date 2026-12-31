@@ -38,7 +38,8 @@ type Drawn = { at: number; value: number }[];
 
 const timeOf = (day: string) => Date.parse(day);
 
-function nice(low: number, high: number, most: number) {
+/** Round values between two others, for an axis. */
+export function nice(low: number, high: number, most: number) {
   const rough = (high - low) / most || 1;
   const size = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((n) => n * size).find((s) => s >= rough)!;

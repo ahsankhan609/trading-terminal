@@ -25,7 +25,7 @@ type Session = {
 export const SESSIONS: Record<SessionKey, Session> = {
   asia: { name: "Asia", place: "Tokyo", box: "09:00 to 09:30", signals: "09:35 to 15:30", hours: 6.5, entries: "No limit", markets: "Gold" },
   london: { name: "London", place: "London", box: "08:00 to 08:30", signals: "08:35 to 16:00", hours: 8, entries: "No limit", markets: "US100, US500, gold, silver, WTI, Brent" },
-  "new-york": { name: "New York", place: "New York", box: "09:30 to 10:00", signals: "10:05 to 15:55", hours: 6.5, entries: "2 a day", markets: "The same six, and 35 American shares" },
+  "new-york": { name: "New York", place: "New York", box: "09:30 to 10:00", signals: "10:05 to 15:55", hours: 6.5, entries: "2 a day", markets: "The same six, and 121 American shares" },
 };
 export const SESSION_KEYS = Object.keys(SESSIONS) as SessionKey[];
 
@@ -40,6 +40,8 @@ export type SignalRow = Market & {
   at: string;
   /** Found too late to be traded, because the app was not running. */
   late: boolean;
+  /** The accounts that skipped it, each on a line with its reason. */
+  skipped: string | null;
   entry: number;
   stop: number;
   target: number;
@@ -74,8 +76,8 @@ export type Count = {
   sells_half: number;
   r: number;
 };
-export type SignalFilters = { symbol: string; session: SessionKey | ""; side: "" | "buy" | "sell"; result: "" | "open" | "won" | "win" | "half" | "loss" | "late"; skip: number };
-export type SignalPage = { count: number; rows: SignalRow[]; markets: Count[]; total: Count; ok: boolean; message: string; read_until: string | null };
+export type SignalFilters = { symbol: string; session: SessionKey | ""; side: "" | "buy" | "sell"; result: "" | "open" | "won" | "win" | "half" | "loss" | "late" | "skipped"; skip: number };
+export type SignalPage = { count: number; rows: SignalRow[]; markets: Count[]; total: Count; skipped: { signals: number; won: number; lost: number; r: number }; ok: boolean; message: string; read_until: string | null };
 export type OpenedSignal = {
   row: SignalRow;
   /** Seconds, open, high, low, close. */
@@ -91,6 +93,50 @@ export type OpenedSignal = {
 type Tested = { wins: number; halves: number; losses: number; r: number };
 type Backtest = { since: string; buy: Tested; sell: Tested };
 export type Strategy = { markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest> }> };
+
+/** One group of signals on the Dashboard. The four parts add up to its signals. */
+export type Stat = {
+  name: string;
+  /** The long name of an instrument. */
+  title: string;
+  signals: number;
+  wins: number;
+  halves: number;
+  losses: number;
+  /** Or cancelled by a share split. */
+  open: number;
+  win_rate: number | null;
+  average: number | null;
+  r: number;
+};
+export type Standing = { about: string; name: string; closed: number; win_rate: number; average: number };
+export type Results = {
+  total: Stat;
+  profit_factor: number | null;
+  losses_in_a_row: number;
+  /** The deepest one of the sum, in risks. */
+  fall: number;
+  since: string | null;
+  /** The most signals first. */
+  instruments: Stat[];
+  /** markets: how many it watches. per_market: signals of one instrument on one day. */
+  sessions: (Stat & { key: SessionKey; markets: number; per_market: number | null })[];
+  /** Seconds, the sum of all, and of Asia, London and New York. */
+  curve: [number, number, number, number, number][];
+  spread: { start: number; end: number; count: number }[];
+  sides: Stat[];
+  entries: Stat[];
+  hours: Stat[];
+  boxes: Stat[];
+  held: Stat[];
+  days: Stat[];
+  /** The days are weeks, by their Monday. */
+  weeks: boolean;
+  found: Stat[];
+  best: Standing[];
+  worst: Standing[];
+};
+export type ResultFilters = { days: number; session: SessionKey | ""; side: "" | "buy" | "sell"; kind: "" | "share" | "other" };
 
 export type AccountWanted = {
   name: string;
@@ -199,6 +245,11 @@ export const sessionsText = (keys: SessionKey[]) => (keys.length === SESSION_KEY
 export const winRate = (won: number, lost: number) => (won + lost ? won / (won + lost) : null);
 /** Of all signals of a count. */
 export const rateOf = (c: Count) => winRate(c.buys_won + c.sells_won, c.buys_lost + c.sells_lost);
+/** Of all closed signals of a count, in risks. */
+export const averageOf = (c: Count) => {
+  const closed = c.buys_won + c.buys_lost + c.sells_won + c.sells_lost;
+  return closed ? c.r / closed : null;
+};
 export const percent = (part: number | null, digits = 0) => (part === null ? "–" : `${(part * 100).toFixed(digits)}%`);
 const sign = (value: number, text: string) => (Number(text.replace(/[^\d]/g, "")) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`);
 /** "+1.50R" */

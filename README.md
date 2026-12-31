@@ -63,7 +63,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 ### Signals and paper trading (trial)
 
-- Live signals of the Opening Range Breakout on 41 instruments, each on a chart with its box, entry, stop and target, and a page with the exact rules.
+- Live signals of the Opening Range Breakout on 127 instruments, each on a chart with its box, entry, stop and target, a page with the exact rules, and a dashboard of all results.
 - Accounts with play money trade them by themselves, with the instruments and costs you choose. Nothing is ever sent to a broker.
 - Each account shows its balance and equity, deepest fall, results by month, instrument, weekday and hour, and every trade.
 - **Honest result so far:** on older prices the strategy ended close to zero after costs. [More](docs/DATA.md#signals-and-paper-accounts)

@@ -1,5 +1,6 @@
 """What the Signals and Paper trading screens show."""
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -10,7 +11,7 @@ import asyncpg
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import paper
+from . import orb_results, paper
 from .database import Database
 from .orb import SESSIONS, STEP, WON, Rules, session
 from .trading import Trading, looks_at
@@ -38,6 +39,7 @@ class Row(BaseModel):
     side: int
     at: datetime
     late: bool
+    skipped: str | None  # the accounts that did not trade it, each with its reason
     entry: float
     stop: float
     target: float
@@ -69,11 +71,21 @@ class Count(BaseModel):
     r: float  # the sum
 
 
+class Skipped(BaseModel):
+    """How the signals did that at least one account skipped."""
+
+    signals: int
+    won: int
+    lost: int
+    r: float  # the sum
+
+
 class SignalPage(BaseModel):
     count: int
     rows: list[Row]
     markets: list[Count]
     total: Count
+    skipped: Skipped
     ok: bool
     message: str
     read_until: datetime | None
@@ -131,9 +143,15 @@ def backtest() -> dict[str, Any]:
 SIGNALS = (
     "SELECT s.id, s.session, m.symbol, m.broker_symbol, m.name, m.kind, m.decimals, s.number,"
     " s.side, s.at, s.late, s.entry, s.stop, s.target, s.box_high, s.box_low, s.moved_at,"
-    " s.half, s.ran_at, s.trail, s.closed_at, s.exit, s.result, s.r"
+    " s.half, s.ran_at, s.trail, s.closed_at, s.exit, s.result, s.r,"
+    " (SELECT string_agg(a.name || ': ' || t.reason, E'\\n' ORDER BY a.id) FROM paper_trades t"
+    " JOIN paper_accounts a ON a.id = t.account_id"
+    " WHERE t.signal_id = s.id AND t.state = 'skipped') AS skipped"
     " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
 )
+WAS_SKIPPED = "EXISTS (SELECT FROM paper_trades WHERE signal_id = s.id AND state = 'skipped')"
+# The shares by their ticker: some were added later than others.
+MARKET_ORDER = "m.kind = 'share', CASE WHEN m.kind = 'share' THEN m.symbol END, m.id"
 
 
 async def counts(db: asyncpg.Pool, rules: Rules) -> list[Count]:
@@ -150,7 +168,7 @@ async def counts(db: asyncpg.Pool, rules: Rules) -> list[Count]:
     rows = await db.fetch(
         f"SELECT m.symbol, {parts}, coalesce(sum(s.r), 0) AS r"  # noqa: S608 (only our own words)
         " FROM trade_markets m LEFT JOIN signals s ON s.market_id = m.id AND s.session = $1"
-        " WHERE m.kind <> 'rate' GROUP BY m.id ORDER BY m.id",
+        f" WHERE m.kind <> 'rate' GROUP BY m.id ORDER BY {MARKET_ORDER}",
         rules.key,
     )
     return [Count(session=rules.key, **r) for r in rows if looks_at(rules, r["symbol"])]
@@ -268,12 +286,13 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         symbol: Annotated[str, Query(max_length=20)] = "",
         session: Literal["", "asia", "london", "new-york"] = "",
         side: Literal["", "buy", "sell"] = "",
-        result: Literal["", "open", "won", "win", "half", "loss", "late"] = "",
+        result: Literal["", "open", "won", "win", "half", "loss", "late", "skipped"] = "",
         skip: Annotated[int, Query(ge=0)] = 0,
     ) -> SignalPage:
         where = (
             " WHERE ($1 = '' OR m.symbol = $1) AND ($2 = 0 OR s.side = $2) AND CASE $3"
             " WHEN '' THEN true WHEN 'open' THEN s.closed_at IS NULL WHEN 'late' THEN s.late"
+            f" WHEN 'skipped' THEN {WAS_SKIPPED}"
             f" WHEN 'won' THEN s.result IN {WON} ELSE s.result = $3 END"
             " AND ($4 = '' OR s.session = $4)"
         )
@@ -286,12 +305,18 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             f"SELECT count(*) FROM ({SIGNALS}{where}) AS found",  # noqa: S608
             *asked,
         )
+        skipped = await db.fetchrow(
+            f"SELECT count(*) AS signals, count(*) FILTER (WHERE s.result IN {WON}) AS won,"  # noqa: S608
+            " count(*) FILTER (WHERE s.result = 'loss') AS lost, coalesce(sum(s.r), 0) AS r"
+            f" FROM signals s WHERE {WAS_SKIPPED}"
+        )
         markets = [c for rules in SESSIONS.values() for c in await counts(db, rules)]
         return SignalPage(
             count=count,
             rows=[Row(**r) for r in rows],
             markets=markets,
             total=total(markets),
+            skipped=Skipped(**skipped),
             ok=trading.ok,
             message=trading.message,
             read_until=trading.read_until,
@@ -353,8 +378,8 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
     @app.get("/strategies/orb")
     async def strategy() -> dict[str, Any]:
         names = await database.pool.fetch(
-            "SELECT symbol, broker_symbol, name, kind FROM trade_markets WHERE kind <> 'rate'"
-            " ORDER BY id"
+            "SELECT symbol, broker_symbol, name, kind FROM trade_markets m"  # noqa: S608
+            f" WHERE kind <> 'rate' ORDER BY {MARKET_ORDER}"
         )
         live = {key: await counts(database.pool, rules) for key, rules in SESSIONS.items()}
         return {
@@ -365,6 +390,38 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             },
         }
 
+    @app.get("/strategies/orb/results")
+    async def strategy_results(
+        days: Annotated[int, Query(ge=0, le=3650)] = 0,  # 0: all
+        session: Literal["", "asia", "london", "new-york"] = "",
+        side: Literal["", "buy", "sell"] = "",
+        kind: Literal["", "share", "other"] = "",
+    ) -> orb_results.Results:
+        """Everything that the Dashboard draws."""
+        rows = await database.pool.fetch(
+            "SELECT m.symbol, m.name, s.session, s.day, s.number, s.side, s.at, s.closed_at,"  # noqa: S608
+            f" s.result, s.r, s.late, {WAS_SKIPPED} AS skipped,"
+            " (s.box_high - s.box_low) / s.entry AS box"
+            " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
+            " WHERE ($1 = 0 OR s.at >= now() - make_interval(days => $1))"
+            " AND ($2 = '' OR s.session = $2) AND ($3 = 0 OR s.side = $3)"
+            " AND ($4 = '' OR (m.kind = 'share') = ($4 = 'share')) ORDER BY s.at, s.id",
+            days,
+            session,
+            {"": 0, "buy": 1, "sell": -1}[side],
+            kind,
+        )
+        known = await database.pool.fetch(
+            "SELECT symbol FROM trade_markets WHERE kind <> 'rate'"
+            " AND ($1 = '' OR (kind = 'share') = ($1 = 'share'))",
+            kind,
+        )
+        markets = {
+            key: sum(looks_at(rules, m["symbol"]) for m in known) for key, rules in SESSIONS.items()
+        }
+        signals = [orb_results.Signal(**r) for r in rows]
+        return await asyncio.to_thread(orb_results.results, signals, markets)
+
     @app.get("/paper")
     async def list_accounts() -> list[Account]:
         trading.watch()
@@ -374,7 +431,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
     async def checked(wanted: Wanted) -> dict[str, Any]:
         """The values for the database, with each instrument once and in one order."""
         known = await database.pool.fetch(
-            "SELECT symbol FROM trade_markets WHERE kind <> 'rate' ORDER BY id"
+            f"SELECT symbol FROM trade_markets m WHERE kind <> 'rate' ORDER BY {MARKET_ORDER}"  # noqa: S608
         )
         chosen = {key: rules for key, rules in SESSIONS.items() if key in wanted.sessions}
         symbols = [

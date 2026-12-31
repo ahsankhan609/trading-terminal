@@ -296,6 +296,95 @@ async def test_the_limit_for_all_open_trades(trading, database, monkeypatch):
     assert [t["state"] for t in await rows(database, "paper_trades")] == ["open", "skipped", "open"]
 
 
+async def test_a_skipped_signal_is_marked_and_counted(client, trading, monkeypatch):
+    await trading._database.pool.execute("UPDATE paper_accounts SET most_risk = 0.004")
+    trading._link.give(NVDA, *BOX, UP, LOST)
+    trading._link.give("AAPL.NAS-24", *BOX, UP, WON, LOST)
+    for n in range(7, 10):
+        await go_to(trading, OPENS + n * STEP, monkeypatch)
+    page = (await client.get("/signals")).json()
+    skipped = {r["symbol"]: r["skipped"] for r in page["rows"]}
+    (left,) = (await client.get("/paper/1/trades?state=left")).json()["rows"]
+    traded = ({"NVDA", "AAPL"} - {left["symbol"]}).pop()
+    assert skipped == {
+        left["symbol"]: "playground: All open trades may risk 0.4% together.",
+        traded: None,
+    }
+    # Both count, although only one was traded.
+    assert (page["total"]["buys_won"], page["total"]["buys_lost"]) == (1, 1)
+    (row,) = (await client.get("/signals?result=skipped")).json()["rows"]
+    assert row["symbol"] == left["symbol"]
+    won = row["result"] == "win"
+    assert page["skipped"] == {"signals": 1, "won": won, "lost": not won, "r": row["r"]}
+    opened = (await client.get(f"/signals/{row['id']}")).json()
+    assert opened["row"]["skipped"] == row["skipped"]
+
+
+async def test_the_dashboard_counts_what_the_list_counts(client, trading, monkeypatch):
+    trading._link.give(NVDA, *BOX, UP, FLAT, DOWN, WON, LOST)
+    trading._link.give("XAUUSD", *BOX, UP, LOST)
+    for n in range(7, 12):
+        await go_to(trading, OPENS + n * STEP, monkeypatch)
+    page = (await client.get("/signals")).json()
+    found = (await client.get("/strategies/orb/results")).json()
+    assert found["total"]["signals"] == page["count"] > 1
+    assert found["total"]["r"] == pytest.approx(page["total"]["r"])
+    for asked, count in (
+        ("side=sell", 1),
+        ("kind=other", 1),
+        ("session=asia", 0),
+        ("days=3650", 3),
+    ):
+        got = (await client.get(f"/strategies/orb/results?{asked}")).json()
+        assert got["total"]["signals"] == count, asked
+    assert (await client.get("/strategies/orb/results?side=x")).status_code == 422
+
+
+async def test_a_new_instrument_begins_with_the_first_signal(trading, database, monkeypatch):
+    apple = trading._markets.pop(
+        next(n for n, m in enumerate(trading._markets) if m.symbol == "AAPL")
+    )
+    trading._link.give(NVDA, *BOX, UP)
+    await go_to(trading, OPENS + 7 * STEP, monkeypatch)
+    # Two days later Apple is added, which had a signal on the first day too.
+    trading._link.give(apple.broker_symbol, *BOX, UP, WON, LOST)
+    trading._markets.append(apple)
+    await go_to(trading, OPENS + timedelta(days=2), monkeypatch)
+    _, late = await rows(database, "signals")
+    assert (late["market_id"], late["day"], late["late"]) == (apple.id, DAY, True)
+    assert late["result"] == "win"
+    assert (await rows(database, "paper_trades"))[1]["state"] == "missed"
+
+
+async def test_a_symbol_that_the_broker_dropped_does_not_load_everything_again(
+    trading, monkeypatch
+):
+    loads = []
+
+    async def load(*_):
+        loads.append(1)
+
+    monkeypatch.setattr(trading, "_load", load)
+    trading._missing = {"AAPL.NAS-24"}
+    for m in trading._markets:
+        if m.symbol != "AAPL":
+            trading._link.give(m.broker_symbol, *[FLAT] * 9)
+    for n in (7, 8, 9):
+        await go_to(trading, OPENS + n * STEP, monkeypatch)
+    assert len(loads) == 1  # only at the start
+
+
+async def test_the_shares_of_the_nasdaq_100(client, database):
+    fresh = await database.pool.fetch("SELECT symbol FROM trade_markets WHERE kind = 'share'")
+    assert len(fresh) == 2  # the fixture keeps only a few
+    text = (files("macro_terminal") / "migrations/0043_nasdaq_100_shares.sql").read_text("utf-8")
+    await database.pool.execute(text[: text.index("CREATE INDEX")])
+    markets = (await client.get("/strategies/orb")).json()["markets"]
+    shares = [m["symbol"] for m in markets if m["kind"] == "share"]
+    assert len(shares) == 88
+    assert shares == sorted(shares)  # the new ones are not at the end
+
+
 async def test_an_account_in_euro(trading, database, monkeypatch):
     await database.pool.execute("UPDATE paper_accounts SET currency = 'EUR', nights = false")
     trading._link.give("EURUSD", *[(1.25, 1.25, 1.25, 1.25)] * 7)

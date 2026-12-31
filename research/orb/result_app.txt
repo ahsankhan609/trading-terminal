@@ -6,6 +6,8 @@ WTI                 620 won  51.0% (1.5R 35.8%, only 1R 15.2%) old  42.2% | new 
 BRENT               663 won  51.7% (1.5R 36.3%, only 1R 15.4%) old  43.0% | new +0.052R  old +0.053R  without costs +0.061R | difference -0.0019 +- 0.0180
 six markets        3691 won  50.1% (1.5R 35.1%, only 1R 15.1%) old  41.3% | new +0.000R  old +0.009R  without costs +0.015R | difference -0.0087 +- 0.0063
 35 shares         18814 won  50.2% (1.5R 35.8%, only 1R 14.4%) old  41.8% | new +0.021R  old +0.026R  without costs +0.036R | difference -0.0052 +- 0.0033
+78 of US100       91511 won  47.0% (1.5R 32.8%, only 1R 14.2%) old  38.2% | new -0.065R  old -0.063R  without costs -0.049R | difference -0.0018 +- 0.0014
+all shares       110325 won  47.5% (1.5R 33.3%, only 1R 14.2%) old  38.8% | new -0.050R  old -0.048R  without costs -0.035R | difference -0.0024 +- 0.0013
 gold in Asia       1421 won  55.0% (1.5R 35.5%, only 1R 19.5%) old  44.1% | new +0.093R  old +0.075R  without costs +0.104R | difference +0.0181 +- 0.0123
 US100 London       1962 won  49.6% (1.5R 34.6%, only 1R 15.0%) old  40.7% | new +0.021R  old +0.005R  without costs +0.031R | difference +0.0153 +- 0.0139
 US500 London       2022 won  44.0% (1.5R 30.0%, only 1R 14.0%) old  34.9% | new -0.117R  old -0.118R  without costs -0.107R | difference +0.0007 +- 0.0103

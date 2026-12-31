@@ -194,7 +194,7 @@ class Trading:
         starts, long = {}, False
         for m in self._markets:
             starts[m.id], is_long = await self._start_of(m, end)
-            long |= is_long
+            long |= is_long and m.broker_symbol not in self._missing
         failed: set[str] = set()
         if long or self._fresh:
             await self._load(starts, end)
@@ -234,9 +234,13 @@ class Trading:
         last = await self._database.pool.fetchval(
             "SELECT ts FROM trade_candles WHERE market_id = $1 ORDER BY ts DESC LIMIT 1", market.id
         )
-        if last is None:  # the first time: today, so that the box of today is whole
-            day = end.astimezone(NEW_YORK).replace(hour=0, minute=0)
-            return day.astimezone(UTC), True
+        if last is None:
+            # The first time: whole days, so that there are boxes, and as many as the others have.
+            today = end.astimezone(NEW_YORK).date()
+            first = await self._database.pool.fetchval("SELECT min(day) FROM signals")
+            day = min(first or today, today)
+            midnight = datetime(day.year, day.month, day.day, tzinfo=NEW_YORK)
+            return midnight.astimezone(UTC), True
         start = last + orb.STEP - OVERLAP
         return start, end - start > 2 * OVERLAP
 

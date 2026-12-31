@@ -251,7 +251,7 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
             <>
               <td className={CELL}>{t.half_exit !== null && <span className="relative z-10 text-muted-foreground" title={`${t.half_units?.toLocaleString("en-US")} units were closed at 1R`}>{priceOf(t.half_exit, t)}, </span>}{priceOf(t.exit, t)}</td>
               <td className={CELL}>{t.closed_at && formatShort(t.closed_at, timezone)}</td>
-              <td className={CELL}><Outcome row={{ result: t.result, r: t.risked ? (t.profit ?? 0) / t.risked : null, late: false, moved_at: t.moved_at, ran_at: t.ran_at }} /></td>
+              <td className={CELL}><Outcome row={{ result: t.result, r: t.risked ? (t.profit ?? 0) / t.risked : null, late: false, skipped: null, moved_at: t.moved_at, ran_at: t.ran_at }} /></td>
               <td className={CELL}>{cash((t.commission ?? 0) + (t.nights ?? 0))}</td>
             </>
           )}
