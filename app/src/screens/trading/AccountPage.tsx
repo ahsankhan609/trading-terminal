@@ -3,6 +3,7 @@ import { screenPath } from "@/lib/address";
 import { type ReactNode, useState } from "react";
 import { Legend, type Line } from "@/components/LineChart";
 import { Shapes } from "@/components/Shapes";
+import { TickPrice } from "@/components/TickPrice";
 import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
 import { MONTHS } from "@/lib/macro";
@@ -221,7 +222,7 @@ type TradesProps = Pick<Props, "id" | "onSignal" | "version" | "instruments" | "
 function Trades({ id, account, version, onSignal, instruments, timezone }: TradesProps) {
   const [kind, setKind] = useState<Kind>("open");
   const [skip, setSkip] = useState(0);
-  const { data, error } = usePolled(`${id} ${kind} ${skip} ${kind === "open" ? "" : version}`, () => api.accountTrades(id, kind, skip), kind === "open" ? 3000 : 30_000);
+  const { data, error } = usePolled(`${id} ${kind} ${skip} ${kind === "open" ? "" : version}`, () => api.accountTrades(id, kind, skip), kind === "open" ? 1000 : 30_000);
   const [last, setLast] = useState<{ kind: Kind; page: TradePage } | null>(null);
   if (data && data !== last?.page) setLast({ kind, page: data });
   const page = data ?? (last?.kind === kind ? last.page : null);
@@ -241,7 +242,7 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
           <td className={CELL}>{priceOf(t.price, t)}</td>
           {kind === "open" ? (
             <>
-              <td className={CELL}>{priceOf(t.now ?? null, t)}</td>
+              <td className={CELL}>{t.now == null ? "–" : <TickPrice value={t.now} text={priceOf(t.now, t)} />}</td>
               <td className={CELL}>{t.trail !== null ? <span className="relative z-10" title="It follows the price. A candle has to close beyond it.">{priceOf(t.trail, t)} (follows)</span> : t.moved_at ? <span className="relative z-10" title="Moved to the entry">{priceOf(t.entry, t)} (entry)</span> : priceOf(t.stop, t)}</td>
               <td className={CELL}>{priceOf(t.target, t)}</td>
               <td className={CELL}>{t.moved_at ? "None" : cash(t.risked)}</td>

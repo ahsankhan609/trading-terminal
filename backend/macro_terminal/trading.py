@@ -33,7 +33,7 @@ LATE = timedelta(minutes=3)  # a signal that is found later is not traded any mo
 SPAN = timedelta(days=5)  # of one request
 OVERLAP = timedelta(hours=1)  # read again, in case a candle was missing
 TIMEOUT = 90.0
-QUOTE_SECONDS = 2.0
+QUOTE_SECONDS = 1.0
 WATCHED = 20.0  # seconds after somebody looked at an account
 FIELDS = "ts", "open", "high", "low", "close", "spread"
 PART = 300  # candles, a little more than a day
