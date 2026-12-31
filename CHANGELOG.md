@@ -1,8 +1,10 @@
 # Changelog
 
-Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase raises the minor version; fixes raise the patch version.
+Versions follow [Semantic Versioning](https://semver.org). Each release that adds features raises the minor version; fixes raise the patch version.
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-31
 
 ### Added
 
@@ -27,6 +29,7 @@ Versions follow [Semantic Versioning](https://semver.org). Each roadmap phase ra
 
 ### Changed
 
+- The README roadmap is final for this version. The work still to be done (instrument page, further signals and risk, article capture, more indicators and drawings, prediction models and their renewal) is listed under "Planned for Future".
 - A chart always opens with daily candles, instead of the timeframe the instrument was seen in the last time. Open tabs and saved layouts keep theirs.
 - The header of an instrument lists all important events of today for its own currencies, of high and medium importance, instead of one last and one next event. When a currency has nothing left today, its next event is shown. EURUSD shows EUR and USD, UK100 shows GBP, and DE40 shows Germany and the euro area. Indices and shares outside the US show only the American events of high importance.
 - The indices are predicted from data of their own country: its market, branches, fear index, yields, bonds, currency, and the dates of its central bank, jobs and inflation, with a small group of American facts beside them. In the tests since 2013, the chances of both LightGBM models are clearly better than before, and those of Logistic the same. No model beats the usual direction.

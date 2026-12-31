@@ -6,7 +6,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 ![Markets: the watchlist, the US 500 with its change today, this week and this month, and its news](docs/markets.png)
 
-> **Version 0.5.3, in development.** A personal project for one user. It only reads prices and never places an order. Nothing in it is financial advice.
+> **Version 0.6.0, the current final version.** A personal project for one user. It only reads prices and never places an order. Nothing in it is financial advice.
 
 **[Set it up](docs/SET-UP.md)** · [The data and its limits](docs/DATA.md) · [How the predictions work](docs/MODELS.md) · [What changed](CHANGELOG.md) · [Roadmap](#roadmap)
 
@@ -138,12 +138,44 @@ When a newer release is on GitHub, "Update now" in Settings > System and backup 
 | 1 | Price history and live quotes | 0.2.1 | Done |
 | 2 | Charts with layouts, indicators and drawings | 0.3.0 | Done |
 | 3 | Live news with sentiment and alerts | 0.4.0 | Done |
-| 4 | Economic calendar, macro data, chances of rate decisions | 0.5.0 | Done, live speeches in Urdu come later |
+| 4 | Economic calendar, macro data, chances of rate decisions | 0.5.0 | Done. Live speeches in Urdu moved to Planned for Future |
 | | The app in the browser, in Docker | 0.5.2 | Done |
 | | First predictions, as a trial, also on the charts | 0.5.3 | Done |
-| 5 | The complete page for each instrument, with more figures and related instruments | 0.6.0 | Next. A first page is there |
-| 6 | Signals with probabilities, backtesting, portfolio risk | 0.7.0 | Planned |
-| 7 | Article capture, semantic search, knowledge graph | 0.8.0 | Planned |
+| | Signals, paper accounts, sentiment and charts pages, dashboard (trial) | 0.6.0 | Done |
+
+Version 0.6.0 is the final version of the current plan. Everything still to be built is listed below.
+
+### Planned for Future
+
+**Instruments and charts**
+- A complete page for each instrument, with more company figures and related instruments. A first page exists.
+- More indicators: Stochastic, ADX, Supertrend, OBV, CCI, WMA and HMA, Parabolic SAR, Keltner and Donchian channels. Later: MFI, Williams %R, ROC and momentum, pivot points.
+- More drawing tools: horizontal ray, extended line, arrow, ellipse, triangle, brush, long and short position, Fibonacci extension, price and date range. Later: cross line, polyline, pitchfork, Fibonacci fan, callouts, icons.
+- Price alerts.
+
+**Predictions**
+- Narrower likely ranges: the tests held 69 to 76 % of outcomes, against a target of 80 %. The rest of version 2 of the share models.
+- Models for currencies (with the dollar index and the US 10-year yield), crypto, and two more shares. Each one only as a trial first.
+- Monthly renewal of the models, where a new version must prove itself before it replaces the old one. The models should also learn from the stored IC Markets prices, not only the older history.
+- A weather test for natural gas.
+- A live record of the Buy and Exit signals of the prediction line, kept in a file outside the app.
+- Names for the models: not decided.
+
+**Signals and paper trading**
+- Signals with probabilities, backtesting and portfolio risk. Open question: should a signal appear only when its corrected chance is 65 % or more?
+- A demo account on IC Markets that trades the signals, tracked on Myfxbook. An idea only, nothing built.
+
+**Articles and knowledge**
+- Article capture, semantic search and a knowledge graph.
+
+**News and calendar**
+- Live speeches translated into Urdu, with a test on a recorded press conference first.
+- News for the UK and Europe.
+- The app's own Python indicators.
+
+**Quality**
+- Automated tests for the interface. There are none yet.
+- One database test sometimes loses its connection when the whole suite runs. The cause is not proven; run it with `--tb=long` to see the error.
 
 ## For developers
 
