@@ -135,6 +135,10 @@ async def load_newer(
         end = min(start + span, now)
         await save(db, series, await source.between(series, start, end))
         start = end
+    await db.execute(
+        "UPDATE history SET asked_at = $3 WHERE instrument_id = $1 AND timeframe = $2",
+        *(series.instrument_id, series.timeframe, now),
+    )
 
 
 async def _all_gaps(db: asyncpg.Pool, series: Series) -> list[Gap]:

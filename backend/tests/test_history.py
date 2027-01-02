@@ -82,8 +82,11 @@ async def test_new_candles_after_the_app_was_closed(db):
     source.fail_after = 2
     with pytest.raises(ConnectionError):
         await history.load_newer(db, SERIES, source, overlap=3 * HOUR, span=50 * HOUR)
+    asked = "SELECT asked_at FROM history"
+    assert await db.fetchval(asked) is None, "not everything came"
     source.fail_after = None
     await history.load_newer(db, SERIES, source, overlap=3 * HOUR, span=50 * HOUR)
+    assert await db.fetchval(asked) > END
     assert await stored(db) == source.times
     # The newest stored candle was unfinished, so it must have been replaced.
     assert await db.fetchval("SELECT bid_close FROM candles WHERE ts = $1", old[-1].ts) == 1.5

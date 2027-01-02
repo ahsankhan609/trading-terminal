@@ -20,6 +20,7 @@ import numpy as np
 
 from . import study_facts
 from .study_facts import FactSet, Series, Table, ago, own_facts, returns, rolling
+from .study_markets import GOODS as MARKET
 
 SPOT, FUTURES = "spot", "futures"  # one price, or one contract after another
 NEW_YORK = ZoneInfo("America/New_York")
@@ -517,10 +518,13 @@ async def load(
 
 
 async def _last_day(db: asyncpg.Pool | asyncpg.Connection, symbol: str) -> tuple[datetime, bool]:
-    """When the newest price came, and whether the newest daily candle is final: the last quarter
-    of an hour before 17:00 is there, and ends at the same price."""
+    """When the newest price came, and whether the newest daily candle is final: it ends at the
+    same price as the last quarter of an hour, which is that before 17:00. Before some holidays the
+    market closes earlier. Then both have to be asked for again after the day was over."""
     row = await db.fetchrow(
-        "SELECT d.ts, d.bid_close, q.ts AS quarter, q.bid_close AS price FROM instruments i"
+        "SELECT d.ts, d.bid_close, q.ts AS quarter, q.bid_close AS price,"
+        " (SELECT CASE WHEN count(asked_at) = 2 THEN min(asked_at) END FROM history"
+        "  WHERE instrument_id = i.id AND timeframe IN ('15m', '1d')) AS asked FROM instruments i"
         " JOIN LATERAL (SELECT ts, bid_close FROM candles WHERE instrument_id = i.id"
         "  AND timeframe = '1d' ORDER BY ts DESC LIMIT 1) d ON true"
         " LEFT JOIN LATERAL (SELECT ts, bid_close FROM candles WHERE instrument_id = i.id"
@@ -531,7 +535,9 @@ async def _last_day(db: asyncpg.Pool | asyncpg.Connection, symbol: str) -> tuple
     if row["quarter"] is None:
         return row["ts"], False
     end = row["quarter"] + timedelta(minutes=15)
-    over = end >= datetime.combine(_trading_day(row["ts"]), time(17), NEW_YORK)
+    day = _trading_day(row["ts"])
+    over = end >= datetime.combine(day, time(17), NEW_YORK)
+    over = over or (row["asked"] is not None and row["asked"] >= MARKET.ready(day))
     same = abs(row["price"] / row["bid_close"] - 1) < SAME
     return end, over and same and end <= datetime.now(UTC)
 

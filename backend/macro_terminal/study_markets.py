@@ -2,11 +2,14 @@
 
 A prediction from the close of a day may be made until the next session begins, and not later. The
 hours are those of the usual days. Holidays are found by looking: a day without prices was one.
+Only those of gold, silver, oil and gas are known before, because they are the same few each year.
 """
 
 from datetime import UTC, date, datetime, time, timedelta
 from typing import NamedTuple, override
 from zoneinfo import ZoneInfo
+
+from .hours import holiday
 
 UNTIL = time(8)  # UTC
 SETTLED = timedelta(minutes=90)  # after the close, until Yahoo has the final prices everywhere
@@ -23,28 +26,38 @@ class Market(NamedTuple):
     def closing(self, day: date) -> datetime:
         return datetime.combine(day, self.closes, self.zone).astimezone(UTC)
 
+    def trades(self, day: date) -> bool:
+        """False when it is known before that this day has no session."""
+        return day.weekday() < 5
+
     def ready(self, day: date) -> datetime:
         return self.closing(day) + SETTLED
 
     def last_ready(self, now: datetime) -> datetime:
         """When the prices of the last trading day were ready."""
         day = now.astimezone(self.zone).date() + timedelta(days=1)
-        while self.ready(day) > now or day.weekday() > 4:
+        while self.ready(day) > now or not self.trades(day):
             day -= timedelta(days=1)
         return self.ready(day)
 
     def next_ready(self, now: datetime) -> datetime:
         day = now.astimezone(self.zone).date() - timedelta(days=1)
-        while self.ready(day) <= now or day.weekday() > 4:
+        while self.ready(day) <= now or not self.trades(day):
             day += timedelta(days=1)
         return self.ready(day)
 
     def next_opening(self, day: date, read_at: datetime) -> datetime:
         """When the session after `day` begins, the last day that Yahoo had at `read_at`."""
-        following = _weekday_after(day)
+        following = self._after(day)
         while self.ready(following) <= read_at:  # it is over, and had no prices: a holiday
-            following = _weekday_after(following)
+            following = self._after(following)
         return self.opening(following)
+
+    def _after(self, day: date) -> date:
+        day += timedelta(days=1)
+        while not self.trades(day):
+            day += timedelta(days=1)
+        return day
 
 
 class AllDay(Market):
@@ -58,12 +71,9 @@ class AllDay(Market):
     def opening(self, day: date) -> datetime:
         return datetime.combine(day, UNTIL, UTC)
 
-
-def _weekday_after(day: date) -> date:
-    day += timedelta(days=1)
-    while day.weekday() > 4:
-        day += timedelta(days=1)
-    return day
+    @override
+    def trades(self, day: date) -> bool:
+        return day.weekday() < 5 and holiday(day, "metal") is None  # oil and gas have the same
 
 
 def _market(zone: str, opens: str, closes: str) -> Market:

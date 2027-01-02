@@ -26,6 +26,8 @@ For 1, 2 and 3 trading days ahead, each from the close of the exchange:
 
 A prediction is made once a day after each market has closed, only while the next session has not begun. It is saved with all numbers that the models saw, and the database refuses to change it afterwards. If the computer was off for too long, the day is marked as missed.
 
+**A missed day is no missing price.** As soon as the app runs again, it loads the prices of all days in between from IC Markets and Yahoo, and the next prediction uses them. Only the prediction of that day is not made afterwards: its result could be known by then, so it would prove nothing about the models. The live models see new prices at once, but do not learn from them yet: they know the days until the date below the list.
+
 ## What they learn from
 
 | | Shares | Indices |
@@ -97,8 +99,8 @@ IC Markets has no prices before March 2023, which is too short to learn from. Th
 | Technical indicators (5 or 6) | ADX 14, ATR 14, RSI 14, distance to the average of 100 days, EMA 50 against EMA 200, and for gold and silver the close against the average price of the day (VWAP) |
 | Dates (5) | As for a share |
 
-- **When.** They trade nearly all day, so there is no quiet time between two sessions. A prediction may be made until 08:00 UTC of the next trading day. The models see only what was known at 17:00 in New York, and the page shows how many hours later it was made. After that the day is missed.
-- **Only finished days.** A daily candle counts when the last quarter of an hour before 17:00 is there and ends at the same price.
+- **When.** They trade nearly all day, so there is no quiet time between two sessions. A prediction may be made until 08:00 UTC of the next trading day (13:00 in Pakistan). The models see only what was known at 17:00 in New York, and the page shows how many hours later it was made. After that the day is missed. Christmas, New Year and Good Friday are no trading days: after the close of 31 December 2026, a Thursday, there was time until Monday 4 January.
+- **Only finished days.** A daily candle counts when the last quarter of an hour before 17:00 is there and ends at the same price. Before some holidays a market closes earlier. Then the day counts when IC Markets was asked again 90 minutes after 17:00 or later, and the last quarter of an hour that it has ends at the same price.
 - **The technical indicators** stayed because they made the range a little better: 0.4% for gold and silver and 0.7% for oil and gas. They made the direction no better. The other averages, EMA instead of SMA and MACD were left out: they say nearly the same as the facts of the trend.
 - **A model of its own for each instrument** was tested too, and its chances were worse for all five.
 - **OPEC meetings** are missing: the calendar has no dates of them.

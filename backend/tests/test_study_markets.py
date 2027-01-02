@@ -3,7 +3,14 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from macro_terminal.study import INDICES
-from macro_terminal.study_markets import AMERICA, FRANKFURT, MARKETS, market_of, next_ready
+from macro_terminal.study_markets import (
+    AMERICA,
+    FRANKFURT,
+    GOODS,
+    MARKETS,
+    market_of,
+    next_ready,
+)
 
 
 def utc(*parts):
@@ -33,6 +40,25 @@ def test_prices_are_final_after_the_close_in_summer_and_winter():
 )
 def test_the_next_session_after_weekends_and_holidays(day, read_at, opens):
     assert FRANKFURT.next_opening(day, read_at) == opens
+
+
+@pytest.mark.parametrize(
+    ("day", "opens"),
+    [
+        (date(2026, 12, 31), utc(2027, 1, 4, 8)),  # New Year on a Friday
+        (date(2026, 12, 24), utc(2026, 12, 28, 8)),
+        (date(2026, 4, 2), utc(2026, 4, 6, 8)),  # Good Friday
+        (date(2026, 11, 25), utc(2026, 11, 26, 8)),  # Thanksgiving is only shorter
+    ],
+)
+def test_gold_and_oil_know_their_holidays_before(day, opens):
+    """The newest price is all that is known of IC Markets, and a holiday has none."""
+    assert GOODS.next_opening(day, GOODS.closing(day)) == opens
+
+
+def test_gold_waits_for_no_prices_on_a_holiday():
+    assert GOODS.last_ready(utc(2027, 1, 2, 5)) == utc(2026, 12, 31, 23, 30)
+    assert GOODS.next_ready(utc(2027, 1, 1, 5)) == utc(2027, 1, 4, 23, 30)
 
 
 def test_every_index_has_its_own_clock():

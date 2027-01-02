@@ -8,8 +8,9 @@ import { type BacktestPeriod, GROUP_KEYS, GROUPS, percent, type ResultFilters, t
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
 import { Compared } from "./Compared";
-import { Problem, Tile, TILES } from "./parts";
+import { Panel, Problem, Tile, TILES } from "./parts";
 import { type Bar, Bars, type Column, Columns, Curves, Key, Swatch, Tips, Whole } from "./plots";
+import { SessionGrid } from "./SessionGrid";
 
 const [WIN, HALF, LOSS, OPEN] = ["var(--candle-up)", "var(--half)", "var(--candle-down)", "var(--strong)"];
 const PARTS = [
@@ -56,21 +57,6 @@ function StatTip({ stat, extra }: { stat: Stat; extra?: ReactNode }) {
       {extra}
       {closed < FEW && <p className="mt-1 text-muted-foreground">Only {closed} closed: too few to judge.</p>}
     </>
-  );
-}
-
-function Panel({ title, about, side, children, className }: { title: string; about?: ReactNode; side?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={cn("surface min-w-0 p-4", className)}>
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div>
-          <h2 className="font-semibold">{title}</h2>
-          {about && <p className="max-w-[90ch] text-muted-foreground">{about}</p>}
-        </div>
-        {side}
-      </div>
-      {children}
-    </section>
   );
 }
 
@@ -136,14 +122,16 @@ export function Dashboard({ version, timezone, onInstrument }: Props) {
         </div>
         {!found ? !error && <div className="surface p-4"><Shapes label="Loading the dashboard." /></div>
           : !found.total.signals ? <p className="surface p-4">No signal fits these filters yet.</p>
-          : <div className={cn("space-y-2 transition-opacity", !data && "opacity-60")}><Charts {...{ found, tested, timezone, onInstrument }} /></div>}
+          : <div className={cn("space-y-2 transition-opacity", !data && "opacity-60")}><Charts {...{ found, tested, timezone, onInstrument }}>
+              <SessionGrid {...{ tested, filters, period, version, onInstrument }} onShares={() => change({ kind: "share" })} />
+            </Charts></div>}
         {strategy && !Object.values(filters).some(Boolean) && <Compared data={strategy} />}
       </div>
     </Tips>
   );
 }
 
-function Charts({ found, tested, timezone, onInstrument }: { found: Results; tested: boolean; timezone: string; onInstrument: (symbol: string) => void }) {
+function Charts({ found, tested, timezone, onInstrument, children }: { found: Results; tested: boolean; timezone: string; onInstrument: (symbol: string) => void; children: ReactNode }) {
   const { total, days, step } = found;
   const each = { day: "on each day", week: "in each week", month: "in each month" }[step];
   const dateText = (day: string) => (step === "month" ? day.slice(0, 7) : dayText(day));
@@ -172,6 +160,7 @@ function Charts({ found, tested, timezone, onInstrument }: { found: Results; tes
       </Panel>
       <Instruments {...{ found, onInstrument }} />
       <Sessions found={found} />
+      {children}
       <Rankings {...{ found, onInstrument }} />
       <Growth {...{ found, timezone }} />
       <div className="grid gap-2 xl:grid-cols-2">

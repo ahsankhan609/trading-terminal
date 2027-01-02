@@ -34,6 +34,21 @@ export function Outcome({ row: { result, ended_by, r, late, skipped, moved_at, r
   );
 }
 
+export function Panel({ title, about, side, children, className }: { title: string; about?: ReactNode; side?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cn("surface min-w-0 p-4", className)}>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div>
+          <h2 className="font-semibold">{title}</h2>
+          {about && <p className="max-w-[90ch] text-muted-foreground">{about}</p>}
+        </div>
+        {side}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function Tile({ name, children, className }: { name: string; children: ReactNode; className?: string }) {
   return (
     <div className="surface min-w-0 px-4 py-3">

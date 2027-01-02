@@ -326,7 +326,13 @@ async def _predict(
                 table.symbols[table.symbol[row]]])
         ]  # fmt: skip
         await _save(db, world, kind, version["id"], table, rows, found, more, keep=keep, live=True)
-    return [table.symbols[table.symbol[rows[n]]] for n in keep]
+        made = [table.symbols[table.symbol[rows[n]]] for n in keep]
+        # A holiday that nobody knew of can have made it look missed before.
+        await db.executemany(
+            "DELETE FROM study_missed WHERE series_id = $1 AND day = $2",
+            [(world.owner(kind, s)["id"], wanted[s]) for s in made],
+        )
+    return made
 
 
 async def _known_now(db: asyncpg.Connection, broker_symbol: str | None) -> dict[str, Any]:

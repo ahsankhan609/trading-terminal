@@ -33,6 +33,7 @@ from macro_terminal.study_words import FACTS, Seen
 
 NOW = datetime.now(UTC)
 LAST = AMERICA.last_ready(NOW).date()  # the last day that New York has closed
+YEAR = (LAST - timedelta(days=3 if LAST.weekday() == 0 else 1)).year  # of the last known result
 FACTORS = ("VIX", "DXY", "US10Y", "US3M", "GOLD", "WTI", "SEMIS", "CREDIT", "BONDS")
 SHARES = tuple(f"S{i:02}" for i in range(12))
 STARTED = NOW - timedelta(minutes=5)
@@ -40,11 +41,11 @@ STARTED = NOW - timedelta(minutes=5)
 
 @pytest.fixture(autouse=True)
 def small_models(monkeypatch):
-    first = LAST.year - 3
+    first = YEAR - 3
     monkeypatch.setattr(study_models, "ROUNDS", 8)
     monkeypatch.setattr(study_backtest, "FIRST_LOGISTIC", first)
-    monkeypatch.setattr(study_worker, "FIRST_TEST", LAST.year - 1)
-    monkeypatch.setattr(study_worker, "SHOWN_SINCE", LAST.year)
+    monkeypatch.setattr(study_worker, "FIRST_TEST", YEAR - 1)
+    monkeypatch.setattr(study_worker, "SHOWN_SINCE", YEAR)
 
 
 @pytest.fixture(autouse=True)
@@ -286,11 +287,11 @@ async def test_past_years(db, database, learned, said):
     await study_worker.tests(db)
     years = await db.fetch("SELECT kind, number, models FROM study_versions WHERE NOT live")
     assert {(r["kind"], r["number"]) for r in years} == {
-        (k, y) for k in ("share", "index") for y in (LAST.year - 1, LAST.year)
+        (k, y) for k in ("share", "index") for y in (YEAR - 1, YEAR)
     }
     assert all(r["models"] is None for r in years)
     first = await db.fetchval("SELECT min(day) FROM study_moments WHERE NOT live")
-    assert first.year == LAST.year, "older years are only added up"
+    assert first.year == YEAR, "older years are only added up"
     # The sums of the days are the same as those of the single rows.
     whole = await db.fetchrow(
         "SELECT sum(count) AS rows, sum(hits) AS hits FROM study_test_days WHERE kind = 'share'"
@@ -316,7 +317,7 @@ async def test_past_years(db, database, learned, said):
     pool = database.pool
     contest = await study_page.contest(pool, "share", 1, True)
     assert contest.scores == [] and contest.winner is None, "tests never count"
-    assert {y.year for y in contest.years} == {LAST.year - 1, LAST.year}
+    assert {y.year for y in contest.years} == {YEAR - 1, YEAR}
     assert (await study_page.patterns(pool, "share", 1, True, 2, tests=False)).rows == 0
     found = await study_page.patterns(pool, "share", 1, True, 2, tests=True)
     assert {p.id for p in found.patterns} >= {"chance", "agree", "side", "symbol"}
@@ -353,7 +354,7 @@ async def test_past_years(db, database, learned, said):
     assert last.chances == pytest.approx(said_then)
     assert last.at == AMERICA.closing(late.day) and not last.live
     assert [s.method for s in chart.scores] == [1, 2, 3]
-    assert (chart.scores[0].since, chart.scores[0].until) == (LAST.year - 1, LAST.year)
+    assert (chart.scores[0].since, chart.scores[0].until) == (YEAR - 1, YEAR)
     await study_worker.daily(db, STARTED)
     after = (await study_page.calls(pool, "S01.NAS-24", 1)).calls
     assert after[-1].live and len({c.day for c in after}) == len(after), (
@@ -688,6 +689,21 @@ async def test_gold_learns_from_old_prices_and_is_predicted_from_the_brokers(
     assert said()[-1]["judged"] == 0
 
 
+async def test_a_day_that_only_looked_missed_is_predicted(db, database, metals, said):
+    """As that before New Year, until the holidays of IC Markets were known."""
+    await study_worker.learn(db)
+    await db.execute(
+        "INSERT INTO study_missed (series_id, day, reason)"
+        " SELECT id, d, $2 FROM study_series, unnest($1::date[]) d WHERE kind = 'metals'",
+        *([metals, metals - timedelta(days=7)], study_worker.CLOSED),
+    )
+    await study_worker.daily(db, STARTED)
+    assert said()[-1]["made"] == 2
+    left = await db.fetch("SELECT DISTINCT day FROM study_missed")
+    assert [r["day"] for r in left] == [metals - timedelta(days=7)], "the others stay"
+    assert (await study_page.today(database.pool)).missed == []
+
+
 async def test_the_past_of_gold(db, database, metals, said):
     await study_worker.learn(db)
     said()
@@ -700,11 +716,11 @@ async def test_the_past_of_gold(db, database, metals, said):
         " LEFT JOIN study_results r ON r.moment_id = m.id AND r.ahead = 1 WHERE NOT m.live"
     )
     assert rows and all(r["close"] == pytest.approx(r["bid_close"]) for r in rows)
-    assert min(r["day"] for r in rows).year == LAST.year, "older years are only added up"
+    assert min(r["day"] for r in rows).year == YEAR, "older years are only added up"
     years = await db.fetch(
         "SELECT DISTINCT extract(year FROM day)::int, max(count) OVER () FROM study_test_days"
     )
-    assert {tuple(y) for y in years} == {(LAST.year - 1, 2), (LAST.year, 2)}, "each day once"
+    assert {tuple(y) for y in years} == {(YEAR - 1, 2), (YEAR, 2)}, "each day once"
     said()
     await study_worker.tests(db)
     assert len(said()) == 1, "nothing is tested twice"

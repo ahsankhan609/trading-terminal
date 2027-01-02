@@ -64,6 +64,7 @@ export function Today({ data, goal, onGoal, onOpen, timezone }: Props) {
           {missed.map((m) => (
             <p key={`${m.day}${m.reason}`}><span className="text-foreground">Missed, close of {dayText(m.day)}:</span> {m.symbols.length > 12 ? `${m.symbols.length} instruments` : m.symbols.join(", ")}. {m.reason}</p>
           ))}
+          {missed.length > 0 && <p>The prices of these days are still loaded, and the next predictions use them. Only the prediction itself is not made afterwards, because its result could be known by then.</p>}
           {goal.kind === "share" && data.too_new.length > 0 && <p><span className="text-foreground">Too new to predict:</span> {data.too_new.join(", ")}. The models need 61 days of prices.</p>}
         </section>
       )}

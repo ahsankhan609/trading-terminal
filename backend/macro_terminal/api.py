@@ -76,6 +76,7 @@ from . import (
     relations,
     review_page,
     sentiment,
+    session_page,
     start_screen,
     startup,
     study_page,
@@ -1420,6 +1421,7 @@ def create_app(
     start_screen.add_routes(app)
     trading_page.add_routes(app, database, trading)
     review_page.add_routes(app, database)
+    session_page.add_routes(app, database)
     if config.pages:
         return pages(config.pages, config.api_token.get_secret_value(), app)
     return app

@@ -193,6 +193,36 @@ export type Results = {
   best: Standing[];
   worst: Standing[];
 };
+/** Some of the closed trades of a box of the grid. */
+export type Part = { closed: number; won: number; r: number };
+/** One instrument in one session. */
+export type GridCell = {
+  symbol: string;
+  name: string;
+  session: SessionKey;
+  signals: number;
+  wins: number;
+  halves: number;
+  losses: number;
+  /** Or cancelled by a share split. */
+  open: number;
+  /** The sum of all results above zero, and of all below it, in risks. */
+  earned: number;
+  lost: number;
+  r: number;
+  buys: Part;
+  sells: Part;
+  /** Before and after the middle of the time of its instrument. */
+  early: Part;
+  late: Part;
+  /** With a closed trade. */
+  days: number;
+  /** How many times its usual error the average day is away from zero. */
+  sure: number | null;
+  /** R in each of the days or weeks of the grid. */
+  series: number[];
+};
+export type Grid = { since: string | null; until: string | null; step: "day" | "week"; starts: string[]; cells: GridCell[] };
 export type ResultFilters = { days: number; session: SessionKey | ""; side: "" | "buy" | "sell"; kind: "" | MarketGroup };
 /** Older prices: all, or those before and since September 2025, when the candles of IC Markets for currencies begin. */
 export type BacktestPeriod = "" | "old" | "new";

@@ -256,6 +256,32 @@ async def test_only_finished_days_of_the_broker_count(database, quarters, quarte
     assert not await goods.there(db, "metals"), "two days are not enough"
 
 
+@pytest.mark.parametrize(
+    ("asked", "finished"),
+    [
+        ({"15m": "23:00", "1d": "23:00"}, True),
+        ({"15m": "23:00", "1d": "20:00"}, False),  # the daily candle was read before the end
+        ({"15m": "23:00", "1d": None}, False),
+        ({}, False),
+    ],
+)
+async def test_a_day_that_closes_early_counts_when_it_was_asked_for_later(
+    database, asked, finished
+):
+    """As Brent on 31 December 2026, and all of them on the day before Christmas."""
+    db = database.pool
+    await broker_day(db, "BRENT", date(2024, 7, 3), quarters=("17:45",))
+    for timeframe, at in asked.items():
+        moment = at and datetime.combine(date(2024, 7, 3), time.fromisoformat(at), UTC)
+        await db.execute(
+            "INSERT INTO history (instrument_id, timeframe, asked_at)"
+            " SELECT id, $1, $2 FROM instruments WHERE symbol = 'BRENT'",
+            *(timeframe, moment),
+        )
+    world = await goods.load(db, {}, {}, broker=True)
+    assert ("BRENT" in world.goods) == finished
+
+
 def test_the_past_learns_from_one_source_and_is_asked_about_the_other(world):
     older = goods.table(world, "metals")
     other = replace(world, goods={s: x.until(DAYS[-3]) for s, x in world.goods.items()})
