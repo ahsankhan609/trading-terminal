@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { PageLink } from "@/components/PageLink";
+import { Button } from "@/components/ui/button";
 import { instrumentPath } from "@/lib/address";
 import type { Instrument } from "@/lib/api";
 import { ENDINGS, type Market, openMarket, RESULTS, rText, type SessionKey, SESSIONS, SHORT_ENDINGS, type SignalRow, tone, whichOf } from "@/lib/trading";
@@ -57,6 +58,19 @@ export function Tile({ name, children, className }: { name: string; children: Re
     </div>
   );
 }
+/** Which rows are shown, and the way to the others. Nothing when all fit on one page. */
+export function Pager({ skip, shown, count, size, onSkip }: { skip: number; shown: number; count: number; size: number; onSkip: (skip: number) => void }) {
+  if (count <= size) return null;
+  const number = (n: number) => n.toLocaleString("en-US");
+  return (
+    <div className="flex items-center gap-3 px-1 text-muted-foreground">
+      {number(skip + 1)} to {number(skip + shown)} of {number(count)}
+      <Button variant="outline" disabled={!skip} onClick={() => onSkip(Math.max(0, skip - size))}>Newer</Button>
+      <Button variant="outline" disabled={skip + shown >= count} onClick={() => onSkip(skip + size)}>Older</Button>
+    </div>
+  );
+}
+
 export const TILES = "grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2";
 
 export function Problem({ children }: { children: string }) {

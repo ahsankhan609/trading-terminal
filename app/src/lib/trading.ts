@@ -20,7 +20,7 @@ export const DOUBT_KEYS = Object.keys(DOUBTS) as Doubt[];
 /** What the user decided about a trade. */
 export type Verdict = "right" | "wrong";
 export type Source = "live" | "backtest";
-export type DoubtFilters = { source: Source; doubt: Doubt | ""; state: "" | "open" | Verdict; symbol: string; skip: number };
+export type DoubtFilters = { source: Source; doubt: Doubt | ""; state: "" | "open" | "reopened" | Verdict; symbol: string; skip: number };
 export type DoubtedTrade = Market & {
   /** Only of a live signal. */
   id: number | null;
@@ -32,18 +32,22 @@ export type DoubtedTrade = Market & {
   entry: number;
   stop: number;
   emergency: number;
-  closed_at: string;
-  exit: number;
-  result: Result;
-  ended_by: Ending;
-  r: number;
+  /** This and the next four are null when it is open again. */
+  closed_at: string | null;
+  exit: number | null;
+  result: Result | null;
+  ended_by: Ending | null;
+  r: number | null;
   doubts: Doubt[];
   verdict: Verdict | null;
   note: string;
   /** It was judged, but a new rule gave it another result. */
   changed: boolean;
+  /** It was judged as `judged`, but a new rule keeps it open. */
+  reopened: boolean;
+  judged: Verdict | null;
 };
-export type DoubtPage = { count: number; rows: DoubtedTrade[]; trades: number; doubted: number; right: number; wrong: number; kinds: Partial<Record<Doubt, number>> };
+export type DoubtPage = { count: number; rows: DoubtedTrade[]; trades: number; doubted: number; reopened: number; right: number; wrong: number; kinds: Partial<Record<Doubt, number>> };
 export type ReviewWanted = { source: Source; symbol: string; session: SessionKey; at: string; verdict: Verdict | null; note: string };
 
 /** Why a trade ended. */

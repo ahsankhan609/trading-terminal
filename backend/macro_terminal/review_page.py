@@ -34,22 +34,25 @@ class Doubted(BaseModel):
     entry: float
     stop: float
     emergency: float
-    closed_at: datetime
-    exit: float
-    result: str
-    ended_by: str
-    r: float
+    closed_at: datetime | None  # None, and the next four too: it is open again
+    exit: float | None
+    result: str | None
+    ended_by: str | None
+    r: float | None
     doubts: list[str]
     verdict: str | None
     note: str
     changed: bool  # it was judged, but a new rule gave it another result
+    reopened: bool  # it was judged, but a new rule keeps it open. It is judged again when it ends
+    judged: str | None  # what the user said before the rule changed
 
 
 class Doubts(BaseModel):
     count: int  # that fit the filters
     rows: list[Doubted]
     trades: int  # all that ended
-    doubted: int  # or judged
+    doubted: int  # or judged, without those that are open again
+    reopened: int
     right: int
     wrong: int
     kinds: dict[str, int]
@@ -72,7 +75,8 @@ def _found(source: Source) -> str:
         f"SELECT {own} AS id, m.symbol, m.broker_symbol, m.name, m.kind, m.decimals, t.session,"  # noqa: S608
         " t.number, t.side, t.at, t.entry, t.stop, t.emergency, t.closed_at, t.exit, t.result,"
         f" t.ended_by, t.r, coalesce(t.doubts, '{{}}') AS doubts, v.note, abs(v.r - t.r) > {SAME}"
-        " OR v.ended_by <> t.ended_by AS changed, v.verdict AS judged"
+        " OR v.ended_by <> t.ended_by AS changed, v.verdict AS judged,"
+        " t.closed_at IS NULL AS reopened"
         # In two parts, because the few doubted ones of half a million have an index.
         f" FROM (SELECT * FROM {table} WHERE doubts <> '{{}}'"
         f" UNION ALL SELECT b.* FROM trade_reviews w JOIN {table} b"
@@ -80,7 +84,7 @@ def _found(source: Source) -> str:
         # The date lets it use the key. Near midnight it can differ by one.
         " AND b.day BETWEEN w.at::date - 1 AND w.at::date + 1"
         f"{' AND b.strategy = w.strategy' if source == 'backtest' else ''}"
-        " WHERE w.strategy = 'orb' AND b.ended_by IS NOT NULL"
+        " WHERE w.strategy = 'orb' AND (b.ended_by IS NOT NULL OR b.closed_at IS NULL)"
         " AND coalesce(b.doubts, '{}') = '{}') AS t"
         " JOIN trade_markets m ON m.id = t.market_id"
         " LEFT JOIN trade_reviews v ON v.strategy = 'orb' AND v.market_id = t.market_id"
@@ -93,15 +97,16 @@ def add_routes(app: FastAPI, database: Database) -> None:
     async def doubts(
         source: Source = "live",
         doubt: Doubt = "",
-        state: Literal["", "open", "right", "wrong"] = "",
+        state: Literal["", "open", "right", "wrong", "reopened"] = "",
         symbol: Annotated[str, Query(max_length=20)] = "",
         skip: Annotated[int, Query(ge=0)] = 0,
     ) -> Doubts:
         db = database.pool
-        judged = "CASE WHEN changed THEN NULL ELSE judged END"
+        judged = "CASE WHEN changed OR reopened THEN NULL ELSE judged END"
+        is_now = f"CASE WHEN reopened THEN 'reopened' ELSE coalesce({judged}, 'open') END"
         fits = (
             f" FROM ({_found(source)}) AS f WHERE ($1 = '' OR $1 = ANY(doubts))"
-            f" AND ($2 = '' OR coalesce({judged}, 'open') = $2) AND ($3 = '' OR symbol = $3)"
+            f" AND ($2 = '' OR {is_now} = $2) AND ($3 = '' OR symbol = $3)"
         )
         asked = doubt, state, symbol
         # At the same time, because each of them reads many of half a million trades.
@@ -113,7 +118,9 @@ def add_routes(app: FastAPI, database: Database) -> None:
                 skip,
             ),
             db.fetchrow(
-                f"SELECT count(*) AS doubted, count(*) FILTER (WHERE {judged} = 'right') AS right,"  # noqa: S608
+                "SELECT count(*) FILTER (WHERE NOT reopened) AS doubted,"  # noqa: S608
+                " count(*) FILTER (WHERE reopened) AS reopened,"
+                f" count(*) FILTER (WHERE {judged} = 'right') AS right,"  # noqa: S608
                 f" count(*) FILTER (WHERE {judged} = 'wrong') AS wrong"
                 f" FROM ({_found(source)}) AS f"
             ),

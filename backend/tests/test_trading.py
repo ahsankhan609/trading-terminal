@@ -303,6 +303,28 @@ async def test_a_doubted_trade_can_be_reviewed(client, trading, database, monkey
         None,
         judged["note"].strip(),
     )
+    assert not trade["reopened"]
+
+    # A new rule keeps it open: it is not to be checked now, but the review is not lost.
+    await database.pool.execute(
+        "UPDATE signals SET closed_at = NULL, exit = NULL, result = NULL, r = NULL,"
+        " ended_by = NULL, doubts = NULL"
+    )
+    for state in ("open", "right", "wrong"):
+        assert (await ask(state=state))["rows"] == []
+    for state in ("", "reopened"):
+        page = await ask(state=state)
+        assert (page["count"], page["doubted"], page["reopened"], page["wrong"]) == (1, 0, 1, 0)
+        (trade,) = page["rows"]
+        assert (trade["reopened"], trade["judged"], trade["verdict"]) == (True, "wrong", None)
+        assert (trade["note"], trade["r"]) == (judged["note"].strip(), None)
+    assert (await client.put(put, json=judged)).status_code == 404  # only when it ended
+    await database.pool.execute(
+        "UPDATE signals SET closed_at = at, exit = entry, result = 'half', r = 0.5,"
+        " ended_by = 'session', doubts = '{}'"
+    )
+    (trade,) = (await ask(state="open"))["rows"]
+    assert (trade["changed"], trade["reopened"]) == (True, False)
 
     assert (await client.put(put, json=wanted | {"verdict": None})).status_code == 204
     assert (await ask())["rows"] == []

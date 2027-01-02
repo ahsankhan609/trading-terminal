@@ -19,6 +19,7 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 - Gold, silver, oil and gas were marked as missed after the last day before a holiday, and got no prediction, although the next session had not begun. The app recognized a holiday only by newer prices, which IC Markets does not have then. It knows Christmas, New Year and Good Friday now, and a day that was wrongly marked as missed gets its prediction while there is still time.
 - A day on which a market closed early, as Brent did on 31 December, counted as finished only when the next session had begun. It counts now as soon as IC Markets was asked again after the end of the day.
 - The Predictions page says that the prices of missed days are loaded, and why their predictions are not made afterwards.
+- The Review page opens on "All" when nothing is left to check, and shows reviewed trades that a later rule keeps open as "Open again", with the note. Both seemed to be lost before. The buttons to older signals are above the list too.
 
 ## [0.7.0] - 2027-01-02
 

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { PageLink } from "@/components/PageLink";
 import { Shapes } from "@/components/Shapes";
-import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { screenPath } from "@/lib/address";
 import { api, type Instrument } from "@/lib/api";
@@ -13,7 +12,7 @@ import { Dashboard } from "@/screens/trading/Dashboard";
 import { OpenedSignalPage } from "@/screens/trading/OpenedSignal";
 import { Guide } from "@/screens/trading/Guide";
 import { MarketFilter } from "@/screens/trading/MarketFilter";
-import { MarketName, nth, Outcome, Problem, SessionMark, SideMark, Tile, TILES } from "@/screens/trading/parts";
+import { MarketName, nth, Outcome, Pager, Problem, SessionMark, SideMark, Tile, TILES } from "@/screens/trading/parts";
 import { ReviewPage } from "@/screens/trading/Review";
 import { StrategyPage } from "@/screens/trading/Strategy";
 
@@ -28,6 +27,7 @@ type Props = {
   instruments: Instrument[];
   timezone: string;
 };
+const PAGE = 100;
 const NONE: SignalFilters = { symbol: "", session: "", side: "", result: "", skip: 0 };
 
 /** What ORB found in all its sessions, the newest first. */
@@ -78,6 +78,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
   };
   const sessions = { asia: inSession("asia"), london: inSession("london"), "new-york": inSession("new-york") };
   const change = (next: Partial<SignalFilters>) => onFilters({ ...filters, skip: 0, ...next });
+  const pager = <Pager skip={filters.skip} shown={page.rows.length} count={page.count} size={PAGE} onSkip={(skip) => change({ skip })} />;
   return (
     <div className="space-y-2">
       <Problem>{error}</Problem>
@@ -114,6 +115,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
         </Select>
         <span className="text-muted-foreground">A signal is won when it reaches 1R, where a half is closed, and ends above zero. A win rate leaves out open signals, and counts missed and skipped ones.{page.read_until && ` Prices are read until ${formatShort(page.read_until, timezone)}.`}</span>
       </div>
+      {pager}
       <section className="surface overflow-x-auto py-2">
         {!page.rows.length ? (
           <p className="px-4 py-2">
@@ -160,13 +162,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
           </table>
         )}
       </section>
-      {page.count > page.rows.length && (
-        <div className="flex items-center gap-3 px-1 text-muted-foreground">
-          {(filters.skip + 1).toLocaleString("en-US")} to {(filters.skip + page.rows.length).toLocaleString("en-US")} of {page.count.toLocaleString("en-US")}
-          <Button variant="outline" disabled={!filters.skip} onClick={() => change({ skip: Math.max(0, filters.skip - 100) })}>Newer</Button>
-          <Button variant="outline" disabled={filters.skip + page.rows.length >= page.count} onClick={() => change({ skip: filters.skip + 100 })}>Older</Button>
-        </div>
-      )}
+      {pager}
     </div>
   );
 }

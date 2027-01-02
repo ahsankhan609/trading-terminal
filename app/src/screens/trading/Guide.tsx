@@ -75,7 +75,7 @@ const PARTS: { title: string; points: [string, ReactNode][] }[] = [
     title: "Good to know",
     points: [
       ["When the computer is off", "New signals are missed. Open trades are safe: at the next start the app reads the missing prices and works out whether they reached the stop, 1R or 1.5R."],
-      ["Trades to check", "The Review page lists finished trades that the engine doubts: decided by a hair, an unknown order inside one candle, missing candles, an unusual size, a wide spread, or an entry by a hair. Mark each as Right or Wrong, with a note. When a later rule changes the result of a trade that you marked, it comes back to the list."],
+      ["Trades to check", "The Review page lists finished trades that the engine doubts: decided by a hair, an unknown order inside one candle, missing candles, an unusual size, a wide spread, or an entry by a hair. Mark each as Right or Wrong, with a note. When a later rule changes the result of a trade that you marked, it comes back to the list. One that the new rule keeps open is shown as “Open again”, until it ends."],
       ["How exact it is", "Trades are checked with 5-minute candles. 1R and 1.5R count when a candle touches them, and a stop only when it closes there. The emergency stop counts at a touch. When one candle does several of these, the emergency stop counts first, then 1R, and the close last."],
       ["Not advice", "Good results with play money do not promise results with real money."],
     ],
