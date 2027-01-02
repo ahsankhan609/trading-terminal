@@ -20,7 +20,7 @@ const SOURCES: { id: Source; name: string }[] = [{ id: "live", name: "Live" }, {
 export function ReviewPage({ version, onSignal, instruments, timezone }: Props) {
   const [filters, setFilters] = useState<DoubtFilters>({ source: "live", doubt: "", state: "open", symbol: "", skip: 0 });
   const [saved, setSaved] = useState(0);
-  const { data, error } = usePolled(JSON.stringify([filters, version, saved]), () => api.doubts(filters), 60_000);
+  const { data, error } = usePolled(JSON.stringify([filters, saved]), () => api.doubts(filters), 60_000, filters.source === "live" ? version : undefined);
   const [last, setLast] = useState<DoubtPage | null>(null); // stays while the next page loads
   if (data && data !== last) setLast(data);
   const page = data ?? last;

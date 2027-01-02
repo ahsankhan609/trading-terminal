@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Instrument, openInstrument } from "@/lib/api";
 import type { Which } from "@/lib/instrument";
+import { repeat } from "@/lib/shown";
 
 export type MarketKind = "share" | "index" | "metal" | "energy" | "fx";
 /** win: it reached 1.5R. half: it reached only 1R, where a half was closed. Both are won. */
@@ -348,33 +349,36 @@ export function openMarket(market: Named, instruments: Instrument[]) {
   void openInstrument(whichOf(market, instruments)).catch((e: unknown) => console.error("The instrument could not be opened.", e));
 }
 
-/** Loads at once when the key changes, and again and again while the page can be seen. */
-export function usePolled<T>(key: string, load: () => Promise<T>, every = 3000) {
+/**
+ * Loads at once when the key changes, and again and again while the page can be seen. A new `version` only asks again:
+ * what is on screen stays until the answer is there.
+ */
+export function usePolled<T>(key: string, load: () => Promise<T>, every = 3000, version?: number) {
   const [state, setState] = useState<{ key: string; data: T | null; error: string }>({ key, data: null, error: "" });
   const newest = useRef(load);
   newest.current = load;
   const [round, setRound] = useState(0);
+  const known = useRef<number>(undefined);
+  useEffect(() => {
+    if (version === undefined || version === known.current) return;
+    // The first one only comes after the page has loaded, and says nothing new.
+    if (known.current !== undefined) setRound((n) => n + 1);
+    known.current = version;
+  }, [version]);
   useEffect(() => {
     let stale = false;
-    let timer: number;
-    async function go() {
-      if (!document.hidden) {
-        try {
-          const data = await newest.current();
-          if (stale) return;
-          // The same answer stays the same object, so that nothing is drawn again.
-          setState((old) => ({ key, data: old.key === key && JSON.stringify(old.data) === JSON.stringify(data) ? old.data : data, error: "" }));
-        } catch (e) {
-          if (stale) return;
-          setState((old) => ({ key, data: old.key === key ? old.data : null, error: (e as Error).message }));
-        }
+    const end = repeat(async () => {
+      try {
+        const data = await newest.current();
+        // The same answer stays the same object, so that nothing is drawn again.
+        if (!stale) setState((old) => ({ key, data: old.key === key && JSON.stringify(old.data) === JSON.stringify(data) ? old.data : data, error: "" }));
+      } catch (e) {
+        if (!stale) setState((old) => ({ key, data: old.key === key ? old.data : null, error: (e as Error).message }));
       }
-      timer = window.setTimeout(go, every);
-    }
-    void go();
+    }, every);
     return () => {
       stale = true;
-      clearTimeout(timer);
+      end();
     };
   }, [key, every, round]);
   const same = state.key === key;

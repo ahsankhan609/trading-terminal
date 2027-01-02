@@ -56,7 +56,7 @@ const wantedOf = (from: Omit<Account, "name">): Omit<AccountWanted, "name"> => {
 };
 
 function Accounts({ version, onOpen, onNew }: { version: number | undefined; onOpen: (id: number) => void; onNew: () => void }) {
-  const { data, error } = usePolled(`${version}`, api.accounts);
+  const { data, error } = usePolled("accounts", api.accounts, 3000, version);
   const [last, setLast] = useState<Account[] | null>(null); // stays while a new trade is loaded
   if (data && data !== last) setLast(data);
   const accounts = data ?? last;

@@ -14,6 +14,7 @@ import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 const LEAVING = 320; // milliseconds of the fade
+const PATIENCE = 500; // milliseconds without this screen: mostly the app runs already, and a new tab only has to ask
 
 /** Before the backend answers: it checks its own packages first. */
 const FIRST: StartupStep = { id: "app", name: "Macro Terminal", state: "working", message: "Checking its own parts." };
@@ -35,6 +36,7 @@ export function Startup({ failure, canOpen, onReady, facts, scenery, timezone }:
   const [seconds, setSeconds] = useState(0);
   const [trying, setTrying] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [waited, setWaited] = useState(false);
   /** Null until it is clicked: then it opens by itself when something fails. */
   const [asked, setAsked] = useState<boolean | null>(null);
 
@@ -49,10 +51,12 @@ export function Startup({ failure, canOpen, onReady, facts, scenery, timezone }:
     };
     void poll();
     const clock = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    const patience = window.setTimeout(() => setWaited(true), PATIENCE);
     return () => {
       stopped = true;
       clearTimeout(timer);
       clearInterval(clock);
+      clearTimeout(patience);
     };
   }, []);
 
@@ -68,9 +72,10 @@ export function Startup({ failure, canOpen, onReady, facts, scenery, timezone }:
   const ready = steps.length > 0 && steps.every((s) => s.state === "ok" || s.id === "news");
   useEffect(() => {
     if (!ready || !canOpen) return;
+    if (!waited) return onReady();
     const timer = window.setTimeout(leave, 400); // so that the last tick can be seen
     return () => clearTimeout(timer);
-  }, [ready, canOpen, leave]);
+  }, [ready, canOpen, leave, waited, onReady]);
 
   async function tryAgain() {
     setTrying(true);
@@ -78,6 +83,7 @@ export function Startup({ failure, canOpen, onReady, facts, scenery, timezone }:
     window.setTimeout(() => setTrying(false), 1500);
   }
 
+  if (!waited) return null;
   const own: StartupStep = failure ? { ...FIRST, state: "error", message: failure } : steps.length ? { ...FIRST, state: "ok", message: "" } : FIRST;
   const all = [own, ...steps];
   const failed = Boolean(failure) || steps.some((s) => s.state === "error");

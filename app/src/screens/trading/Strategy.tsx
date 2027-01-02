@@ -11,7 +11,7 @@ import { MarketName, Problem } from "./parts";
 
 /** What the strategy is, exactly, and how it did: live, and before that in the test. */
 export function StrategyPage({ version, instruments, timezone }: { version: number | undefined; instruments: Instrument[]; timezone: string }) {
-  const { data, error } = usePolled(`orb ${version}`, api.strategy, 60_000);
+  const { data, error } = usePolled("orb", api.strategy, 60_000, version);
   if (!data) return error ? <Problem>{error}</Problem> : <div className="surface p-4"><Shapes label="Loading the strategy." /></div>;
   const sections = [...new Set(data.lines.map((line) => line.section))];
   const of = (section: string) => data.lines.filter((line) => line.section === section);

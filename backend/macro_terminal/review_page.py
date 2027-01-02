@@ -1,7 +1,8 @@
 """The trades that the engine doubts, and what the user decided about each."""
 
+import asyncio
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
@@ -65,16 +66,25 @@ class Review(BaseModel):
 
 def _found(source: Source) -> str:
     """Every doubted trade with its review, and those that the user judged without a doubt."""
+    table = TABLES[source]
     own = "t.id" if source == "live" else "NULL::bigint"
     return (
         f"SELECT {own} AS id, m.symbol, m.broker_symbol, m.name, m.kind, m.decimals, t.session,"  # noqa: S608
         " t.number, t.side, t.at, t.entry, t.stop, t.emergency, t.closed_at, t.exit, t.result,"
-        f" t.ended_by, t.r, t.doubts, v.note, abs(v.r - t.r) > {SAME}"
+        f" t.ended_by, t.r, coalesce(t.doubts, '{{}}') AS doubts, v.note, abs(v.r - t.r) > {SAME}"
         " OR v.ended_by <> t.ended_by AS changed, v.verdict AS judged"
-        f" FROM {TABLES[source]} t JOIN trade_markets m ON m.id = t.market_id"
+        # In two parts, because the few doubted ones of half a million have an index.
+        f" FROM (SELECT * FROM {table} WHERE doubts <> '{{}}'"
+        f" UNION ALL SELECT b.* FROM trade_reviews w JOIN {table} b"
+        " ON b.market_id = w.market_id AND b.session = w.session AND b.at = w.at"
+        # The date lets it use the key. Near midnight it can differ by one.
+        " AND b.day BETWEEN w.at::date - 1 AND w.at::date + 1"
+        f"{' AND b.strategy = w.strategy' if source == 'backtest' else ''}"
+        " WHERE w.strategy = 'orb' AND b.ended_by IS NOT NULL"
+        " AND coalesce(b.doubts, '{}') = '{}') AS t"
+        " JOIN trade_markets m ON m.id = t.market_id"
         " LEFT JOIN trade_reviews v ON v.strategy = 'orb' AND v.market_id = t.market_id"
-        " AND v.session = t.session AND v.at = t.at WHERE t.doubts <> '{}'"
-        " OR v.verdict IS NOT NULL"
+        " AND v.session = t.session AND v.at = t.at"
     )
 
 
@@ -94,32 +104,33 @@ def add_routes(app: FastAPI, database: Database) -> None:
             f" AND ($2 = '' OR coalesce({judged}, 'open') = $2) AND ($3 = '' OR symbol = $3)"
         )
         asked = doubt, state, symbol
-        rows = await db.fetch(
-            f"SELECT *, {judged} AS verdict{fits} ORDER BY at DESC, symbol, session"  # noqa: S608
-            f" LIMIT {PAGE} OFFSET $4",
-            *asked,
-            skip,
-        )
-        numbers: dict[str, Any] = dict(
-            await db.fetchrow(
+        # At the same time, because each of them reads many of half a million trades.
+        rows, numbers, kinds, count, trades = await asyncio.gather(
+            db.fetch(
+                f"SELECT *, {judged} AS verdict{fits} ORDER BY at DESC, symbol, session"  # noqa: S608
+                f" LIMIT {PAGE} OFFSET $4",
+                *asked,
+                skip,
+            ),
+            db.fetchrow(
                 f"SELECT count(*) AS doubted, count(*) FILTER (WHERE {judged} = 'right') AS right,"  # noqa: S608
                 f" count(*) FILTER (WHERE {judged} = 'wrong') AS wrong"
                 f" FROM ({_found(source)}) AS f"
-            )
-        )
-        kinds = await db.fetch(
-            f"SELECT unnest(doubts) AS doubt, count(*) AS n FROM {TABLES[source]}"  # noqa: S608
-            " WHERE doubts <> '{}' GROUP BY 1"
+            ),
+            db.fetch(
+                f"SELECT unnest(doubts) AS doubt, count(*) AS n FROM {TABLES[source]}"  # noqa: S608
+                " WHERE doubts <> '{}' GROUP BY 1"
+            ),
+            db.fetchval(f"SELECT count(*){fits}", *asked),
+            db.fetchval(f"SELECT count(*) FROM {TABLES[source]} WHERE result <> 'void'"),  # noqa: S608
         )
         return Doubts(
-            count=await db.fetchval(f"SELECT count(*){fits}", *asked),
+            count=count,
             rows=[
                 Doubted(**{**r, "note": r["note"] or "", "changed": bool(r["changed"])})
                 for r in rows
             ],
-            trades=await db.fetchval(
-                f"SELECT count(*) FROM {TABLES[source]} WHERE result <> 'void'"  # noqa: S608
-            ),
+            trades=trades,
             kinds={k["doubt"]: k["n"] for k in kinds},
             **numbers,
         )

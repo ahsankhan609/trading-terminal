@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Bar, InstrumentCard } from "@/lib/api";
 import { api } from "@/lib/api";
 import { formatPrice } from "@/lib/quotes";
+import { repeat } from "@/lib/shown";
 
 /** `watched` is false for an instrument of IC Markets by its name there: its GOLD is a share. */
 export type Which = { symbol: string; watched: boolean };
@@ -33,25 +34,19 @@ export function useCard({ symbol, watched }: Which) {
   const [error, setError] = useState("");
   useEffect(() => {
     let stale = false;
-    let timer: number;
-    async function load() {
-      if (!document.hidden) {
-        try {
-          const found = await api.instrumentCard({ symbol, watched });
-          if (stale) return;
-          setCard(found);
-          setError("");
-        } catch (e) {
-          if (stale) return;
-          setError((e as Error).message);
-        }
+    const end = repeat(async () => {
+      try {
+        const found = await api.instrumentCard({ symbol, watched });
+        if (stale) return;
+        setCard(found);
+        setError("");
+      } catch (e) {
+        if (!stale) setError((e as Error).message);
       }
-      timer = window.setTimeout(load, AGAIN);
-    }
-    void load();
+    }, AGAIN);
     return () => {
       stale = true;
-      clearTimeout(timer);
+      end();
     };
   }, [symbol, watched]);
   return { card, error };

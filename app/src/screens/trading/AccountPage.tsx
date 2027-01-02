@@ -222,7 +222,7 @@ type TradesProps = Pick<Props, "id" | "onSignal" | "version" | "instruments" | "
 function Trades({ id, account, version, onSignal, instruments, timezone }: TradesProps) {
   const [kind, setKind] = useState<Kind>("open");
   const [skip, setSkip] = useState(0);
-  const { data, error } = usePolled(`${id} ${kind} ${skip} ${kind === "open" ? "" : version}`, () => api.accountTrades(id, kind, skip), kind === "open" ? 1000 : 30_000);
+  const { data, error } = usePolled(`${id} ${kind} ${skip}`, () => api.accountTrades(id, kind, skip), kind === "open" ? 1000 : 30_000, version);
   const [last, setLast] = useState<{ kind: Kind; page: TradePage } | null>(null);
   if (data && data !== last?.page) setLast({ kind, page: data });
   const page = data ?? (last?.kind === kind ? last.page : null);

@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-02
+
 ### Added
 
 - The ORB engine: the rules of ORB in Rust, for the live signals and for the tests on older prices. It gives exactly the same trades as the Python code, compared on 496,223 of them, which stays as the reference, and works out the rules about 200 times faster. Docker builds it, so nothing has to be installed.
@@ -12,7 +14,6 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 - Results on older prices for the 8 shares that had none, for a shorter time.
 - ORB on ten currency pairs (EURUSD, GBPUSD, AUDUSD, USDCHF, USDCAD, EURJPY, GBPJPY, AUDJPY, CHFJPY, CADJPY) in the Asian, London and New York sessions, and a paper account "Forex" for them, without a commission and without a limit for all open trades. Profits in yen, francs and Canadian dollars are converted.
 - A switch between "Live" and "Backtest" on the Dashboard: the same charts for the trades on older prices, for all instruments, with Forex as a group of its own. On 367,000 trades since 2012, ORB lost about 0.06R a trade on currency pairs, and 0.02R on those since September 2025, before any commission.
-
 - Results on older prices are stored in the database, with every single trade, so that reports can use them.
 - The page "ORB strategy" shows when the rules were changed last, in your timezone and in UTC, marks what was added, and crosses out what it replaced. The text of the rules is stored in the database.
 
@@ -31,6 +32,9 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 ### Fixed
 
 - The results of ORB on older prices come from the code of the live signals now. Before, entries at 15:50 in New York were missing, a trade that ran until the end of the session was closed on the next morning, and the prices of CMCSA had a wrong scale. Asia and London did not change.
+- A page that was opened in a new tab behind the others showed grey bars for up to 15 seconds after a look at it, and "Review" for up to a minute. It loads at once now, also behind other tabs, and what is too old is renewed as soon as the tab is seen. This holds for the signals, the Dashboard, Review, the paper accounts and the page of an instrument.
+- The start screen no longer appears for a moment in every new tab when the app runs already, and the pages of Signals and Paper no longer ask twice for the same.
+- "Review" on older prices opens in about 0.4 seconds instead of 2.7.
 
 ## [0.6.0] - 2026-12-31
 
@@ -331,6 +335,8 @@ The foundation: the app opens, connects to its database and stores its settings 
 - Read-only MetaTrader 5 connection check, which runs in a separate process so a busy MT5 cannot freeze the app.
 - Setup and run scripts, and 43 backend tests.
 
+[0.7.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.7.0
+[0.6.0]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.6.0
 [0.5.3]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.3
 [0.5.2]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.2
 [0.5.1]: https://github.com/ahsankhan609/trading-terminal/releases/tag/v0.5.1

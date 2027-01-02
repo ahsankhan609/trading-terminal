@@ -63,7 +63,7 @@ export function Signals({ part, onPart, onAccount, onReturn, version, instrument
 type ListProps = Pick<Props, "onPart" | "version" | "instruments" | "timezone"> & { filters: SignalFilters; onFilters: (filters: SignalFilters) => void };
 
 function List({ filters, onFilters, onPart, version, instruments, timezone }: ListProps) {
-  const { data, error } = usePolled(JSON.stringify([filters, version]), () => api.signals(filters), 15_000);
+  const { data, error } = usePolled(JSON.stringify(filters), () => api.signals(filters), 15_000, version);
   const [last, setLast] = useState<SignalPage | null>(null); // stays while the next page loads
   useEffect(() => void (data && setLast(data)), [data]);
   const page = data ?? last;

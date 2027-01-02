@@ -6,7 +6,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 ![Markets: the watchlist, the US 500 with its change today, this week and this month, and its news](docs/markets.png)
 
-> **Version 0.6.0, the current final version.** A personal project for one user. It only reads prices and never places an order. Nothing in it is financial advice.
+> **Version 0.7.0.** A personal project for one user. It only reads prices and never places an order. Nothing in it is financial advice.
 
 **[Set it up](docs/SET-UP.md)** · [The data and its limits](docs/DATA.md) · [How the predictions work](docs/MODELS.md) · [What changed](CHANGELOG.md) · [Roadmap](#roadmap)
 
@@ -143,8 +143,9 @@ When a newer release is on GitHub, "Update now" in Settings > System and backup 
 | | The app in the browser, in Docker | 0.5.2 | Done |
 | | First predictions, as a trial, also on the charts | 0.5.3 | Done |
 | | Signals, paper accounts, sentiment and charts pages, dashboard (trial) | 0.6.0 | Done |
+| | ORB on currency pairs, its engine in Rust, a page to review trades (trial) | 0.7.0 | Done |
 
-Version 0.6.0 is the final version of the current plan. Everything still to be built is listed below.
+The current plan was finished with version 0.6.0. Everything still to be built is listed below.
 
 ### Planned for Future
 

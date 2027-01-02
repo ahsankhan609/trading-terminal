@@ -87,11 +87,12 @@ export function Dashboard({ version, timezone, onInstrument }: Props) {
   const [tested, setTested] = useState(false); // the backtest, instead of the live signals
   const [period, setPeriod] = useState<BacktestPeriod>("");
   const { data, error } = usePolled(
-    JSON.stringify(tested ? [filters, period] : [filters, version]),
+    JSON.stringify([tested, filters, tested && period]),
     () => (tested ? api.strategyBacktest(filters, period) : api.strategyResults(filters)),
     tested ? 3_600_000 : 30_000, // the backtest only changes with the app
+    tested ? undefined : version,
   );
-  const { data: strategy } = usePolled(`orb ${version}`, api.strategy, 60_000);
+  const { data: strategy } = usePolled("orb", api.strategy, 60_000, version);
   const [last, setLast] = useState<{ tested: boolean; results: Results } | null>(null); // stays while the next one loads
   useEffect(() => void (data && setLast({ tested, results: data })), [data]);
   const found = data ?? (last?.tested === tested ? last.results : null); // but never live figures as those of the backtest

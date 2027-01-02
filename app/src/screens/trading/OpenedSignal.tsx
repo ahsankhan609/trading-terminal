@@ -16,7 +16,7 @@ type Props = { id: number; back: string; onBack: () => void; onSignal: (id: numb
 
 /** One signal on the chart of its day, what the accounts did with it, and all other trades of the instrument. */
 export function OpenedSignalPage({ id, back, onBack, onSignal, version, onAccount, instruments, timezone }: Props) {
-  const { data, error } = usePolled(`${id}`, () => api.signal(id), 15_000);
+  const { data, error } = usePolled(`${id}`, () => api.signal(id), 15_000, version);
   if (!data) return error ? <Problem>{error}</Problem> : <div className="surface p-4"><Shapes label="Loading the signal." /></div>;
   const { row, taken, now } = data;
   const facts: [string, string][] = [
@@ -93,7 +93,7 @@ function History({ row, onSignal, version, timezone }: Pick<Props, "onSignal" | 
   const [session, setSession] = useState<SessionKey | "all">("all");
   const [skip, setSkip] = useState(0);
   const { symbol } = row;
-  const { data, error } = usePolled(`${symbol} ${session} ${skip} ${version}`, () => api.signals({ symbol, session: session === "all" ? "" : session, side: "", result: "", skip }), 15_000);
+  const { data, error } = usePolled(`${symbol} ${session} ${skip}`, () => api.signals({ symbol, session: session === "all" ? "" : session, side: "", result: "", skip }), 15_000, version);
   const [last, setLast] = useState(data); // stays while the next page loads
   if (data && data !== last) setLast(data);
   const page = data ?? last;
