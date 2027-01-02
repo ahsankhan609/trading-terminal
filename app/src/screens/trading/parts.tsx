@@ -64,7 +64,7 @@ export function Pager({ skip, shown, count, size, onSkip }: { skip: number; show
   const number = (n: number) => n.toLocaleString("en-US");
   return (
     <div className="flex items-center gap-3 px-1 text-muted-foreground">
-      {number(skip + 1)} to {number(skip + shown)} of {number(count)}
+      {number(skip + 1)} to {number(Math.min(skip + shown, count))} of {number(count)}
       <Button variant="outline" disabled={!skip} onClick={() => onSkip(Math.max(0, skip - size))}>Newer</Button>
       <Button variant="outline" disabled={skip + shown >= count} onClick={() => onSkip(skip + size)}>Older</Button>
     </div>
