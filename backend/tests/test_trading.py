@@ -485,8 +485,8 @@ async def test_the_text_of_the_strategy_shows_its_last_change(client, database):
     fresh = [line["text"] for line in found["lines"] if line["fresh"] and not line["removed"]]
     gone = [line["text"] for line in found["lines"] if line["removed"]]
     assert (len(fresh), len(gone)) == (4, 4)
-    assert any(text.startswith("A share is never kept over a night") for text in fresh)
-    assert all("never kept" not in text for text in gone)
+    assert any(text.startswith("The end of a session is no exit by itself") for text in fresh)
+    assert any("never kept" in text for text in gone)
 
     # The next change marks only its own lines, and those of the last one are like all others.
     await database.pool.execute("UPDATE strategies SET changed_at = '2027-02-01Z'")
@@ -605,39 +605,72 @@ async def test_a_missing_spread_of_a_currency_is_the_usual_one(trading, database
     assert (signal["entry"], signal["spread"]) == (103.25, 0.25)
 
 
-async def test_a_share_is_closed_with_its_session(client, trading, database, monkeypatch):
-    """As FANG on 30 December: it opened far beyond the emergency stop on the next morning."""
-    trading._link.give(NVDA, *BOX, DOWN, *[(97, 97.5, 96.5, 97)] * 70, (97, 97.2, 96.9, 97.1))
-    for n in (7, 77):
+async def test_a_share_without_an_exit_is_kept_over_the_night(trading, database, monkeypatch):
+    """The end of the day is no exit. As FANG on 30 December, it can open beyond every stop."""
+    trading._link.give(NVDA, *BOX, DOWN, *[(97, 97.5, 96.5, 97)] * 71)
+    for n in (7, 78):
         await go_to(trading, OPENS + n * STEP, monkeypatch)
-    assert (await rows(database, "signals"))[0]["result"] is None
-    await go_to(trading, OPENS + 78 * STEP, monkeypatch)
-    trading._link.give(NVDA, (110, 111, 109, 110), start=OPENS + timedelta(days=1))
-    await go_to(trading, OPENS + timedelta(days=1) + 7 * STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
+    assert (signal["result"], signal["moved_at"]) == (None, None)
+    morning = OPENS + timedelta(days=1)
+    quiet = [(110, 111, 109, 110)] * 6
+    trading._link.give(NVDA, *quiet, start=morning)
+    await go_to(trading, morning + 7 * STEP, monkeypatch)
     signal = (await rows(database, "signals"))[0]
+    assert (signal["ended_by"], signal["result"]) == ("emergency", "loss")
+    assert (signal["exit"], signal["closed_at"]) == (110, morning + STEP)
+    assert signal["r"] == pytest.approx(-13 / 3)
+    (trade,) = await rows(database, "paper_trades")
+    assert trade["state"] == "closed"
+    assert trade["nights"] < 0  # the cost of that night
+
+
+async def test_a_share_that_opens_in_profit_is_followed_and_closed_that_day(
+    trading, database, monkeypatch
+):
+    trading._link.give(NVDA, *BOX, DOWN, *[(97, 97.5, 96.5, 97)] * 71)
+    await go_to(trading, OPENS + 78 * STEP, monkeypatch)
+    morning = OPENS + timedelta(days=1)
+    trading._link.give(NVDA, *[(90, 90.5, 89.5, 90)] * 77, start=morning)
+    await go_to(trading, morning + 40 * STEP, monkeypatch)
+    signal = (await rows(database, "signals"))[0]
+    # A half is sold at the opening, which is better than 1R, and the stop follows the rest.
+    assert (signal["half"], signal["moved_at"], signal["ran_at"]) == (
+        90,
+        morning + STEP,
+        morning + STEP,
+    )
+    assert signal["result"] is None
+    trading._link.give(NVDA, (90, 90.5, 88.9, 89), start=morning + 77 * STEP)
+    await go_to(trading, morning + 78 * STEP, monkeypatch)
+    signal = (await rows(database, "signals"))[0]
+    assert (signal["ended_by"], signal["result"], signal["exit"]) == ("session", "win", 89)
+    assert signal["closed_at"] == morning + 78 * STEP
+
+
+async def test_a_share_with_a_half_closed_ends_with_its_day(client, trading, database, monkeypatch):
+    """Also when the app looks again only after the candle that closed the half."""
+    trading._link.give(NVDA, *BOX, UP, (103, 106.5, 103, 106), *[(106, 106.4, 105.8, 106)] * 70)
+    for n in (7, 8, 30, 78):
+        await go_to(trading, OPENS + n * STEP, monkeypatch)
+    (signal,) = await rows(database, "signals")
     assert (signal["ended_by"], signal["closed_at"]) == ("session", OPENS + 78 * STEP)
-    assert (signal["result"], signal["exit"]) == ("loss", 97.1)
-    assert signal["r"] == pytest.approx(-0.1 / 3)
+    assert (signal["result"], signal["exit"], signal["half"]) == ("half", 106, 106)
     (trade,) = await rows(database, "paper_trades")
     assert (trade["state"], trade["nights"]) == ("closed", 0)
     assert (await client.get(f"/signals/{signal['id']}")).json()["row"]["ended_by"] == "session"
 
 
-@pytest.mark.parametrize(
-    ("close", "result", "r"), [(104, "half", 1 / 3), (103, "loss", 0), (106.5, "half", 1.0833)]
-)
-async def test_a_share_without_its_last_candles(trading, database, monkeypatch, close, result, r):
+async def test_a_half_closed_share_without_its_last_candles(trading, database, monkeypatch):
     """Its last known price of the day counts, and never one of the next day."""
-    high = max(104, close)
-    trading._link.give(NVDA, *BOX, UP, (103, high, 102.9, close))
+    trading._link.give(NVDA, *BOX, UP, (103, 106.5, 102.9, 106.2))
     await go_to(trading, OPENS + 8 * STEP, monkeypatch)
     morning = OPENS + timedelta(days=1)
     trading._link.give(NVDA, (80, 120, 80, 120), start=morning)
     await go_to(trading, morning + 7 * STEP, monkeypatch)
     signal = (await rows(database, "signals"))[0]
-    assert (signal["result"], signal["exit"], signal["ended_by"]) == (result, close, "session")
+    assert (signal["result"], signal["exit"], signal["ended_by"]) == ("half", 106.2, "session")
     assert signal["closed_at"] == OPENS + 78 * STEP
-    assert signal["r"] == pytest.approx(r, abs=1e-3)
 
 
 async def test_no_share_is_bought_when_a_short_day_ends(trading, database, monkeypatch):
@@ -1088,9 +1121,8 @@ async def test_an_old_quote_at_the_opening_does_not_end_a_trade(trading, databas
     trading._link.give(NVDA, *[(97, 97.5, 96, 97)] * 6, start=morning + STEP)
     await go_to(trading, morning + 7 * STEP, monkeypatch)
     signal = (await rows(database, "signals"))[0]
-    # Its day had no more candles, so it ends at its last price, and not at 80 or 97.5.
-    assert (signal["closed_at"], signal["moved_at"]) == (OPENS + 78 * STEP, None)
-    assert (signal["exit"], signal["ended_by"]) == (97, "session")
+    assert (signal["closed_at"], signal["moved_at"]) == (None, None)
+    assert signal["checked"] == morning + 7 * STEP
 
 
 async def test_shares_wait_for_an_exchange_that_does_not_answer(trading, database, monkeypatch):

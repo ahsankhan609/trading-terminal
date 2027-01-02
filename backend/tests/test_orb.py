@@ -279,6 +279,27 @@ def test_the_rest_is_closed_when_the_session_ends():
     assert follow(BUY, late, State(), ENDS, QUIET).exit == 105
 
 
+def test_the_end_of_the_day_only_closes_a_share_that_reached_1r():
+    quiet, one = (103, 103.5, 102.5, 103), (103, 106.2, 103, 105.5)
+
+    def ends(ts):  # a day is two candles long here
+        return OPENS + 2 * STEP * ((ts - OPENS) // (2 * STEP) + 1)
+
+    def go(*path):
+        return follow(BUY, bars(*path), State(), ends, QUIET, day_ends=True)
+
+    assert go(*[quiet] * 6).result is None
+    state = go(quiet, one)
+    assert (state.result, state.ended_by, state.exit) == ("half", "session", 105.5)
+    later = go(quiet, quiet, one, one)  # its second day is the last one
+    assert (later.ended_by, later.closed_at) == ("session", OPENS + 4 * STEP)
+    # The same when it is asked candle by candle.
+    state = State()
+    for n, bar in enumerate(bars(quiet, quiet, one, one)):
+        state = follow(BUY, [bar], state, ends, bars(*[quiet] * n) or QUIET, day_ends=True)
+    assert state == later
+
+
 def test_the_emergency_stop_also_holds_after_1_5r():
     """The box is wide here, so that the stop at 3 ATR is not far from it."""
     path = bars((103, 108, 103, 107), (107, 107, 98.4, 107))

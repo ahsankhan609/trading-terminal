@@ -40,7 +40,7 @@ def _fields(text: str) -> np.dtype:
 
 BAR = _fields("#ts open high low close spread")
 SESSION = _fields("#opens #box_ends #last_entry #closes")
-NUMBERS = _fields("#step #box_candles #range_candles #most #day_only target emergency trail")
+NUMBERS = _fields("#step #box_candles #range_candles #most #day_ends target emergency trail")
 SIGNAL = _fields("#number #side #at entry stop target box_high box_low spread")
 STATE = _fields("#moved_at half #closed_at exit #result r #ran_at trail #ended_by")
 TRADE = np.dtype([("session", "i8"), ("signal", SIGNAL), ("state", STATE), ("doubts", "i8")])
@@ -98,12 +98,12 @@ def follow(
     ends: Callable[[datetime], datetime],
     before: Sequence[orb.Bar] = (),
     *,
-    day_only: bool = False,
+    day_ends: bool = False,
 ) -> orb.State:
     """As orb.follow."""
     engine, bars = library(), list(bars)
     if engine is None:
-        return orb.follow(signal, bars, state, ends, before, day_only=day_only)
+        return orb.follow(signal, bars, state, ends, before, day_ends=day_ends)
     if not bars:
         return orb.State(state.moved_at, state.half)
     candles = bars_of([*before, *bars])
@@ -114,7 +114,7 @@ def follow(
     limits = ends_between(signal.at, bars[-1].ts, ends)
     _check(
         engine.orb_follow(
-            _at(_numbers(orb.ORB_NEW_YORK, day_only=day_only)),
+            _at(_numbers(orb.ORB_NEW_YORK, day_ends=day_ends)),
             _at(given),
             *_part(candles),
             len(before),
@@ -132,7 +132,7 @@ def doubts(
     ends: Callable[[datetime], datetime],
     before: Sequence[orb.Bar] = (),
     *,
-    day_only: bool = False,
+    day_ends: bool = False,
 ) -> list[str] | None:
     """Why a trade that ended deserves a second look. `bars` are all since the signal, also some
     after its end, as far as they are known. None: the engine is not there."""
@@ -148,7 +148,7 @@ def doubts(
     found["ended_by"] = ENDINGS.index(state.ended_by)
     limits = ends_between(signal.at, bars[-1].ts, ends)
     answer = engine.orb_doubts(
-        _at(_numbers(orb.ORB_NEW_YORK, day_only=day_only)),
+        _at(_numbers(orb.ORB_NEW_YORK, day_ends=day_ends)),
         _at(given),
         *_part(candles),
         len(before),
@@ -170,7 +170,7 @@ def trades(
     ends: Callable[[datetime], datetime],
     splits: Sequence[int] = (),
     *,
-    day_only: bool = False,
+    day_ends: bool = False,
 ) -> np.ndarray:
     """All signals of these days as rows of TRADE, each followed to its end, or to the last candle.
 
@@ -191,7 +191,7 @@ def trades(
     out = np.empty(len(days) * 8, TRADE)
     while True:
         count = engine.orb_trades(
-            _at(_numbers(rules, day_only=day_only)),
+            _at(_numbers(rules, day_ends=day_ends)),
             *_part(bars),
             *_part(when),
             *_part(limits),
@@ -255,9 +255,9 @@ def _signal(row: tuple[Any, ...]) -> orb.Signal:
     return orb.Signal(*row[:2], moment(row[2]), *row[3:])
 
 
-def _numbers(rules: orb.Rules, *, day_only: bool = False) -> np.ndarray:
+def _numbers(rules: orb.Rules, *, day_ends: bool = False) -> np.ndarray:
     step = int(orb.STEP.total_seconds())
-    counts = step, orb.BOX_CANDLES, orb.RANGE_CANDLES, rules.most or 0, int(day_only)
+    counts = step, orb.BOX_CANDLES, orb.RANGE_CANDLES, rules.most or 0, int(day_ends)
     return np.array([(*counts, orb.TARGET, orb.EMERGENCY, orb.TRAIL)], NUMBERS)
 
 

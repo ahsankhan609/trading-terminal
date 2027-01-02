@@ -46,7 +46,7 @@ def market(seed: int, days: int = 6) -> tuple[list[Bar], list[date]]:
     return found, [first + timedelta(days=n) for n in range(days)]
 
 
-def reference(bars, days, rules, ends, splits=(), *, day_only=False):
+def reference(bars, days, rules, ends, splits=(), *, day_ends=False):
     """What orb.py makes of them."""
     found = []
     for n, day in enumerate(days):
@@ -55,7 +55,7 @@ def reference(bars, days, rules, ends, splits=(), *, day_only=False):
             at = next((i for i, b in enumerate(bars) if b.ts >= s.at), len(bars))
             stop = next((i for i in splits if i >= at), len(bars))
             before = bars[max(0, at - 15) : at]
-            state = orb.follow(s, bars[at:stop], State(), ends, before, day_only=day_only)
+            state = orb.follow(s, bars[at:stop], State(), ends, before, day_ends=day_ends)
             found.append((n, s, state))
     return found
 
@@ -71,10 +71,10 @@ def test_whole_markets_are_the_same(rules):
         splits = [len(bars) // 2] if seed % 5 == 0 else []
         ends = ends_of(rules, share=share)
         rows = orb_engine.trades(
-            orb_engine.bars_of(bars), days, rules, ends, splits, day_only=share
+            orb_engine.bars_of(bars), days, rules, ends, splits, day_ends=share
         ).tolist()
         found = [(n, orb_engine._signal(s), orb_engine.state_of(e)) for n, s, e, _ in rows]
-        assert found == reference(bars, days, rules, ends, splits, day_only=share)
+        assert found == reference(bars, days, rules, ends, splits, day_ends=share)
         trades += len(found)
         endings |= {state.ended_by for _, _, state in found}
     assert trades > 300
@@ -99,8 +99,8 @@ def test_live_calls_are_the_same(seed):
                 one = two = State()
                 for i in range(at, min(at + 90, len(bars))):
                     before = bars[max(0, i - 15) : i]
-                    one = orb.follow(s, [bars[i]], one, ends, before, day_only=share)
-                    two = orb_engine.follow(s, [bars[i]], two, ends, before, day_only=share)
+                    one = orb.follow(s, [bars[i]], one, ends, before, day_ends=share)
+                    two = orb_engine.follow(s, [bars[i]], two, ends, before, day_ends=share)
                     assert one == two
                     if one.result or one.ran_at:
                         break

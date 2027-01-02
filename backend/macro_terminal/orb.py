@@ -8,10 +8,10 @@ entry. All these stops work by close: only a candle that closes at the stop or b
 trade, at the price of that close, and a touch does not. So a loss is usually larger than the risk.
 An emergency stop limits it: a touch of 1.5 times the risk against the trade ends it at once.
 What counts is the price on the chart, also for a sell, and where the stop was before the candle
-moved it. 1R and 1.5R are reached by a touch. The rest is also closed when the session ends. When
-1.5R comes after the session, that is the end of the next one. A share is never kept over a night:
-all that is left of it is closed when the session of its signal ends. A second signal needs a close
-back inside the box, or on its other side, before the first one has reached 1.5R.
+moved it. 1R and 1.5R are reached by a touch. The end of a session only closes a trade in profit:
+one that has reached 1.5R in it, or 1R when it is a share. What is not decided yet goes on in the
+next one, where the market can open beyond every stop. A second signal needs a close back inside
+the box, or on its other side, before the first one has reached 1.5R.
 
 The same is traded in two other sessions: on gold and ten currency pairs in the first 30 minutes of
 the Asian one, and on these and five other markets in those of London. Both have any number of
@@ -156,21 +156,22 @@ def follow(
     ends: Callable[[datetime], datetime],
     before: Sequence[Bar] = (),
     *,
-    day_only: bool = False,
+    day_ends: bool = False,
 ) -> State:
     """Go on with an open signal. In one candle the emergency stop counts first, then 1R and 1.5R,
     and the close last.
 
     `ends` gives the first end of its session after a time, and `before` are the candles just before
     these. A trade whose stop follows the price already cannot be continued: begin again at the
-    signal. `day_only` closes it with the session of its signal, as the rules want for shares.
+    signal. With `day_ends`, as the rules want for shares, the session in which it reaches 1R is its
+    last one.
     """
     side, entry, target = signal.side, signal.entry, signal.target
     risk = (entry - signal.stop) * side
     one = entry + side * risk
     moved, half = state.moved_at, state.half
     ran = None
-    until = ends(signal.at) if day_only else None
+    until = ends(moved - STEP) if day_ends and moved else None
     top = trail = entry  # the stop of the rest, once a half was closed
     seen = deque(before, RANGE_CANDLES + 1)
     better, worse = (max, min) if side > 0 else (min, max)
@@ -191,7 +192,7 @@ def follow(
         opened, high, low, close = (p + extra for p in bar[1:5])
         best = high if side > 0 else low
         if until and bar.ts >= until:  # the last candles of the session are missing
-            if day_only and len(seen) > 1:  # never at the prices of the next day
+            if day_ends and len(seen) > 1:  # never at the prices of the next day
                 last = seen[-2]
                 price = last.close + (0.0 if side > 0 else last.spread)
                 return closed(last._replace(ts=until - STEP), price, "session")
@@ -200,6 +201,7 @@ def follow(
             return closed(bar, worse(bar.open, emergency) + extra, "emergency")
         if moved is None and (best - entry) * side >= risk * (1 - 1e-9):
             moved, half = bar.ts + STEP, better(opened, one)
+            until = ends(bar.ts) if day_ends else None
         if ran is None and (best - target) * side >= 0:
             ran, until = bar.ts + STEP, until or ends(bar.ts)
         # On the prices of the chart, without the spread of a sell, and before the stop moves on.

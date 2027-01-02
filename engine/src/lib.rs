@@ -34,8 +34,8 @@ pub struct Numbers {
     pub range_candles: i64,
     /// Signals of one session. 0: no limit.
     pub most: i64,
-    /// 1: a trade is closed with the session of its signal, as the rules want for shares.
-    pub day_only: i64,
+    /// 1: a trade is closed with the session in which it reaches 1R, as the rules want for shares.
+    pub day_ends: i64,
     pub target: f64,
     pub emergency: f64,
     pub trail: f64,
@@ -186,10 +186,14 @@ fn follow(
     let emergency = entry - side * n.emergency * risk;
     let window = n.range_candles as usize;
     let (mut moved, mut half) = (old.moved_at, old.half);
-    let day_only = n.day_only != 0;
+    let day_ends = n.day_ends != 0;
     let next_end = |ts: i64| ends.get(ends.partition_point(|&end| end <= ts)).copied();
     let mut ran = NEVER;
-    let mut until = if day_only { next_end(s.at)? } else { NEVER };
+    let mut until = if day_ends && moved != NEVER {
+        next_end(moved - n.step)?
+    } else {
+        NEVER
+    };
     let (mut top, mut trail) = (entry, entry);
 
     for (i, bar) in bars.iter().enumerate().skip(from) {
@@ -227,7 +231,7 @@ fn follow(
             })
         };
         if until != NEVER && bar.ts >= until {
-            if day_only && i > 0 {
+            if day_ends && i > 0 {
                 // The last candles of the day are missing. Never at the prices of the next day.
                 let last = &bars[i - 1];
                 let price = last.close + if buy { 0.0 } else { last.spread };
@@ -252,6 +256,9 @@ fn follow(
         if moved == NEVER && (best - entry) * side >= risk * (1.0 - 1e-9 - early.goals) {
             moved = bar.ts + n.step;
             half = better(opened, one);
+            if day_ends {
+                until = next_end(bar.ts)?;
+            }
         }
         if ran == NEVER && (best - s.target) * side >= -early.goals * risk {
             ran = bar.ts + n.step;

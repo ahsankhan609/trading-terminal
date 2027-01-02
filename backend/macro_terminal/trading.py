@@ -508,7 +508,7 @@ class Trading:
             bars = await _bars(conn, row["market_id"], row["at"], until, MOST_DOUBTED)
             before = await _bars_before(conn, row["market_id"], row["at"])
             found = (
-                orb_engine.doubts(signal, state, bars, ends, before, day_only=share) if bars else []
+                orb_engine.doubts(signal, state, bars, ends, before, day_ends=share) if bars else []
             )
             await conn.execute("UPDATE signals SET doubts = $2 WHERE id = $1", row["id"], found)
 
@@ -526,7 +526,7 @@ def _go_on_with(
         return orb_engine.follow(signal, bars, state, ends, before)
     closes = [before[-1].close if before else bars[0].open, *(b.close for b in bars)]
     split = next((n for n, b in enumerate(bars) if is_split(closes[n], b.open)), None)
-    state = orb_engine.follow(signal, bars[:split], state, ends, before, day_only=True)
+    state = orb_engine.follow(signal, bars[:split], state, ends, before, day_ends=True)
     if split is not None and state.result is None:
         return orb.State(*state[:2], bars[split].ts, closes[split], "void", 0.0, ended_by="split")
     return state

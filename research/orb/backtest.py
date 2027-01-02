@@ -52,7 +52,7 @@ def evenings():
     """Every 17:00 in New York, when a night is paid. As nights_between() in paper.py."""
     first=dt.date(2011,12,1); return np.array([dt.datetime.combine(first+dt.timedelta(n),dt.time(17),NY).timestamp() for n in range(5600)])
 def signals(x,days,rules,cost,splits=()):
-    share=cost==SHARE; found=orb_engine.trades(x,days,rules,ends_of(rules,share=share),splits,day_only=share)
+    share=cost==SHARE; found=orb_engine.trades(x,days,rules,ends_of(rules,share=share),splits,day_ends=share)
     return found[[in_hours(at(t)) for t in found['signal']['at']]] if share and len(found) else found  # as in trading.py: none at 13:00 of a short day
 def paid(found,days,cost,fee=FEE1):
     """All closed trades: day, number, side, result, R after costs, when it began and ended, height of the box, risk, and the prices and times of TRADE."""

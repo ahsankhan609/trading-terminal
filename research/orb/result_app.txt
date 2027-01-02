@@ -99,7 +99,7 @@ SILVER new-york                           603 won 52.4% (1.5R 39.3%, only 1R 13.
 WTI new-york                              615 won 52.8% (1.5R 39.7%, only 1R 13.2%) -0.027R +- 0.051 | before    615 won 52.8% -0.027R
 BRENT new-york                            658 won 56.2% (1.5R 41.6%, only 1R 14.6%) +0.063R +- 0.052 | before    658 won 56.2% +0.063R
 six markets new-york                     3686 won 53.9% (1.5R 39.6%, only 1R 14.4%) -0.001R +- 0.020 | before   3686 won 53.9% -0.001R
-shares new-york                        112643 won 49.5% (1.5R 18.3%, only 1R 31.2%) -0.052R +- 0.003 | before 112645 won 51.3% -0.054R
+shares new-york                        112588 won 52.2% (1.5R 31.8%, only 1R 20.4%) -0.052R +- 0.004 | before 112643 won 49.5% -0.052R
 EURUSD new-york 2012-2025                5716 won 52.6% (1.5R 37.2%, only 1R 15.4%) -0.045R +- 0.017
 EURUSD new-york .. FXCM spread           5722 won 52.1% (1.5R 36.7%, only 1R 15.4%) -0.060R +- 0.017
 EURUSD new-york since Sep 2025            572 won 52.4% (1.5R 38.5%, only 1R 14.0%) -0.050R +- 0.052
@@ -142,7 +142,7 @@ ALL PAIRS new-york 2012-2025            51678 won 51.8% (1.5R 36.6%, only 1R 15.
 ALL PAIRS new-york .. FXCM spread       51746 won 51.2% (1.5R 36.1%, only 1R 15.1%) -0.081R +- 0.006
 ALL PAIRS new-york since Sep 2025        5691 won 52.7% (1.5R 36.7%, only 1R 16.0%) -0.060R +- 0.016
 ALL PAIRS new-york .. 7$ a lot           5691 won 52.7% (1.5R 36.7%, only 1R 16.0%) -0.161R +- 0.016
-live symbols, day                       23210 won 50.8% (1.5R 16.6%, only 1R 34.2%) -0.016R +- 0.006
-same days, as above                     22865 won 50.7% (1.5R 16.7%, only 1R 34.0%) -0.015R +- 0.006
-only live symbols                        1331 won 50.8% (1.5R 17.3%, only 1R 33.5%) -0.022R +- 0.025
-Dashboard: 144 views, 1035 KB
+live symbols, day                       23206 won 54.0% (1.5R 33.3%, only 1R 20.7%) +0.000R +- 0.009
+same days, as above                     22810 won 53.9% (1.5R 33.2%, only 1R 20.7%) -0.007R +- 0.009
+only live symbols                        1331 won 55.1% (1.5R 33.3%, only 1R 21.9%) +0.020R +- 0.037
+Dashboard: 144 views, 1036 KB

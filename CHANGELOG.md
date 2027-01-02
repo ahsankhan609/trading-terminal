@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 
 ## [Unreleased]
 
+### Changed
+
+- The end of the day closes a share only when it has reached 1R, where a half was closed. One without any exit so far is kept over the night, until a stop ends it, or the end of the day on which it reaches 1R. All signals of shares and all paper trades were worked out again. On older prices 52.2% of the trades of shares won instead of 49.5%, and the average stayed the same (-0.052R), but 2,145 of 112,588 lost more than 2R instead of 2, and the worst one 22.6R, because a share can open far beyond every stop.
+
 ## [0.7.0] - 2027-01-02
 
 ### Added
