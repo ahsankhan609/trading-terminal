@@ -130,6 +130,28 @@ class Predictions(_WorkerJob):
         return result
 
 
+class Renewal(_WorkerJob):
+    id = "renewal"
+    name = "Renewal of the models"
+    about = "New models learn every month, and are compared with the old ones each day"
+    after_start = 1200.0  # or as soon as the predictions are made
+
+    def __init__(self, database: Database, workers: Workers) -> None:
+        super().__init__(database, workers)
+        self.tell: Callable[[str], None] = lambda message: None
+
+    def after_predictions(self) -> None:
+        if not self.paused and not self.running:
+            self.run_now()
+
+    async def work(self) -> dict[str, Any]:
+        said = await self._workers.run("renew", self._tell)
+        self.version += 1
+        for kind in said.get("ready", []):
+            self.tell(f"New models for the {kind} did at least as well as the old ones")
+        return {"message": said["message"]}
+
+
 class PastTests(_WorkerJob):
     id = "past_tests"
     name = "Tests from the past"

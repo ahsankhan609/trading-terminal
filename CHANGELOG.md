@@ -8,6 +8,8 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 
 - "Which session suits which instrument?" on the Dashboard: a grid of all instruments in the three sessions, live or on older prices, with trades, R earned, R lost, net R, average and win rate. A click on a box shows its curve, both halves of its time, buys and sells. "What if" leaves out boxes and shows how the results would change. "Honest check" chooses sessions on the first half of the time and shows how they did in the second. It reads the stored trades, so it renews itself.
 - Every version of the ORB rules with its results on older prices, in the database and on the page "ORB strategy": 10 versions since 30 December 2026, by session, with trades, win rate and average. A new rule adds a version and does not replace the older ones any more. The view `strategy_history` has them by instrument, session and side, to read and to export.
+- Missed predictions are made later, marked "Made later": only from what was known at the close of that day, and by the models that were in use then. They count in the Contest, which says how many they are.
+- New models learn every month, also from the newest days, and those for gold, silver, oil and gas also from the prices of IC Markets. They are compared with the old ones for 20 trading days that neither had seen. If they did at least as well, the bell tells you, and you choose on the page Contest.
 
 ### Changed
 
@@ -18,7 +20,6 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 
 - Gold, silver, oil and gas were marked as missed after the last day before a holiday, and got no prediction, although the next session had not begun. The app recognized a holiday only by newer prices, which IC Markets does not have then. It knows Christmas, New Year and Good Friday now, and a day that was wrongly marked as missed gets its prediction while there is still time.
 - A day on which a market closed early, as Brent did on 31 December, counted as finished only when the next session had begun. It counts now as soon as IC Markets was asked again after the end of the day.
-- The Predictions page says that the prices of missed days are loaded, and why their predictions are not made afterwards.
 - The Review page opens on "All" when nothing is left to check, and shows reviewed trades that a later rule keeps open as "Open again", with the note. Both seemed to be lost before. The buttons to older signals are above the list too.
 
 ## [0.7.0] - 2027-01-02

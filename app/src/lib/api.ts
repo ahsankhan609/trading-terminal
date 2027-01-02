@@ -1,4 +1,4 @@
-import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, PredictionPath, Similar } from "@/lib/predictions";
+import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, PredictionPath, Renewed, Similar } from "@/lib/predictions";
 import type { Account, AccountWanted, Analysis as AccountAnalysis, BacktestPeriod, DoubtFilters, DoubtPage, Grid as SessionGrid, OpenedSignal, Source as TradeSource, ResultFilters, ReviewWanted, Results, SignalFilters, SignalPage, Strategy, TradePage } from "@/lib/trading";
 import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -789,6 +789,8 @@ export const api = {
   predictionPatterns: ({ kind, ahead, against, method }: Goal, tests: boolean) =>
     request<Patterns>("GET", `/predictions/patterns?${new URLSearchParams({ kind, ahead: `${ahead}`, against: `${against}`, method: `${method}`, tests: `${tests}` })}`),
   chartPredictions: (symbol: string, ahead: number) => request<Calls>("GET", `/predictions/chart?${new URLSearchParams({ symbol, ahead: `${ahead}` })}`),
+  newModels: () => request<Renewed[]>("GET", "/predictions/renewal"),
+  decideAboutModels: (kind: Kind, number: number, use: boolean) => request<void>("POST", `/predictions/renewal/${kind}/${number}`, { use }),
   prediction: (id: number) => request<OpenedPrediction>("GET", `/predictions/${id}`),
   similarPredictions: (id: number, { ahead, against, method }: Goal) =>
     request<Similar[]>("GET", `/predictions/${id}/similar?${new URLSearchParams({ ahead: `${ahead}`, against: `${against}`, method: `${method}` })}`),

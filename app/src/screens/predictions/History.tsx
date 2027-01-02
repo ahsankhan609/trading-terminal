@@ -11,7 +11,7 @@ import {
 } from "@/lib/predictions";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
-import { GoalBar, Mark, Verdict } from "./parts";
+import { GoalBar, Later, Mark, Verdict } from "./parts";
 
 type Props = { goal: Goal; onGoal: (goal: Goal) => void; onOpen: (id: number) => void; symbols: string[]; version: number | undefined; tests: boolean; onTests: (tests: boolean) => void };
 
@@ -72,7 +72,7 @@ export function History({ goal, onGoal, onOpen, symbols, version, tests, onTests
         <>
           {found.missed.length > 0 && (
             <details className="surface px-4 py-2">
-              <summary className="cursor-pointer">{found.missed.reduce((n, m) => n + m.symbols.length, 0).toLocaleString("en-US")} predictions were missed</summary>
+              <summary className="cursor-pointer">{found.missed.reduce((n, m) => n + m.symbols.length, 0).toLocaleString("en-US")} predictions were missed, and not made later yet</summary>
               <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto text-muted-foreground">
                 {found.missed.map((m) => <li key={`${m.kind}${m.day}${m.reason}`}><span className="text-foreground">{dayText(m.day)}</span>: {m.symbols.length > 12 ? `${m.symbols.length} instruments` : m.symbols.join(", ")}. {m.reason}</li>)}
               </ul>
@@ -118,6 +118,7 @@ export function History({ goal, onGoal, onOpen, symbols, version, tests, onTests
                         <td className={cn(CELL, "text-right")}>
                           {row.noted && <span className="mr-2 text-muted-foreground">Note</span>}
                           {late && <span className="mr-2 text-urgent">Late, not counted</span>}
+                          {row.later && <span className="mr-2"><Later /></span>}
                           <Mark live={row.live} />
                         </td>
                       </tr>

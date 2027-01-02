@@ -116,7 +116,7 @@ from .logbook import SLOW, Entry, Logbook
 from .macro_alerts import MacroAlerts
 from .macro_sources import MacroSources
 from .pages import pages
-from .predictions import PastTests, Predictions, Workers
+from .predictions import PastTests, Predictions, Renewal, Workers
 from .prices import HIDDEN, HIDDEN_SECONDS, Broker, Offered, Prices, Source, UnknownSymbol
 from .restore import Restore, RestoreStatus, end_program
 from .settings import AppSettings, load_settings, save_settings
@@ -348,7 +348,13 @@ def create_app(
     explaining = analyst.Analyst()
     study_prices, workers = Study(database, yahoo, prices), Workers(config)
     predicting, past_tests = Predictions(database, workers), PastTests(database, workers)
-    study_prices.then, predicting.then = predicting.prices_are_in, past_tests.new_models
+    renewal = Renewal(database, workers)
+
+    def after_predictions(learned: bool) -> None:
+        past_tests.new_models(learned)
+        renewal.after_predictions()
+
+    study_prices.then, predicting.then = predicting.prices_are_in, after_predictions
     weather, restore = Weather(database), Restore(config, end_program)
     tickets: dict[str, tuple[Path, float]] = {}  # file, and until when
     opened: set[asyncio.Task] = set()  # articles that are read because somebody opened them
@@ -366,6 +372,7 @@ def create_app(
             weather,
             study_prices,
             predicting,
+            renewal,
             past_tests,
             rating_check,
             mood_reader,
@@ -395,6 +402,12 @@ def create_app(
             title="Your weekly backup is ready", message=f"{message}.", about="backup"
         )
         work.tell(notice)
+
+    def tell_about_models(message: str) -> None:
+        text = f"{message}. Decide on the Predictions page, under Contest."
+        work.tell(tasks.Notice(title="New models are ready", message=text, about="models"))
+
+    renewal.tell = tell_about_models
 
     def use(saved: AppSettings) -> None:
         prices.paused = saved.history_paused
@@ -464,6 +477,7 @@ def create_app(
             group.create_task(company_figures.run())
             group.create_task(study_prices.run())
             group.create_task(predicting.run())
+            group.create_task(renewal.run())
             group.create_task(past_tests.run())
             group.create_task(weather.run())
             group.create_task(calendar_sources.run())
@@ -1014,6 +1028,18 @@ def create_app(
     ) -> study_page.Contest:
         return await study_page.contest(database.pool, kind, ahead, against)
 
+    @app.get("/predictions/renewal")
+    async def new_models() -> list[study_page.Renewed]:
+        return await study_page.renewed(database.pool)
+
+    @app.post("/predictions/renewal/{kind}/{number}")
+    async def decide_about_models(
+        kind: study_page.Kind, number: int, use: Annotated[bool, Body(embed=True)]
+    ) -> None:
+        if not await study_page.decide(database.pool, kind, number, use=use):
+            raise HTTPException(409, "These new models cannot be used, or not any more.")
+        renewal.version += 1
+
     @app.get("/predictions/patterns")
     async def patterns_of_model(
         kind: study_page.Kind,
@@ -1144,7 +1170,7 @@ def create_app(
                     snapshot.calendar = calendar.version + calendar_sources.version
                     snapshot.bell, snapshot.unseen = bell.newest, bell.unseen
                     snapshot.macro = macro_sources.version
-                    snapshot.predictions = predicting.version + past_tests.version
+                    snapshot.predictions = predicting.version + renewal.version + past_tests.version
                     snapshot.trading = trading.version
                     snapshot.work = work.summary
                     snapshot.problem = any(t.state == "error" for t in work.list)
@@ -1260,6 +1286,7 @@ def create_app(
             "backup",
             "updates",
             "predictions",
+            "renewal",
             "past_tests",
             "moods",
         ):

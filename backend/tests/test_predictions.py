@@ -17,6 +17,7 @@ from macro_terminal import (
     study_learn,
     study_models,
     study_page,
+    study_renewal,
     study_worker,
 )
 from macro_terminal import study_facts as facts
@@ -126,6 +127,7 @@ LEARNED: list[tuple] = []  # by the first test that needs it, for all others
 async def learned(db, said):
     """The first models are there."""
     columns = ["kind", "live", "number", "learned_until", "rows", "facts", "usual", "models"]
+    columns += ["used_at"]
     if not LEARNED:
         await study_worker.learn(db)
         rows = await db.fetch("SELECT * FROM study_versions")
@@ -236,6 +238,69 @@ async def test_a_prediction_after_the_next_opening_is_missed(db, database, learn
     assert sum(len(m.symbols) for m in listed.missed) >= before
 
 
+async def test_a_missed_day_is_predicted_later_and_counts(db, database, learned, said):
+    """By the models of that day, which had not learned from it."""
+    missed = weekdays(LAST)[-6]
+    await db.execute(
+        "UPDATE study_versions SET learned_at = now() - interval '30 days',"
+        " used_at = now() - interval '30 days', learned_until = $1",
+        missed - timedelta(days=5),
+    )
+    await db.execute(  # learned since, also from that day
+        "INSERT INTO study_versions (kind, live, number, learned_until, rows, facts, usual, models,"
+        " used_at) SELECT kind, true, 2, $1, rows, facts, usual, models, now() FROM study_versions",
+        LAST,
+    )
+    symbols = ("USTEC", "S01", "S02")
+    await db.execute(
+        "INSERT INTO study_missed (series_id, day, reason) SELECT id, $1,"
+        " CASE symbol WHEN 'S02' THEN $3 ELSE $4 END FROM study_series WHERE symbol = ANY($2)",
+        *(missed, list(symbols), study_worker.NO_PRICE, study_worker.CLOSED),
+    )
+    before = await db.fetchval("SELECT count(*) FROM study_missed")
+    await study_worker.daily(db, NOW)
+    told = said()[-1]
+    assert told["later"] == 2 and told["made"] == len(SHARES) + 2 and told["judged"] >= 2 * 3
+    assert before == 3
+    left = await db.fetchval("SELECT s.symbol FROM study_missed m JOIN study_series s"
+                             " ON s.id = m.series_id WHERE m.day = $1", missed)  # fmt: skip
+    assert left == "S02", "a day without a price stays missed"
+    rows = await db.fetch(
+        "SELECT v.number, m.made_at > $1 AS now, m.more, bool_or(r.late) AS late, count(*) AS n"
+        " FROM study_moments m JOIN study_versions v ON v.id = m.version_id"
+        " JOIN study_results r ON r.moment_id = m.id WHERE m.later GROUP BY m.id, v.id",
+        NOW,
+    )
+    assert [tuple(r) for r in rows] == [(1, True, {}, False, 3)] * 2
+
+    # The same facts as on that evening: what came afterwards is not seen.
+    seen = await db.fetchval("SELECT seen FROM study_moments m JOIN study_series s"
+                             " ON s.id = m.series_id WHERE m.later AND"
+                             " symbol = 'USTEC'")  # fmt: skip
+    await db.execute("DELETE FROM study_prices WHERE day > $1", missed)
+    then = table(*await load(db), "index")
+    row = np.flatnonzero(then.day == then.day.max())[then.symbols.index("USTEC")]
+    np.testing.assert_allclose(np.array(seen, float), then.facts[row], rtol=1e-3, atol=1e-4)
+
+    contest = await study_page.contest(database.pool, "index", 1, False)
+    assert contest.later == 1 and contest.days == 1
+    listed = await study_page.history(database.pool, study_page.Filters(symbol="USTEC"))
+    assert [r.later for r in listed.rows] == [False, True]
+    await study_worker.daily(db, NOW)
+    assert said()[-1]["later"] == 0, "only once"
+
+
+async def test_a_missed_day_waits_for_models_that_did_not_know_it(db, learned, said):
+    missed = weekdays(LAST)[-6]
+    await db.execute("UPDATE study_versions SET learned_at = now() - interval '30 days',"
+                     " used_at = now() - interval '30 days'")  # fmt: skip
+    await db.execute("INSERT INTO study_missed (series_id, day, reason) SELECT id, $1, $2"
+                     " FROM study_series WHERE symbol = 'USTEC'",
+                     missed, study_worker.CLOSED)  # fmt: skip
+    await study_worker.daily(db, NOW)
+    assert said()[-1]["later"] == 0, "these models had learned from that day"
+
+
 async def test_it_waits_until_everything_it_looks_at_is_final(db, learned, said):
     old = AMERICA.ready(LAST) - timedelta(hours=1)
     await db.execute("UPDATE study_series SET yahoo_at = $1 WHERE symbol = 'VIX'", old)
@@ -281,6 +346,79 @@ async def test_saved_models_say_the_same(db):
                 np.testing.assert_allclose(
                     getattr(first[name], part), getattr(second[name], part), rtol=1e-6, atol=1e-9
                 )
+
+
+async def test_new_models_wait_for_their_proof_and_for_the_user(
+    db, database, learned, said, monkeypatch
+):
+    pool = database.pool
+    await study_worker.renew(db)
+    assert said()[-1]["learned"] == 0, "these models are of this month"
+    await db.execute("UPDATE study_versions SET learned_at = now() - interval '32 days'")
+    await study_worker.renew(db)
+    assert said()[-1]["learned"] == 2
+    await study_worker.daily(db, STARTED)
+    used = await db.fetch("SELECT DISTINCT v.number FROM study_moments m JOIN study_versions v"
+                          " ON v.id = m.version_id")  # fmt: skip
+    assert [r["number"] for r in used] == [1], "the new ones are only on trial"
+    page = await study_page.today(pool)
+    assert {v.number for v in page.versions} == {1}
+    found = await study_page.renewed(pool)
+    assert {(r.kind, r.number, r.proof.days) for r in found} == {("share", 2, 0), ("index", 2, 0)}
+    assert not await study_page.decide(pool, "index", 2, use=True), "not proved yet"
+
+    monkeypatch.setattr(study_renewal, "ENOUGH_DAYS", 2)
+    for _ in range(3):
+        await another_day(db)
+    said()
+    await study_worker.renew(db)
+    told = said()[-1]
+    # Both learned from the same days here, so they say the same.
+    assert sorted(told["ready"]) == ["Nasdaq 100 shares", "stock indices"] and told["learned"] == 0
+    proof = next(r for r in await study_page.renewed(pool) if r.kind == "index").proof
+    assert proof.days == 3 and proof.passed and proof.error.old == pytest.approx(proof.error.new)
+    await study_worker.renew(db)
+    assert said()[-1]["ready"] == [], "it is told once"
+
+    assert await study_page.decide(pool, "index", 2, use=True)
+    assert not await study_page.decide(pool, "index", 2, use=True), "only once"
+    assert await study_page.decide(pool, "share", 2, use=False)
+    assert await study_page.renewed(pool) == []
+    assert (await study_worker._live_version(db, "index"))["number"] == 2
+    assert (await study_worker._live_version(db, "share"))["number"] == 1
+
+
+async def test_worse_models_are_refused(db, learned, said, monkeypatch):
+    monkeypatch.setattr(study_renewal, "ENOUGH_DAYS", 2)
+    await db.execute("UPDATE study_versions SET learned_at = now() - interval '32 days'")
+    await study_worker.renew(db)
+    for _ in range(3):
+        await another_day(db)
+    real = study_renewal.models.answers
+    newest = []
+
+    def worse(learned, facts, trees):
+        """The second of each pair is the new one."""
+        newest.append(1)
+        found = real(learned, facts, trees)
+        if len(newest) % 2 == 0:
+            for answer in found.values():
+                answer.low, answer.high = answer.low * 50, answer.high * 50
+        return found
+
+    monkeypatch.setattr(study_renewal.models, "answers", worse)
+    await study_worker.renew(db)
+    told = said()[-1]
+    assert told["ready"] == [] and "were not better" in told["message"]
+    rows = await db.fetch("SELECT number, refused_at IS NOT NULL AS refused FROM study_versions"
+                          " WHERE kind = 'index' AND live ORDER BY number")  # fmt: skip
+    assert [tuple(r) for r in rows] == [(1, False), (2, True)], "the next ones learn next month"
+
+
+def test_new_models_learn_once_a_month():
+    learned = datetime(2026, 12, 30, 13, tzinfo=UTC)
+    assert not study_renewal.due(learned, datetime(2026, 12, 31, 23, tzinfo=UTC))
+    assert study_renewal.due(learned, datetime(2027, 1, 1, tzinfo=UTC))
 
 
 async def test_past_years(db, database, learned, said):
@@ -702,6 +840,19 @@ async def test_a_day_that_only_looked_missed_is_predicted(db, database, metals, 
     left = await db.fetch("SELECT DISTINCT day FROM study_missed")
     assert [r["day"] for r in left] == [metals - timedelta(days=7)], "the others stay"
     assert (await study_page.today(database.pool)).missed == []
+
+
+async def test_gold_learns_also_from_the_broker(db, metals, said):
+    world = await study_worker.World.read(db)
+    older, broker = await world.school(db, "metals"), world.table("metals")
+    lesson = await world.lesson(db, "metals")
+    pairs = list(zip(lesson.symbol.tolist(), lesson.day.tolist(), strict=True))
+    assert len(pairs) == len(set(pairs)), "no day counts twice"
+    first = broker.day.min()
+    assert (lesson.day < first).sum() == (older.day < first).sum() > 0
+    assert (lesson.day >= first).sum() == len(broker.day)
+    last = np.flatnonzero(lesson.day == lesson.day.max())
+    np.testing.assert_array_equal(lesson.facts[last], broker.facts[broker.day == broker.day.max()])
 
 
 async def test_the_past_of_gold(db, database, metals, said):

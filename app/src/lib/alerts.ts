@@ -46,20 +46,22 @@ type Openers = {
   onEvent: (asked: AskedEvent) => void;
   onMacro: (part: string) => void;
   onSignals: () => void;
+  onModels: () => void;
 };
 
-/** What a click on an alert opens. `about` is "news:12", "event:v34", "macro:fed", "signals", "calendar", "backup" or "tasks". */
-export function useOpenAlert({ onTasks, onNews, onEvent, onMacro, onSignals }: Openers): Open {
+/** What a click on an alert opens. `about` is "news:12", "event:v34", "macro:fed", "signals", "calendar", "backup", "models" or "tasks". */
+export function useOpenAlert({ onTasks, onNews, onEvent, onMacro, onSignals, onModels }: Openers): Open {
   return useCallback((about) => {
     const [kind, id] = about.split(":");
     if (kind === "news") void openNews(id ? Number(id) : null, "").catch(onNews);
     else if (kind === "backup") void api.openBackups().catch(onTasks);
     else if (kind === "tasks") onTasks();
+    else if (kind === "models") onModels();
     else if (kind === "macro") onMacro(id ?? "");
     else if (kind === "signals") onSignals();
     else if (!id) onEvent({ event: null });
     else api.calendarEvent(id).then(({ event }) => onEvent({ event }), () => onEvent({ event: null }));
-  }, [onTasks, onNews, onEvent, onMacro, onSignals]);
+  }, [onTasks, onNews, onEvent, onMacro, onSignals, onModels]);
 }
 
 /** Shows new alerts as they come. Signals are only in the bell, without a sound: there are dozens a day. Returns those that the browser may not show, for the page itself. */

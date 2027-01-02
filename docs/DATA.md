@@ -83,4 +83,4 @@ The full description is in [How the predictions work](MODELS.md).
 - An index is predicted from the close of its home exchange. At a broker its price goes on moving after that, so its price there can already be somewhere else.
 - Prices of many companies that left the Nasdaq 100 are not available any more, so the tests look a little better than they should.
 - News, sentiment and company figures are saved with each prediction, but not used: the app has too little of their past to learn from.
-- A prediction needs the computer between the close and the next opening. The app makes it as soon as it runs, or marks the day as missed. The prices of a missed day are loaded all the same.
+- A prediction needs the computer between the close and the next opening. The app makes it as soon as it runs, or marks the day as missed. The prices of a missed day are loaded all the same, and its prediction is then made later, only from what was known at that close.

@@ -59,7 +59,8 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 - After each close, three models say where the shares of the Nasdaq 100, 21 stock indices, gold, silver, oil and natural gas may be after 1, 2 and 3 trading days, with their reasons in English or Urdu.
 - On the charts, triangles show where a model said Buy or Sell. Point at one to see what each model said, why, and what came.
-- Every prediction is kept and can never be changed. The models compete, and only live results count.
+- Every prediction is kept and can never be changed. The models compete, and only live results count, with days that were missed and made later.
+- New models learn every month, and are used only after they proved themselves against the old ones and you agreed.
 - **Honest result so far:** in tests on 14 years, the likely range held as it should, but no model found the direction more often than the simple rule "the usual direction". [All details](docs/MODELS.md).
 
 ### Signals and paper trading (trial)
@@ -158,7 +159,6 @@ The current plan was finished with version 0.6.0. Everything still to be built i
 **Predictions**
 - Narrower likely ranges: the tests held 69 to 76 % of outcomes, against a target of 80 %. The rest of version 2 of the share models.
 - Models for currencies (with the dollar index and the US 10-year yield), crypto, and two more shares. Each one only as a trial first.
-- Monthly renewal of the models, where a new version must prove itself before it replaces the old one. The models should also learn from the stored IC Markets prices, not only the older history.
 - A weather test for natural gas.
 - A live record of the Buy and Exit signals of the prediction line, kept in a file outside the app.
 - Names for the models: not decided.

@@ -1,7 +1,7 @@
 """Learns, predicts, checks what came true and tests the past years: the heavy part of the
 predictions. It runs as a process of its own with a low priority, so that the app stays quick:
 
-    python -m macro_terminal.study_worker learn | daily | tests
+    python -m macro_terminal.study_worker learn | daily | renew | tests
 
 It writes one line of JSON for each step, and one with "message" at the end.
 """
@@ -10,7 +10,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -20,6 +20,7 @@ import psutil
 
 from . import study_goods
 from . import study_learn as models
+from . import study_renewal as renewal
 from .backup_file import connect_to
 from .config import Config
 from .database import prepare
@@ -35,6 +36,7 @@ from .study_models import LOGISTIC, Answer, Trees
 THREADS = 2
 SHOWN_SINCE = 2025  # tests from this year on are kept one by one, with their reasons
 ENOUGH = timedelta(days=900)  # the facts of a day need 250 trading days before it
+FILLED = timedelta(days=450)  # missed days are predicted later for so long. They need facts too
 LONGEST_BREAK = timedelta(days=7)  # no market has more holidays: the prices must be old
 MOOD_DAYS = timedelta(days=7)
 STEPS = 20  # of the chances, 5 points each
@@ -58,6 +60,7 @@ class World:
     rows: dict[tuple[str, str], asyncpg.Record]
     spells: dict[int, list[tuple[date, date]]]
     goods: study_goods.World | None = None
+    tables: dict[str, Table] = field(default_factory=dict)  # those that were asked for
 
     @classmethod
     async def read(cls, db: asyncpg.Connection, since: date | None = None) -> World:
@@ -75,15 +78,26 @@ class World:
 
     def table(self, kind: str) -> Table:
         """What the models are asked about."""
-        if kind in study_goods.FACTS:
-            return study_goods.table(self.goods, kind)
-        return table_of(self.series, self.events, kind)
+        if kind not in self.tables:
+            self.tables[kind] = (
+                study_goods.table(self.goods, kind)
+                if kind in study_goods.FACTS
+                else table_of(self.series, self.events, kind)
+            )
+        return self.tables[kind]
 
     async def school(self, db: asyncpg.Connection, kind: str) -> Table:
-        """What they learn from."""
+        """What the models of the tests learn from."""
         if kind in study_goods.FACTS:
             return study_goods.table(await study_goods.load(db, self.series, self.events), kind)
         return self.table(kind)
+
+    async def lesson(self, db: asyncpg.Connection, kind: str) -> Table:
+        """What the models learn from that are used: of the goods, also the days of IC Markets."""
+        school = await self.school(db, kind)
+        if kind in study_goods.FACTS and school.symbols:
+            return study_goods.lesson(school, self.table(kind))
+        return school
 
     def owner(self, kind: str, symbol: str) -> asyncpg.Record:
         return self.rows[kind, symbol]
@@ -139,38 +153,39 @@ async def learn(db: asyncpg.Connection) -> None:
             return
     world = await World.read(db) if missing else None
     for kind in missing:
-        number = versions[kind]["number"] + 1 if versions[kind] else 1
-        table = await world.school(db, kind)
-        trees = Trees(THREADS)
-
-        def tell(done: int, total: int, kind=kind) -> None:
-            say(doing=f"Learning from the {KINDS[kind]}", done=done, total=total)
-
-        learned = models.learn_all(table, kind, trees, tell)
-        known = ~np.isnan(table.moves[:, 0])
-        await db.execute(
-            "INSERT INTO study_versions"
-            " (kind, live, number, learned_until, rows, facts, usual, models)"
-            " VALUES ($1, true, $2, $3, $4, $5, $6, $7)",
-            kind,
-            number,
-            table.day[known].max().item(),
-            int(known.sum()),
-            models.columns(table.seen),
-            [m.usual for m in learned],
-            models.pack(learned),
-        )
+        await _learn_one(db, world, kind, used=True)
     say(
         message=f"{len(missing)} groups of models have learned" if missing else "",
         learned=len(missing),
     )
 
 
-async def _live_version(db: asyncpg.Connection, kind: str) -> asyncpg.Record | None:
+async def _learn_one(db: asyncpg.Connection, world: World, kind: str, *, used: bool) -> None:
+    table = await world.lesson(db, kind)
+
+    def tell(done: int, total: int) -> None:
+        say(doing=f"Learning from the {KINDS[kind]}", done=done, total=total)
+
+    learned = models.learn_all(table, kind, Trees(THREADS), tell)
+    known = ~np.isnan(table.moves[:, 0])
+    await db.execute(
+        "INSERT INTO study_versions"
+        " (kind, live, number, learned_until, rows, facts, usual, models, used_at)"
+        " SELECT $1, true, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6,"
+        "  CASE WHEN $7 THEN now() END FROM study_versions WHERE kind = $1 AND live",
+        *(kind, table.day[known].max().item(), int(known.sum()), models.columns(table.seen)),
+        *([m.usual for m in learned], models.pack(learned), used),
+    )
+
+
+async def _live_version(
+    db: asyncpg.Connection, kind: str, at: datetime | None = None
+) -> asyncpg.Record | None:
+    """The models that are in use, or were at this time."""
     return await db.fetchrow(
-        "SELECT id, number, learned_at, facts, models FROM study_versions WHERE kind = $1 AND live"
-        " ORDER BY number DESC LIMIT 1",
-        kind,
+        "SELECT id, number, learned_at, learned_until, facts, models FROM study_versions"
+        " WHERE kind = $1 AND live AND used_at <= coalesce($2, now()) ORDER BY number DESC LIMIT 1",
+        *(kind, at),
     )
 
 
@@ -191,12 +206,11 @@ async def _not_read(db: asyncpg.Connection) -> bool:
 
 # ---------------------------------------------------------------------- every day
 async def daily(db: asyncpg.Connection, app_started: datetime) -> None:
-    """Check what came true, predict what can still be predicted, and note what was missed."""
+    """Predict what can still be predicted, fill what was missed, and check what came true."""
     today = datetime.now(UTC).date()
     world = await World.read(db, today - ENOUGH)
-    judged = await _judge(db, world)
     made: list[str] = []
-    missed = 0
+    missed = later = 0
     for kind in KINDS:
         version = await _live_version(db, kind)
         if version is None:
@@ -205,7 +219,10 @@ async def daily(db: asyncpg.Connection, app_started: datetime) -> None:
             continue  # the new models have not learned yet
         made += await _predict(db, world, kind, version)
         missed += await _note_missed(db, world, kind, version["learned_at"], app_started)
+        later += await _fill_missed(db, world, kind)
+    judged = await _judge(db, world)
     parts = [f"{len(made)} new predictions"] if made else []
+    parts += [f"{later} made later"] if later else []
     parts += [f"{judged} results"] if judged else []
     parts += [f"{missed} missed"] if missed else []
     say(
@@ -213,6 +230,7 @@ async def daily(db: asyncpg.Connection, app_started: datetime) -> None:
         made=len(made),
         judged=judged,
         missed=missed,
+        later=later,
         waits=await _waits(db, world),
     )
 
@@ -239,7 +257,7 @@ async def _waits(db: asyncpg.Connection, world: World) -> bool:
 
 async def _judge(db: asyncpg.Connection, world: World) -> int:
     rows = await db.fetch(
-        "SELECT m.id, s.kind, s.symbol, m.day, m.made_at, h.ahead FROM study_moments m"
+        "SELECT m.id, s.kind, s.symbol, m.day, m.made_at, m.later, h.ahead FROM study_moments m"
         " JOIN study_series s ON s.id = m.series_id"
         " CROSS JOIN unnest($1::smallint[]) AS h(ahead)"
         " LEFT JOIN study_results r ON r.moment_id = m.id AND r.ahead = h.ahead"
@@ -263,7 +281,7 @@ async def _judge(db: asyncpg.Connection, world: World) -> int:
         benchmark_is_there = world.series[BENCHMARK].day[-1] >= s.day[at + r["ahead"]]
         if r["kind"] == "share" and not benchmark_is_there:
             continue  # the index is read a little later than the share
-        late = r["made_at"] >= world.next_opening(*key, r["day"])
+        late = not r["later"] and r["made_at"] >= world.next_opening(*key, r["day"])
         day, move = s.day[at + r["ahead"]].item(), float(moves[at, column])
         results.append((r["id"], r["ahead"], day, move, _number(others[at, column]), late))
     await db.copy_records_to_table(
@@ -305,29 +323,82 @@ async def _predict(
             and opening.date() - day <= LONGEST_BREAK
         ):
             wanted[symbol] = day
-    if not wanted:
-        return []
+    return await _make(db, world, kind, version, wanted) if wanted else []
+
+
+async def _fill_missed(db: asyncpg.Connection, world: World, kind: str) -> int:
+    """Predicts missed days as it would have been done in time: by the models that were in use, and
+    from the facts at that close. So their results count, as those of the others do."""
+    rows = await db.fetch(
+        "SELECT s.symbol, m.day FROM study_missed m JOIN study_series s ON s.id = m.series_id"
+        " WHERE s.kind = $1 AND m.reason <> $2 AND m.day > $3 ORDER BY m.day",
+        *(kind, NO_PRICE, datetime.now(UTC).date() - FILLED),
+    )
+    groups: dict[tuple[date, int], dict[str, date]] = {}
+    versions: dict[int, asyncpg.Record] = {}
+    for symbol, day in rows:
+        s = world.series.get((kind, symbol))
+        if s is None or np.datetime64(day) not in s.day or not world.fresh(kind, symbol, day):
+            continue
+        version = await _live_version(db, kind, world.next_opening(kind, symbol, day))
+        if version and version["learned_until"] < day and _up_to_date(kind, version):
+            versions[version["id"]] = version
+            groups.setdefault((day, version["id"]), {})[symbol] = day
+    made = 0
+    for (_, id), wanted in groups.items():
+        made += len(await _make(db, world, kind, versions[id], wanted, later=True))
+    return made
+
+
+async def _make(
+    db: asyncpg.Connection,
+    world: World,
+    kind: str,
+    version: asyncpg.Record,
+    wanted: dict[str, date],
+    *,
+    later: bool = False,
+) -> list[str]:
+    """Predicts from one day of each instrument. Returns those that were still in time, or all."""
     say(doing=f"Predicting {len(wanted)} {KINDS[kind]}")
     table = world.table(kind)
     last = np.array([wanted.get(s, date.min) for s in table.symbols], dtype="datetime64[D]")
     rows = np.flatnonzero(table.day == last[table.symbol])
     trees = Trees(THREADS)
+    if not len(rows):
+        return []
     found = [models.answers(m, table.facts[rows], trees) for m in models.unpack(version["models"])]
-    more = [
-        await _known_now(db, world.owner(kind, table.symbols[i])["broker_symbol"])
-        for i in table.symbol[rows]
-    ]
+    more = (
+        None
+        if later
+        else [
+            await _known_now(db, world.owner(kind, table.symbols[i])["broker_symbol"])
+            for i in table.symbol[rows]
+        ]
+    )
     async with db.transaction():
         now = datetime.now(UTC)
         keep = [
             n
             for n, row in enumerate(rows)
-            if now < world.next_opening(kind, table.symbols[table.symbol[row]], wanted[
+            if later or now < world.next_opening(kind, table.symbols[table.symbol[row]], wanted[
                 table.symbols[table.symbol[row]]])
         ]  # fmt: skip
-        await _save(db, world, kind, version["id"], table, rows, found, more, keep=keep, live=True)
+        await _save(
+            db,
+            world,
+            kind,
+            version["id"],
+            table,
+            rows,
+            found,
+            more,
+            keep=keep,
+            live=True,
+            later=later,
+        )
         made = [table.symbols[table.symbol[rows[n]]] for n in keep]
-        # A holiday that nobody knew of can have made it look missed before.
+        # Also one that only looked missed, because of a holiday that nobody knew of.
         await db.executemany(
             "DELETE FROM study_missed WHERE series_id = $1 AND day = $2",
             [(world.owner(kind, s)["id"], wanted[s]) for s in made],
@@ -373,6 +444,7 @@ async def _save(
     *,
     keep: Iterable[int],
     live: bool,
+    later: bool = False,
 ) -> list[int]:
     """The moments and their predictions. `found` has an answer for each of `rows` and target."""
     keep = list(keep)
@@ -391,10 +463,11 @@ async def _save(
         s, day = world.series[kind, symbol], table.day[row]
         close = float(s.close[np.searchsorted(s.day, day)])
         owner, seen = world.owner(kind, symbol)["id"], table.facts[row].tolist()
-        moments.append((id, owner, version, live, day.item(), close, seen, more[n] if more else {}))
+        known = more[n] if more else {}
+        moments.append((id, owner, version, live, later, day.item(), close, seen, known))
     await db.executemany(
-        "INSERT INTO study_moments (id, series_id, version_id, live, day, close, seen, more)"
-        " OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        "INSERT INTO study_moments (id, series_id, version_id, live, later, day, close, seen, more)"
+        " OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         moments,
     )
 
@@ -461,6 +534,60 @@ async def _note_missed(
     return len(missed)
 
 
+# ---------------------------------------------------------------------- every month
+async def renew(db: asyncpg.Connection) -> None:
+    """Compare the new models with those in use, and learn the next ones in a new month."""
+    now = datetime.now(UTC)
+    recent: World | None = None
+    parts, ready, due = [], [], []
+    for kind in await _kinds(db):
+        current = await _live_version(db, kind)
+        if current is None or not _up_to_date(kind, current):
+            continue  # the first ones have to learn
+        newest = await db.fetchrow(
+            "SELECT id, number, learned_at, learned_until, facts, models, proof FROM study_versions"
+            " WHERE kind = $1 AND live AND number > $2 AND refused_at IS NULL"
+            " ORDER BY number DESC LIMIT 1",
+            *(kind, current["number"]),
+        )
+        if newest is not None:
+            say(doing=f"Comparing old and new models for the {KINDS[kind]}")
+            recent = recent or await World.read(db, now.date() - ENOUGH)
+            proof = _proof(recent, kind, current, newest)
+            refused = not _up_to_date(kind, newest) or (proof.enough and not proof.passed)
+            await db.execute(
+                "UPDATE study_versions SET proof = $2, refused_at = CASE WHEN $3 THEN now() END"
+                " WHERE id = $1 AND used_at IS NULL AND refused_at IS NULL",
+                *(newest["id"], proof.model_dump(mode="json"), refused),
+            )
+            if not refused:
+                if proof.passed and not renewal.Proof(**newest["proof"] or {"days": 0}).passed:
+                    ready.append(KINDS[kind])
+                continue
+            parts.append(f"the new models for the {KINDS[kind]} were not better")
+        last = await db.fetchval(
+            "SELECT max(learned_at) FROM study_versions WHERE kind = $1 AND live", kind
+        )
+        if renewal.due(last, now):
+            due.append(kind)
+    if due:
+        world = await World.read(db)
+        for kind in due:
+            await _learn_one(db, world, kind, used=False)
+        parts.append(f"new models have learned from the {', '.join(KINDS[k] for k in due)}")
+    parts += [f"new models for the {k} can be used" for k in ready]
+    text = ", and ".join(parts)
+    say(message=text[:1].upper() + text[1:] or "Nothing new", ready=ready, learned=len(due))
+
+
+def _proof(world: World, kind: str, old: asyncpg.Record, new: asyncpg.Record) -> renewal.Proof:
+    if not _up_to_date(kind, new):
+        return renewal.Proof(days=0)
+    since = max(old["learned_until"], new["learned_until"])
+    both = (models.unpack(v["models"]) for v in (old, new))
+    return renewal.compare(world.table(kind), kind, *both, since, Trees(THREADS))
+
+
 # ---------------------------------------------------------------------- the past
 async def tests(db: asyncpg.Connection) -> None:
     """Each past year, predicted by models that learned only from the years before it."""
@@ -469,7 +596,9 @@ async def tests(db: asyncpg.Connection) -> None:
         (r["kind"], r["number"])
         for r in await db.fetch("SELECT kind, number FROM study_versions WHERE NOT live")
     }
-    learned = await db.fetchval("SELECT min(learned_until) FROM study_versions WHERE live")
+    learned = await db.fetchval(
+        "SELECT min(learned_until) FROM study_versions WHERE used_at IS NOT NULL"
+    )
     if learned is None:
         say(message="It waits for the first models")
         return
@@ -636,6 +765,8 @@ async def main(what: str, app_started: datetime) -> None:
                 await learn(db)
             case "daily":
                 await daily(db, app_started)
+            case "renew":
+                await renew(db)
             case "tests":
                 await tests(db)
             case _:

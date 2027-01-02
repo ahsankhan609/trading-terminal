@@ -10,7 +10,7 @@ import {
 import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Say } from "@/screens/macro/parts";
-import { AmericanData, GoalBar, Mark, RangeBar, Verdict } from "./parts";
+import { AmericanData, GoalBar, Later, Mark, RangeBar, Verdict } from "./parts";
 
 const ABOUT: Words = {
   english:
@@ -64,13 +64,13 @@ export function Today({ data, goal, onGoal, onOpen, timezone }: Props) {
           {missed.map((m) => (
             <p key={`${m.day}${m.reason}`}><span className="text-foreground">Missed, close of {dayText(m.day)}:</span> {m.symbols.length > 12 ? `${m.symbols.length} instruments` : m.symbols.join(", ")}. {m.reason}</p>
           ))}
-          {missed.length > 0 && <p>The prices of these days are still loaded, and the next predictions use them. Only the prediction itself is not made afterwards, because its result could be known by then.</p>}
+          {missed.length > 0 && <p>These predictions are made later, as soon as the prices are there, by the models of that time and only from what was known at that close.</p>}
           {goal.kind === "share" && data.too_new.length > 0 && <p><span className="text-foreground">Too new to predict:</span> {data.too_new.join(", ")}. The models need 61 days of prices.</p>}
         </section>
       )}
       {version && (
         <p className="px-1 text-muted-foreground">
-          Models No. {version.number} learned from {version.rows.toLocaleString("en-US")} days until {dayText(version.learned_until)}. {isGood(goal.kind) ? "They learned from older prices of MetaQuotes and Yahoo, and predict from those of IC Markets at 17:00 in New York." : "Prices come from Yahoo, as closed on the home exchange."}
+          Models No. {version.number} learned from {version.rows.toLocaleString("en-US")} days until {dayText(version.learned_until)}. {isGood(goal.kind) ? `They learned from older prices of MetaQuotes and Yahoo${version.number > 1 ? ", and from those of IC Markets since 2023" : ""}, and predict from those of IC Markets at 17:00 in New York.` : "Prices come from Yahoo, as closed on the home exchange."}
         </p>
       )}
     </div>
@@ -79,7 +79,7 @@ export function Today({ data, goal, onGoal, onOpen, timezone }: Props) {
 
 function State({ data: { state, rows }, timezone }: { data: NewestPredictions; timezone: string }) {
   if (state.problem) return <p role="alert" className="text-destructive">{state.problem}</p>;
-  if (state.paused) return <p>Paused in Settings, under Tasks. Days in the pause are missed.</p>;
+  if (state.paused) return <p>Paused in Settings, under Tasks. Days in the pause are predicted afterwards.</p>;
   if (state.doing) return <p>{state.doing}</p>;
   const last = rows.reduce((newest, r) => (r.made_at > newest ? r.made_at : newest), "");
   return (
@@ -133,6 +133,7 @@ function List({ rows, goal, honest, onOpen }: { rows: Prediction[]; goal: Goal; 
                 <td className={cn(CELL, "max-w-56 truncate")}>
                   <PageLink to={screenPath("predictions", `${row.id}`)} className="font-semibold hover:text-primary" onOpen={() => onOpen(row.id)}>{row.symbol}</PageLink>{" "}
                   <span className="text-muted-foreground">{row.name}</span>
+                  {row.later && <span className="ml-2"><Later /></span>}
                   {lateText(row) && (
                     <Hint tip={() => `Made ${lateText(row)} after the close, when trading had begun again. The models saw only what was known at the close.`}>
                       <span className="ml-2 rounded-full border border-input px-2 text-[0.8rem] whitespace-nowrap text-muted-foreground">+{lateText(row)}</span>

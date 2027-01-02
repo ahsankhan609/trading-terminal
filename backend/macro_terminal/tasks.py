@@ -72,7 +72,7 @@ class TaskHistory(BaseModel):
 class Notice(BaseModel):
     title: str
     message: str
-    about: Literal["tasks", "backup"] = "tasks"  # what a click opens
+    about: Literal["tasks", "backup", "models"] = "tasks"  # what a click opens
 
 
 def markets_are_open(now: datetime) -> bool:

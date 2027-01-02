@@ -15,6 +15,8 @@ from .study_facts import MIN_HISTORY
 from .study_home import AMERICAN
 from .study_learn import METHODS
 from .study_markets import market_of
+from .study_renewal import ENOUGH_DAYS as PROOF_DAYS
+from .study_renewal import Proof
 
 Kind = Literal["share", "index", "metals", "energy"]
 Ahead = Annotated[int, Field(ge=1, le=3)]
@@ -65,6 +67,7 @@ class Row(BaseModel):
     day: date
     made_at: datetime
     live: bool
+    later: bool  # a missed day, predicted afterwards from what was known at its close
     close: float
     said: list[Said]
     results: list[Result]
@@ -117,7 +120,7 @@ class Today(BaseModel):
 
 
 _ROW = f"""
-    SELECT m.id, s.kind, s.symbol, s.name, m.day, m.made_at, m.live, m.close,
+    SELECT m.id, s.kind, s.symbol, s.name, m.day, m.made_at, m.live, m.later, m.close,
         (SELECT jsonb_agg(jsonb_build_object('ahead', p.ahead, 'against', p.against,
             'method', p.method, 'chance', p.chance, 'low', p.low, 'high', p.high)
             ORDER BY p.against, p.ahead, p.method)
@@ -135,7 +138,7 @@ async def today(db: asyncpg.Pool) -> Today:
     """The newest prediction of each instrument."""
     versions = await db.fetch(
         "SELECT DISTINCT ON (kind) kind, number, learned_until, learned_at, rows"
-        " FROM study_versions WHERE live ORDER BY kind DESC, number DESC"
+        " FROM study_versions WHERE live AND used_at IS NOT NULL ORDER BY kind DESC, number DESC"
     )
     newest = (
         " WHERE m.id IN (SELECT DISTINCT ON (series_id) id FROM study_moments"
@@ -246,6 +249,48 @@ async def history(db: asyncpg.Pool, f: Filters) -> History:
     return History(count=count, rows=[_row(r) for r in rows], missed=missed)
 
 
+# ---------------------------------------------------------------------- new models
+class Renewed(BaseModel):
+    """New models that are compared with those in use."""
+
+    kind: Kind
+    number: int
+    learned_until: date
+    learned_at: datetime
+    proof: Proof
+    enough_days: int = PROOF_DAYS
+    passed: bool
+
+
+async def renewed(db: asyncpg.Pool) -> list[Renewed]:
+    rows = await db.fetch(
+        "SELECT DISTINCT ON (kind) kind, number, learned_until, learned_at, proof"
+        " FROM study_versions v WHERE live AND used_at IS NULL AND refused_at IS NULL"
+        " AND number > (SELECT max(number) FROM study_versions u WHERE u.kind = v.kind"
+        "  AND u.live AND u.used_at IS NOT NULL) ORDER BY kind DESC, number DESC"
+    )
+    result = []
+    for r in rows:
+        proof = Proof(**r["proof"] or {"days": 0})
+        result.append(Renewed(**dict(r) | {"proof": proof}, passed=proof.passed))
+    return result
+
+
+async def decide(db: asyncpg.Pool, kind: Kind, number: int, *, use: bool) -> bool:
+    """Use the new models from the next close on, or never. False when there are no such ones, or
+    they have not proved themselves."""
+    found = next((r for r in await renewed(db) if (r.kind, r.number) == (kind, number)), None)
+    if found is None or (use and not found.passed):
+        return False
+    column = "used_at" if use else "refused_at"
+    done = await db.execute(
+        f"UPDATE study_versions SET {column} = now() WHERE kind = $1 AND live AND number = $2"  # noqa: S608
+        " AND used_at IS NULL AND refused_at IS NULL",
+        *(kind, number),
+    )
+    return done == "UPDATE 1"
+
+
 # ---------------------------------------------------------------------- contest
 class Score(BaseModel):
     method: int
@@ -275,6 +320,7 @@ class YearScore(BaseModel):
 class Contest(BaseModel):
     scores: list[Score]
     days: int
+    later: int  # of the predictions, made for a missed day afterwards
     enough_days: int = ENOUGH_DAYS
     winner: int | None  # a method. 0: the usual direction
     since: date | None
@@ -287,7 +333,7 @@ async def _results(
     """Every moment with a result: its day, the move, and what each model said."""
     place = (4 if against else 1) + ahead - 1
     rows = await db.fetch(
-        "SELECT s.symbol, m.day, r.move - CASE WHEN $3 THEN r.other ELSE 0 END AS move,"  # noqa: S608
+        "SELECT s.symbol, m.day, m.later, r.move - CASE WHEN $3 THEN r.other ELSE 0 END AS move,"  # noqa: S608
         " v.usual[$5] AS usual, a.chance AS c1, b.chance AS c2, c.chance AS c3,"
         " a.low AS l1, b.low AS l2, c.low AS l3, a.high AS h1, b.high AS h2, c.high AS h3"
         f"{more} FROM study_moments m JOIN study_series s ON s.id = m.series_id"
@@ -300,7 +346,7 @@ async def _results(
         )
         + " WHERE s.kind = $1 AND m.live = $4 AND NOT r.late"
         # Models with other facts are other models: each has to prove itself.
-        " AND v.facts = (SELECT facts FROM study_versions WHERE kind = $1 AND live"
+        " AND v.facts = (SELECT facts FROM study_versions WHERE kind = $1 AND used_at IS NOT NULL"
         "  ORDER BY number DESC LIMIT 1)"
         " AND r.move - CASE WHEN $3 THEN r.other ELSE 0 END IS NOT NULL ORDER BY m.day",
         *(kind, ahead, against, live, place),
@@ -313,7 +359,9 @@ async def _results(
 
 
 async def contest(db: asyncpg.Pool, kind: Kind, ahead: int, against: bool) -> Contest:
-    """Only live predictions count. The years of the tests stand beside them."""
+    """Only live predictions count, also those of missed days that were made later: these models had
+    not learned from their results, and saw only what was known at the close. The years of the
+    tests stand beside them."""
     found = await _results(db, kind, ahead, against, live=True)
     years = await db.fetch(
         "SELECT extract(year FROM day)::int AS year, method, sum(count)::int AS rows,"
@@ -333,6 +381,7 @@ async def contest(db: asyncpg.Pool, kind: Kind, ahead: int, against: bool) -> Co
     return Contest(
         scores=scores,
         days=days,
+        later=int(found["later"].sum()) if found else 0,
         winner=winner,
         since=found["day"][0].item() if found else None,
         years=[YearScore(**y) for y in years],
@@ -502,6 +551,7 @@ class Call(BaseModel):
     chances: list[float]  # to rise, one of each model, in the order of METHODS
     move: float | None  # what came, as a logarithm
     late: bool
+    later: bool
 
 
 class TestScore(BaseModel):
@@ -534,7 +584,8 @@ async def calls(db: asyncpg.Pool, symbol: str, ahead: int) -> Calls:
         return Calls(kind=None, calls=[], scores=[])
     kind, market = series["kind"], market_of(series["kind"], series["symbol"])
     rows = await db.fetch(
-        "SELECT DISTINCT ON (m.day) m.id, m.day, m.live, r.move, coalesce(r.late, false) AS late,"
+        "SELECT DISTINCT ON (m.day) m.id, m.day, m.live, m.later, r.move,"
+        " coalesce(r.late, false) AS late,"
         " (SELECT array_agg(p.chance ORDER BY p.method) FROM study_predictions p"
         "  WHERE p.moment_id = m.id AND p.ahead = $2 AND NOT p.against) AS chances"
         " FROM study_moments m LEFT JOIN study_results r ON r.moment_id = m.id AND r.ahead = $2"

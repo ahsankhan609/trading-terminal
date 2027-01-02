@@ -7,13 +7,14 @@ import { changeText, type Contest as ContestData, chanceText, type Goal, isGood,
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Say } from "@/screens/macro/parts";
 import { GoalBar } from "./parts";
+import { Renewed } from "./Renewed";
 
 const ABOUT: Words = {
   english:
-    "Only live predictions count here. A model wins when its chances were better than those of all others on at least 60 trading days, and luck explains such a lead in less than 5 of 100 cases. " +
+    "Only live predictions count here, also those of missed days that were made later: they use only what was known at that close, and models that had not learned from that day. A model wins when its chances were better than those of all others on at least 60 trading days, and luck explains such a lead in less than 5 of 100 cases. " +
     "All shares move together, so we count days and not rows.",
   urdu:
-    "یہاں صرف live predictions گنی جاتی ہیں۔ کوئی model تب جیتتا ہے جب کم از کم 60 trading days میں اس کے chances باقی سب سے بہتر رہے ہوں، اور ایسی برتری 100 میں سے 5 سے کم بار محض اتفاق سے ملتی ہو۔ " +
+    "یہاں صرف live predictions گنی جاتی ہیں، چھوٹے ہوئے دنوں کی وہ بھی جو بعد میں بنیں: وہ صرف وہی دیکھتی ہیں جو اُس close پر معلوم تھا، اور ایسے models سے بنتی ہیں جنہوں نے اُس دن سے نہیں سیکھا تھا۔ کوئی model تب جیتتا ہے جب کم از کم 60 trading days میں اس کے chances باقی سب سے بہتر رہے ہوں، اور ایسی برتری 100 میں سے 5 سے کم بار محض اتفاق سے ملتی ہو۔ " +
     "سارے shares ایک ساتھ چلتے ہیں، اس لیے ہم دن گنتے ہیں، rows نہیں۔",
 };
 const PAST: Words = {
@@ -47,8 +48,10 @@ export function Contest({ goal, onGoal, version, testing }: Props) {
               {data.days < data.enough_days && <div className="max-w-md"><Progress done={data.days} of={data.enough_days} label="Trading days with results" /></div>}
             </div>
             {data.scores.length > 0 && <Scores data={data} />}
+            {data.later > 0 && <p className="px-4 text-muted-foreground">{data.later.toLocaleString("en-US")} of these predictions were made later, for days that were missed.</p>}
             <div className="px-4"><Say words={ABOUT} /></div>
           </section>
+          <Renewed {...{ kind, version }} />
           <section aria-label="Tests from the past" className="surface space-y-3 py-4">
             <h2 className="px-4 text-[1.077rem] font-semibold">Tests from the past</h2>
             {data.years.length ? <Years years={data.years} ranked={kind === "share"} /> : <p className="px-4 text-muted-foreground">{testing ? `${testing}.` : "The past years are not tested yet."}</p>}

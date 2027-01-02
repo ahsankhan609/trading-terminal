@@ -409,6 +409,26 @@ class Past:
     counts: np.ndarray  # the rows that are predicted, each day of an instrument once
 
 
+def lesson(older: Table, broker: Table) -> Table:
+    """What the models learn from: the older history, and from the first day on which the facts of
+    IC Markets are known, its days instead. So no day counts twice. The facts and results of a row
+    always come from one source."""
+    place = np.array([older.symbols.index(s) for s in broker.symbols], np.int32)
+    first = np.full(len(older.symbols), np.datetime64("9999-01-01"), "datetime64[D]")
+    for n, at in enumerate(place):
+        if (own := broker.day[broker.symbol == n]).size:
+            first[at] = own.min()
+    keep = older.day < first[older.symbol]
+    symbol = np.r_[older.symbol[keep], place[broker.symbol]]
+    day = np.r_[older.day[keep], broker.day]
+    order = np.lexsort((symbol, day))
+    parts = [
+        np.concatenate([getattr(older, k)[keep], getattr(broker, k)])[order]
+        for k in ("facts", "moves", "others", "sizes")
+    ]
+    return Table(symbol[order], older.symbols, day[order], *parts, seen=older.seen)
+
+
 def both(older: Table, broker: Table, since: np.datetime64) -> Past:
     """From the day `since` on, the prices of IC Markets are asked about."""
     place = np.array([older.symbols.index(s) for s in broker.symbols], np.int32)

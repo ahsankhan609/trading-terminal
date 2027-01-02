@@ -154,8 +154,12 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
     if (page.screen === "paper") setAccount(page.part);
     if (page.screen === "settings") setTab(settingsTab(page.part));
   }), []);
+  const showModels = useCallback(() => {
+    setPredicted("contest");
+    setScreen("predictions");
+  }, []);
   const showNews = useCallback(() => setScreen("news"), []);
-  const openAlert = useOpenAlert({ onTasks: showTasks, onNews: showNews, onEvent: showEvent, onMacro: showMacro, onSignals: showSignals });
+  const openAlert = useOpenAlert({ onTasks: showTasks, onNews: showNews, onEvent: showEvent, onMacro: showMacro, onSignals: showSignals, onModels: showModels });
   const alerts = useAlerts(live, settings?.alert_sound ?? true, openAlert);
 
   useEffect(() => {

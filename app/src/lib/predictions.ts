@@ -16,6 +16,8 @@ export type Prediction = {
   made_at: string;
   /** False: a test of a past year. */
   live: boolean;
+  /** A missed day, predicted afterwards from what was known at its close. It counts. */
+  later: boolean;
   close: number;
   said: Said[];
   results: Result[];
@@ -55,7 +57,19 @@ export type Score = {
   spread: number | null;
 };
 export type YearScore = Pick<Score, "method" | "rows" | "days" | "right" | "usual_right" | "inside" | "spread"> & { year: number };
-export type Contest = { scores: Score[]; days: number; enough_days: number; winner: number | null; since: string | null; years: YearScore[] };
+export type Contest = { scores: Score[]; days: number; enough_days: number; winner: number | null; since: string | null; /** Of the predictions, made for a missed day afterwards. */ later: number; years: YearScore[] };
+
+type Pair = { old: number; new: number };
+/** New models, compared with those in use on days that neither had seen. */
+export type Renewed = {
+  kind: Kind;
+  number: number;
+  learned_until: string;
+  learned_at: string;
+  proof: { days: number; since: string | null; until: string | null; error: Pair | null; width: Pair | null; inside: Pair | null; lead: number; luck: number };
+  enough_days: number;
+  passed: boolean;
+};
 
 export type PatternPart = { name: string; rows: number; days: number; right: number; usual_right: number; said: number; few: boolean };
 export type Patterns = { rows: number; days: number; patterns: { id: string; parts: PatternPart[] }[] };
@@ -81,7 +95,7 @@ export type PredictionPath = { symbol: string | null; bars: DayBar[]; trail: Ste
 export type Similar = { of: "instrument" | "all"; rows: number; days: number; live: number; right: number | null; move: number | null };
 
 /** What the models said at the end of one day, for the chart of the instrument. */
-export type Call = { id: number; day: string; at: string; live: boolean; /** To rise, in the order of METHODS. */ chances: number[]; move: number | null; late: boolean };
+export type Call = { id: number; day: string; at: string; live: boolean; /** To rise, in the order of METHODS. */ chances: number[]; move: number | null; late: boolean; later: boolean };
 export type TestScore = { method: number; right: number; usual_right: number; since: number; until: number };
 export type Calls = { kind: Kind | null; calls: Call[]; scores: TestScore[] };
 
@@ -108,8 +122,8 @@ export const KINDS: { id: Kind; name: string }[] = [
 export const isGood = (kind: Kind) => kind === "metals" || kind === "energy";
 const BREAK = 1; // hour without trading after their close
 /** "7 h": how long after the close it was made, when trading had begun again. */
-export const lateText = ({ kind, live, after }: Pick<Prediction, "kind" | "live" | "after">): string | null =>
-  live && isGood(kind) && after > BREAK ? `${Math.round(after)} h` : null;
+export const lateText = ({ kind, live, later, after }: Pick<Prediction, "kind" | "live" | "later" | "after">): string | null =>
+  live && !later && isGood(kind) && after > BREAK ? `${Math.round(after)} h` : null;
 
 type Asked = Pick<Goal, "ahead" | "against" | "method">;
 export const saidOf = (row: Prediction, goal: Asked) =>

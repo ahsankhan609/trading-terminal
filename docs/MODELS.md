@@ -24,9 +24,16 @@ For 1, 2 and 3 trading days ahead, each from the close of the exchange:
 2. For shares, the chance to do better than the Nasdaq 100.
 3. A range that should hold 8 of 10 results.
 
-A prediction is made once a day after each market has closed, only while the next session has not begun. It is saved with all numbers that the models saw, and the database refuses to change it afterwards. If the computer was off for too long, the day is marked as missed.
+A prediction is made once a day after each market has closed, only while the next session has not begun. It is saved with all numbers that the models saw, and the database refuses to change it afterwards. If the computer was off for too long, the day is marked as missed, and made later.
 
-**A missed day is no missing price.** As soon as the app runs again, it loads the prices of all days in between from IC Markets and Yahoo, and the next prediction uses them. Only the prediction of that day is not made afterwards: its result could be known by then, so it would prove nothing about the models. The live models see new prices at once, but do not learn from them yet: they know the days until the date below the list.
+**Missed days are filled later.** As soon as the app runs again, it loads the prices of all days in between from IC Markets and Yahoo, and then makes the predictions that are missing, marked "Made later". They count in the Contest like the others, because they say what would have been said in time:
+
+- They see only what was known at the close of that day, not what came afterwards. News and sentiment of that evening are not known any more, and are left empty. No model uses them.
+- One small difference stays: sources correct their numbers, and report some volumes a few hours late. Such corrections are in the predictions that are made later. To check this, all live predictions until 31 December 2026 were calculated again on 2 January 2027. Shares, metals and energy came out nearly the same (chances and ranges within 0.02, and for 99 % of the numbers of shares within 0.001). Indices differed by up to 2.3 points, only because of corrected prices, late volumes and dates that were added to the calendar.
+- They are made by the models that were in use before the next session began, and only if these had not learned from that day.
+- The time at which each one was really made is kept, and the Contest says how many were made later.
+
+A day stays missed when the instrument has no price for it, or when no models were in use yet.
 
 ## What they learn from
 
@@ -178,7 +185,19 @@ This is normal for daily prices of the most watched companies in the world: what
 3. **Costs are not part of the tests:** no spread, commission or slippage.
 4. **Relations between single shares are not used,** only those with the index.
 5. News and company figures are too new.
-6. The models are not renewed by themselves yet.
+6. New models learn once a month, but are used only after their proof and your click (see below).
+
+## New models every month
+
+The models do not learn from each new day, but once a month. The task "Renewal of the models" does this by itself:
+
+1. **Learn.** In each new month, new models learn from all days until now. For gold, silver, oil and gas these are also the prices of IC Markets: the older history until June 2023, and from then on the days of IC Markets instead. Until January 2027 the goods had learned from the older history only.
+2. **Prove.** The old models stay in use. Each day both are asked about the same days, which neither had learned from, and their chances and ranges are compared. Both count the same.
+3. **Decide.** After 20 trading days with results, new models that were worse are refused, and the next ones learn in the next month. If they did at least as well, the bell tells you, and the page Contest shows the numbers with two buttons: use the new ones, or keep the old ones. Nothing changes without your click.
+
+Twenty days are few: they find models that are broken or clearly worse, and do not prove that the new ones are better. That is why the page also says how often chance alone gives such a difference. Earlier predictions never change, and keep the number of the models that made them. In the Contest, models with the same facts count together.
+
+**Does it help to learn from IC Markets?** Tested on 2025 and 2026, with models that knew only the years before: the direction was neither better nor worse than chance explains, and the ranges were the same or up to 1 % better. So the reason is that the models learn from the prices on which they are asked, and not a proven gain. The tests from the past on the page still learn from the older history only.
 
 ## Where the models are kept
 

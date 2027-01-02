@@ -1,4 +1,5 @@
 import { useContext } from "react";
+import { Hint } from "@/components/Hint";
 import { Select } from "@/components/ui/input";
 import type { Words } from "@/lib/macro";
 import { type Goal, KINDS, METHODS } from "@/lib/predictions";
@@ -60,6 +61,15 @@ export function GoalBar({ goal, onGoal, kinds = true, children }: Props) {
       </Select>
       {children}
     </div>
+  );
+}
+
+/** A missed day that was predicted afterwards. */
+export function Later() {
+  return (
+    <Hint focusable tip={() => "The day was missed, so it was predicted afterwards, by the models of that time and from what was known at that close. It counts."}>
+      <span className="rounded-full border border-input px-2 py-0.5 text-[0.8rem] whitespace-nowrap text-muted-foreground">Made later</span>
+    </Hint>
   );
 }
 

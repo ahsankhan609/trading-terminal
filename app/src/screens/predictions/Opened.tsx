@@ -9,7 +9,7 @@ import {
 import { formatShort } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Say } from "@/screens/macro/parts";
-import { AmericanData, GoalBar, Mark, Text, Verdict } from "./parts";
+import { AmericanData, GoalBar, Later, Mark, Text, Verdict } from "./parts";
 import { Path } from "./Path";
 
 const WHY: Words = {
@@ -38,9 +38,11 @@ export function Opened({ id, goal: chosen, onGoal, onBack, onOpen, version, quot
         {back}
         <h1 className="text-2xl font-semibold">{row.symbol} <span className="text-base font-normal text-muted-foreground">{row.name}</span></h1>
         <Mark live={row.live} />
+        {row.later && <Later />}
         <p className="text-muted-foreground">
           From the close of {dayText(row.day)}, {priceText(row.close, row.kind)}. {row.live ? `Made ${formatShort(row.made_at, timezone)}` : `A test, by models that learned until ${dayText(data.version.learned_until)}`}.
           {row.results.some((r) => r.late) && <span className="text-urgent"> Made after the next session had begun, so it is not counted.</span>}
+          {row.later && " The day was missed at first. The models of that time saw only what was known at the close, so it counts."}
           {lateText(row) && ` That was ${lateText(row)} after the close. The models saw only what was known at the close.`}
         </p>
       </header>
