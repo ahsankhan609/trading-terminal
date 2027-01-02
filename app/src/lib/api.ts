@@ -328,6 +328,9 @@ export type Headline = {
   rated_from: Reading | null;
   /** By the user, for later. */
   saved: boolean;
+  /** The last price before the news, and its time, for each of the symbols. */
+  prices: (number | null)[];
+  price_times: (string | null)[];
 };
 
 export type Reading = "article" | "summary" | "headline";
@@ -420,13 +423,12 @@ export type NewsFilter = {
   urgent?: boolean;
   /** Only news with its whole text. */
   full_text?: boolean;
+  /** Only news of 24 hours after which the price went the other way. */
+  against?: boolean;
   saved?: boolean;
   search?: string;
 };
 
-/** A news item on the Sentiment screen, with the price before it for each of its symbols. */
-export type Rated = Headline & { prices: (number | null)[]; price_times: (string | null)[] };
-export type SentimentFilter = { everything?: boolean; symbol?: string; against?: boolean };
 /** Different stories of the last 24 hours about one instrument. */
 export type MoodCount = { symbol: string; good: number; bad: number; neutral: number };
 
@@ -750,12 +752,7 @@ export const api = {
     if (filter.moves === false) query.set("moves", "false");
     return request<Headline[]>("GET", `/news?${query}`);
   },
-  sentiment: (filter: SentimentFilter, limit: number, before?: number) => {
-    const query = new URLSearchParams({ limit: String(limit) });
-    for (const [key, value] of Object.entries({ ...filter, before })) if (value) query.set(key, String(value));
-    return request<Rated[]>("GET", `/sentiment?${query}`);
-  },
-  sentimentMoods: () => request<MoodCount[]>("GET", "/sentiment/moods"),
+  newsMoods: () => request<MoodCount[]>("GET", "/news/moods"),
   /** How much came to each tab since the time it was looked at. */
   newNews: (seen: Record<keyof NewNews, string>, moves: boolean) =>
     request<NewNews>("GET", `/news/new?${new URLSearchParams({ watchlist: seen.watchlist, everything: seen.all, crypto: seen.crypto, moves: String(moves) })}`),

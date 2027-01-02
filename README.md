@@ -34,6 +34,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 - 32 free sources, stored once and tagged with the instruments they are about. A story from several websites is shown once.
 - Whole articles, with a sentiment for each instrument: a stronger dollar is good for `USDJPY` and bad for gold.
 - What the news means: how good or bad the event is, and what the price may do, in one sentence. Bad news can lift a price.
+- What the price did since each news item, whether it went as expected, and the good and bad stories of 24 hours for each instrument.
 - Short comments in Urdu that explain why news may move a price, translation into over 80 languages, and an alert with sound for urgent news.
 
 ### Instruments
@@ -93,7 +94,7 @@ It runs on Windows only, because MetaTrader 5 does. API keys are free, optional,
 | --- | --- |
 | `/` | The markets |
 | `/charts` | The charts as a screen, at first with Nvidia, and then with the last tabs |
-| `/news`, `/sentiment`, `/calendar`, `/macro`, `/predictions`, `/signals`, `/paper`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
+| `/news`, `/calendar`, `/macro`, `/predictions`, `/signals`, `/paper`, `/settings` | The other screens. Their tabs have addresses too, such as `/settings/system` |
 | `/chart/GOLD` | The same charts in a browser tab of their own, with gold on top |
 | `/instrument/GOLD` | The page of an instrument. `?broker` is added when it is not in the watchlist |
 

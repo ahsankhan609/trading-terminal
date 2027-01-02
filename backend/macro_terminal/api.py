@@ -64,11 +64,11 @@ from . import (
     logbook,
     macro,
     macro_report,
-    mood_page,
     moods,
     mt5,
     news,
     news_links,
+    news_prices,
     preparation,
     rates,
     ratings,
@@ -772,10 +772,15 @@ def create_app(
         crypto: bool = False,
         full_text: bool = False,
         saved: bool = False,
+        against: bool = False,
         search: Annotated[str, Query(max_length=100)] = "",
         before: int | None = None,
-        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        limit: Annotated[int, Query(ge=1, le=500)] = 50,
     ) -> list[news.Headline]:
+        """`against`: only news of 24 hours that the price did not follow."""
+        ids = None
+        if against:
+            ids = await news_prices.other_way(database.pool, prices.snapshot().quotes, symbol)
         wanted = news.Filter(
             watchlist=watchlist,
             symbol=symbol,
@@ -788,29 +793,15 @@ def create_app(
             full_text=full_text,
             saved=saved,
             search=search,
+            ids=ids,
         )
-        return await news.headlines(database.pool, wanted, before=before, limit=limit)
+        found = await news.headlines(database.pool, wanted, before=before, limit=limit)
+        return await news_prices.with_prices(database.pool, found)
 
-    @app.get("/sentiment")
-    async def list_sentiment(
-        everything: bool = False,
-        symbol: str | None = None,
-        against: bool = False,
-        before: int | None = None,
-        limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    ) -> list[mood_page.Rated]:
-        return await mood_page.rated(
-            database.pool,
-            everything=everything,
-            symbol=symbol,
-            against=prices.snapshot().quotes if against else None,
-            before=before,
-            limit=limit,
-        )
-
-    @app.get("/sentiment/moods")
-    async def sentiment_moods() -> list[mood_page.Mood]:
-        return await mood_page.moods(database.pool)
+    @app.get("/news/moods")
+    async def news_moods() -> list[news_prices.Mood]:
+        """How many good and bad stories each instrument of the watchlist had in 24 hours."""
+        return await news_prices.moods(database.pool)
 
     @app.get("/news/new")
     async def new_news(
@@ -857,7 +848,8 @@ def create_app(
             task = asyncio.create_task(read_now(news_id))
             opened.add(task)
             task.add_done_callback(opened.discard)
-        return found
+        [priced] = await news_prices.with_prices(database.pool, [found])
+        return priced
 
     async def read_now(news_id: int) -> None:
         with contextlib.suppress(DatabaseUnavailable, asyncpg.PostgresError, httpx.HTTPError):

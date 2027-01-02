@@ -1,7 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import type { Which } from "@/lib/instrument";
 import type { Asked } from "@/lib/news";
-import { SCREENS, type ScreenId } from "@/lib/screens";
+import { type ScreenId, screenOf } from "@/lib/screens";
 
 /** What an address of the web app shows. pages.py lists the same ones. */
 export type Page =
@@ -36,7 +36,7 @@ export function pageOf({ pathname, search }: Pick<Location, "pathname" | "search
   }
   if (first === "news" && rest[0]) return { kind: "news", asked: { id: Number(rest[0]) || null, symbol: given.get("about") ?? "" } };
   if (given.has("news")) return { kind: "news", asked: null };
-  const screen = SCREENS.find((s) => s.id === first)?.id ?? "markets";
+  const screen = screenOf(first)?.id ?? "markets";
   return { kind: "main", screen, part: rest.join("/") };
 }
 

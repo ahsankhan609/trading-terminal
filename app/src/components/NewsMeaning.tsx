@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 import { Mood, signed } from "@/components/Mood";
-import type { Headline } from "@/lib/api";
+import { Since } from "@/components/Since";
+import type { Headline, Instrument } from "@/lib/api";
 import { EVENT, eventOf, keepNewsLanguage, meaningOf, newsLanguage } from "@/lib/meaning";
 import { modelName } from "@/lib/models";
 import { cn, mixed } from "@/lib/utils";
@@ -10,8 +11,10 @@ const LANGUAGES: { id: Language; name: string }[] = [{ id: "urdu", name: "Urdu" 
 const READ_BACK = 30 * 86_400_000; // as in moods.py
 const HEAD = "py-1 pr-4 text-left font-normal text-muted-foreground";
 
-/** Two models side by side: how good or bad the event is, and what each price may do. */
-export function NewsMeaning({ story }: { story: Headline }) {
+type Props = { story: Headline; instruments: Instrument[]; timezone: string };
+
+/** Two models side by side, how good or bad the event is and what each price may do, and what the price did. */
+export function NewsMeaning({ story, instruments, timezone }: Props) {
   const [language, setLanguage] = useState(newsLanguage);
   const { symbols, sentiment, event_mood } = story;
   if (event_mood === null && !symbols.length && sentiment === null) return null;
@@ -39,8 +42,9 @@ export function NewsMeaning({ story }: { story: Headline }) {
           <tr>
             <th scope="col" className={HEAD}>Instrument</th>
             <th scope="col" className={HEAD}>News itself</th>
-            <th scope="col" className={HEAD}>Price</th>
-            <th scope="col" className={cn(HEAD, "hidden pr-0 @xl:table-cell", urdu && "text-right")}>Together</th>
+            <th scope="col" className={HEAD}>Expected</th>
+            <th scope="col" className={HEAD}>Since the news</th>
+            <th scope="col" className={cn(HEAD, "hidden pr-0 @3xl:table-cell", urdu && "text-right")}>Together</th>
           </tr>
         </thead>
         <tbody>
@@ -55,16 +59,19 @@ export function NewsMeaning({ story }: { story: Headline }) {
                     {event ? <><span className={EVENT[event].tone}>{EVENT[event].name}</span> {signed(event_mood!)}</> : <span className="text-muted-foreground">{Date.now() - Date.parse(story.published_at) > READ_BACK ? "not read" : "not read yet"}</span>}
                   </td>
                   <td className="py-1.5 pr-4 whitespace-nowrap tabular-nums"><Mood item={story} symbol={symbol} /> {price !== null && signed(price)}</td>
-                  <td className="hidden py-1.5 @xl:table-cell">{sentence}</td>
+                  <td className="py-1.5 pr-4 whitespace-nowrap tabular-nums">
+                    {symbol ? <Since item={story} symbol={symbol} instrument={instruments.find((i) => i.symbol === symbol)} timezone={timezone} /> : <span className="text-muted-foreground">–</span>}
+                  </td>
+                  <td className="hidden py-1.5 @3xl:table-cell">{sentence}</td>
                 </tr>
-                {sentence && <tr className="@xl:hidden"><td colSpan={3} className="pb-2">{sentence}</td></tr>}
+                {sentence && <tr className="@3xl:hidden"><td colSpan={4} className="pb-2">{sentence}</td></tr>}
               </Fragment>
             );
           })}
         </tbody>
       </table>
       <p className="mt-2 text-sm text-muted-foreground">
-        News itself: FinBERT, from the headline. It does not know the instrument. Price: {story.rating_model ? modelName(story.rating_model) : "not rated yet"}. Both go from −1 to +1 and can be wrong.
+        News itself: FinBERT, from the headline. It does not know the instrument. Expected: {story.rating_model ? modelName(story.rating_model) : "not rated yet"}. Both go from −1 to +1 and can be wrong. Since the news: from the last price before it until now, ✓ when it went as expected and ✗ when not. Something else can have moved it.
       </p>
     </section>
   );

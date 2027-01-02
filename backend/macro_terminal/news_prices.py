@@ -1,11 +1,12 @@
-"""The Sentiment screen: how good or bad each news item is, and what the price did after it."""
+"""What prices did after the news, and how good or bad the news of a day was."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
 from pydantic import BaseModel
 
-from .news import Filter, Headline, headlines
+from .news import Headline
 from .prices import Quote
 from .ratings import CLEAR
 
@@ -39,12 +40,6 @@ def _price_before(instrument: str, at: str, first: str, last: str) -> str:
     return f"SELECT price, ended FROM ({candles}) b ORDER BY ended DESC LIMIT 1"  # noqa: S608
 
 
-class Rated(Headline):
-    # The price before the news, and its time, one for each of the symbols.
-    prices: list[float | None]
-    price_times: list[datetime | None]
-
-
 class Mood(BaseModel):
     """How many different stories of the last 24 hours were good, bad or neither."""
 
@@ -54,36 +49,18 @@ class Mood(BaseModel):
     neutral: int
 
 
-async def rated(
-    pool: asyncpg.Pool,
-    *,
-    everything: bool = False,
-    symbol: str | None = None,
-    against: list[Quote] | None = None,
-    before: int | None = None,
-    limit: int = 50,
-) -> list[Rated]:
-    """The newest first. With `against`, the quotes of now: only news the price did not follow."""
-    if symbol:
-        wanted = Filter(symbol=symbol, moves=False)
-    else:
-        wanted = Filter() if everything else Filter(watchlist=True, moves=False)
-    if against is not None:
-        wanted.ids = await _other_way(pool, against, symbol)
-    found = await headlines(pool, wanted, before=before, limit=limit)
-    prices = await _prices_before(pool, found)
-    return [
-        Rated(
-            **item.model_dump(),
-            prices=[prices.get((item.id, s), (None, None))[0] for s in item.symbols],
-            price_times=[prices.get((item.id, s), (None, None))[1] for s in item.symbols],
-        )
-        for item in found
-    ]
+async def with_prices[H: Headline](pool: asyncpg.Pool, items: list[H]) -> list[H]:
+    """The same items, each with the price before it for each of its symbols."""
+    prices = await _prices_before(pool, items)
+    for item in items:
+        found = [prices.get((item.id, symbol), (None, None)) for symbol in item.symbols]
+        item.prices = [price for price, _ in found]
+        item.price_times = [time for _, time in found]
+    return items
 
 
 async def _prices_before(
-    pool: asyncpg.Pool, items: list[Headline]
+    pool: asyncpg.Pool, items: Sequence[Headline]
 ) -> dict[tuple[int, str], tuple[float, datetime]]:
     """For all items of a page at once."""
     asked = [(item.id, symbol, item.published_at) for item in items for symbol in item.symbols]
@@ -105,7 +82,7 @@ async def _prices_before(
     return {(r["id"], r["symbol"]): (r["price"], r["ended"]) for r in rows}
 
 
-async def _other_way(pool: asyncpg.Pool, quotes: list[Quote], symbol: str | None) -> list[int]:
+async def other_way(pool: asyncpg.Pool, quotes: list[Quote], symbol: str | None) -> list[int]:
     """News of the last 24 hours with a clear rating, after which the price went the other way.
 
     A price from before the news says nothing about it, such as that of a closed market.

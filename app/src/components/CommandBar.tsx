@@ -3,7 +3,7 @@ import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, u
 import { panel } from "@/components/panel";
 import { SymbolList, useSymbolSearch } from "@/components/SymbolSearch";
 import { api, type Instrument, type Offered } from "@/lib/api";
-import { SCREENS, type ScreenId } from "@/lib/screens";
+import { type ScreenId, screenOf } from "@/lib/screens";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -27,7 +27,7 @@ export function CommandBar({ instruments, onScreen, onInstrument, onAdd, onFocus
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const typed = text.trim();
-  const screen = SCREENS.find((s) => same(s.code, typed) || same(s.name, typed));
+  const screen = screenOf(typed);
   // A screen's name, such as NEWS, is a command and not a search.
   const { found, active, setActive, message, onArrowKey } = useSymbolSearch(screen ? "" : text);
   const listId = useId();

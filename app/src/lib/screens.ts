@@ -2,7 +2,6 @@ export const SCREENS = [
   { id: "markets", name: "Markets", code: "MKT" },
   { id: "charts", name: "Charts", code: "CHART" },
   { id: "news", name: "News", code: "NEWS" },
-  { id: "sentiment", name: "Sentiment", code: "SENT" },
   { id: "calendar", name: "Calendar", code: "CAL" },
   { id: "macro", name: "Macro", code: "MACRO" },
   { id: "predictions", name: "Predictions", code: "PRED" },
@@ -15,3 +14,12 @@ export const SCREENS = [
 
 export type Screen = (typeof SCREENS)[number];
 export type ScreenId = Screen["id"];
+
+/** Screens that are a part of another one now, for old links and commands. */
+const MOVED: Record<string, ScreenId> = { sentiment: "news", sent: "news" };
+
+/** A screen by its id, its name or its code, in any case. */
+export function screenOf(text: string): Screen | undefined {
+  const asked = text.toLowerCase();
+  return SCREENS.find((s) => [s.id, s.name.toLowerCase(), s.code.toLowerCase()].includes(asked) || s.id === MOVED[asked]);
+}

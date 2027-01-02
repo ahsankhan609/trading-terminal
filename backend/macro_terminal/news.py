@@ -80,6 +80,9 @@ class Headline(BaseModel):
     text: Literal["article", "summary", "headline"]  # what is known of it
     rated_from: Literal["article", "summary", "headline"] | None
     saved: bool
+    # The last price before the news, and its time, for each of the symbols. See news_prices.py.
+    prices: list[float | None] = []
+    price_times: list[datetime | None] = []
 
 
 class Teller(BaseModel):

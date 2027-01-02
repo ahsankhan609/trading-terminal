@@ -26,7 +26,7 @@ SCREENS = (
     "markets",
     "charts",
     "news",
-    "sentiment",
+    "sentiment",  # old links: it is a part of the news now
     "calendar",
     "macro",
     "predictions",

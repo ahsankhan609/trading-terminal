@@ -1,12 +1,14 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Hint } from "@/components/Hint";
 import { Named } from "@/components/InstrumentCard";
 import { hasEffect, Mood, MoodSymbol, Read, WrittenBy } from "@/components/Mood";
 import { NewsMeaning } from "@/components/NewsMeaning";
+import { NewsMoods } from "@/components/NewsMoods";
 import { panel, useClosing } from "@/components/panel";
 import { Shapes } from "@/components/Shapes";
+import { QuotesContext, Way } from "@/components/Since";
 import { TickPrice } from "@/components/TickPrice";
 import { Translate } from "@/components/Translate";
 import { Button } from "@/components/ui/button";
@@ -51,6 +53,9 @@ const WORKERS = new Set(["articles", "sentiment", "comments"]); // listed with t
 const SCOPE = "news:scope";
 const MOVES = "news:moves";
 const MOST_COUNTED = 100; // as in news.py
+const PAGE = 50;
+// All of the 24 hours at once: prices change this list, and a page that stays from before would keep items that left it.
+const WHOLE_DAY = 500;
 
 const KINDS = [
   { id: "", label: "All kinds" },
@@ -88,6 +93,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
   const [source, setSource] = useState("");
   const [urgent, setUrgent] = useState(false);
   const [whole, setWhole] = useState(false); // only with the full text
+  const [against, setAgainst] = useState(false); // only news that the price did not follow
   const [saved, setSaved] = useState(false);
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
@@ -105,13 +111,16 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
     crypto: scope === "crypto" && !one,
     kind: scope === "all" && !one ? kind : "",
     moves: ownNews ? moves : undefined,
-    symbol, about, source, urgent, search, saved,
+    symbol, about, source, urgent, search, saved, against,
     full_text: whole,
   };
-  const filtered = Boolean(one || filter.kind || source || urgent || whole || text);
+  const filtered = Boolean(one || filter.kind || source || urgent || whole || against || text);
   // What is in the watchlist also decides what is shown.
   const version = `${live?.news} ${instruments.map((i) => i.symbol).join()}`;
-  const feed = useNews(filter, version);
+  const minute = useNow(60_000);
+  // Prices decide what went the other way, so that list is also asked for again without new news.
+  const feed = useNews(filter, against ? `${version} ${minute}` : version, against ? WHOLE_DAY : PAGE);
+  const quotes = useMemo(() => new Map(live?.quotes.map((q) => [q.symbol, q])), [live?.quotes]);
   const news = useNewNews(scope, moves, version);
   return (
     <div className="flex h-full flex-col gap-2 px-2">
@@ -204,6 +213,15 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
         </button>
         <button
           type="button"
+          aria-pressed={against}
+          title="Only news of the last 24 hours with a clear rating, after which the price of an instrument it is about moved the other way by at least 0.05 %"
+          onClick={() => setAgainst(!against)}
+          className={cn("chip", against && "chip-on")}
+        >
+          Price went the other way
+        </button>
+        <button
+          type="button"
           aria-pressed={saved}
           title="What you saved for later, from all tabs"
           onClick={() => setSaved(!saved)}
@@ -229,6 +247,7 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
               setSource("");
               setUrgent(false);
               setWhole(false);
+              setAgainst(false);
               setSaved(false);
               setText("");
             }}
@@ -240,10 +259,13 @@ export function NewsFeed({ instruments, live, timezone, off, onOff, onAdd, asked
         <SourceMenu sources={sources} off={off} onOff={onOff} timezone={timezone} />
       </div>
       {scope === "all" && !filtered && <MostTalked version={instruments.length} onAdd={onAdd} onChoose={setAbout} />}
+      {ownNews && <NewsMoods instruments={instruments} live={live} chosen={symbol} onChoose={setSymbol} />}
+      <QuotesContext value={quotes}>
       <div className="flex min-h-0 flex-1 gap-2">
         <List feed={feed} open={open} onOpen={setOpen} filtered={filtered} moves={ownNews && moves} onAdd={onAdd} />
         {open !== null && <Details key={open} id={open} {...{ instruments, live, timezone, onAdd }} onClose={() => setOpen(null)} />}
       </div>
+      </QuotesContext>
     </div>
   );
 }
@@ -426,12 +448,12 @@ function Row({ item, now, active, moves, onAdd, onOpen }: RowProps) {
         {item.saved && <span role="img" aria-label="Saved" className="self-center"><Star full /></span>}
         <span className="ml-auto max-w-full text-right">
           {about.slice(0, SHOWN).map((symbol) => (
-            <span key={symbol} className="ml-3"><MoodSymbol item={item} symbol={symbol} /></span>
+            <span key={symbol} className="ml-3 whitespace-nowrap"><MoodSymbol item={item} symbol={symbol} /><Way item={item} symbol={symbol} /></span>
           ))}
           {more > 0 && ` +${more}`}
           {also.length > 0 && <span className="ml-3 italic" title="Not about these instruments, but it moves their price">moves</span>}
           {also.slice(0, SHOWN).map((symbol) => (
-            <span key={symbol} className="ml-2"><MoodSymbol item={item} symbol={symbol} /></span>
+            <span key={symbol} className="ml-2 whitespace-nowrap"><MoodSymbol item={item} symbol={symbol} /><Way item={item} symbol={symbol} /></span>
           ))}
           {also.length > SHOWN && ` +${also.length - SHOWN}`}
           <Others item={item} most={about.length ? 2 : SHOWN} onAdd={onAdd} />
@@ -450,8 +472,7 @@ function Row({ item, now, active, moves, onAdd, onOpen }: RowProps) {
 
 type DetailsProps = { id: number; onClose: () => void } & Pick<Props, "instruments" | "live" | "timezone" | "onAdd">;
 
-/** One item with everything about it, also on the Sentiment screen. */
-export function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsProps) {
+function Details({ id, instruments, live, timezone, onAdd, onClose }: DetailsProps) {
   const [story, setStory] = useState<Story | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -519,7 +540,7 @@ export function Details({ id, instruments, live, timezone, onAdd, onClose }: Det
             </div>
           )}
           {story.general && <p className="mt-3 text-muted-foreground">General news: it names no instrument of IC Markets.</p>}
-          <NewsMeaning story={story} />
+          <NewsMeaning story={story} instruments={instruments} timezone={timezone} />
           <Record name={story.publisher} records={story.site} />
           <Record name={story.author} records={story.by} />
           <Why key={story.id} story={story} onWritten={setStory} />

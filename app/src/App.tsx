@@ -27,7 +27,6 @@ import type { AskedChart } from "@/chart/tabs";
 import { ChartTabs } from "@/screens/ChartWindow";
 import { Paper } from "@/screens/Paper";
 import { Predictions } from "@/screens/Predictions";
-import { Sentiment } from "@/screens/Sentiment";
 import { Signals } from "@/screens/Signals";
 import { Planned } from "@/screens/Planned";
 import { Settings, type Tab, TABS } from "@/screens/Settings";
@@ -140,8 +139,10 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
     const now = SCREENS.find((s) => s.id === screen)!;
     document.title = screen === "markets" ? "Macro Terminal" : `${now.name} · Macro Terminal`;
     const inside = screen === "macro" && part !== "overview" ? part : screen === "predictions" && predicted !== "today" ? predicted : screen === "settings" ? tab : screen === "charts" ? charted : screen === "signals" ? signal : screen === "paper" ? account : "";
+    // The old address of a screen that is a part of the news now. Back would only come here again.
+    const moved = location.pathname.startsWith("/sentiment");
     // Back leaves the charts, and does not go through all instruments that were on them.
-    show(screenPath(screen, inside), screen === "charts" && location.pathname.startsWith("/charts") ? "replace" : "push");
+    show(screenPath(screen, inside), moved || (screen === "charts" && location.pathname.startsWith("/charts")) ? "replace" : "push");
   }, [screen, part, predicted, tab, charted, signal, account]);
   useEffect(() => onBack((page) => {
     if (page.kind !== "main") return;
@@ -274,8 +275,6 @@ export default function App({ first }: { first: Extract<Page, { kind: "main" }> 
                 onOff={async (news_off) => setSettings(await api.saveSettings({ news_off }))}
                 onAdd={addBrokers}
               />
-            ) : screen === "sentiment" ? (
-              <Sentiment instruments={instruments} live={live} timezone={settings.timezone ?? systemTimezone} onAdd={addBrokers} />
             ) : screen === "calendar" ? (
               <Calendar version={live?.calendar} timezone={settings.timezone ?? systemTimezone} asked={asked} onShown={eventShown} />
             ) : screen === "macro" ? (

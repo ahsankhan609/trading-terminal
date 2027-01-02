@@ -30,16 +30,10 @@ const newestFirst = (a: Headline, b: Headline) => b.published_at.localeCompare(a
 /**
  * The newest news first. New items come on top when `version` changes, and `more` adds older ones.
  * Without a filter object that stays the same, it would start again every time.
- * Another list of news gives its own `load`, which has to be the same function every time.
  */
-export function useNews<F = NewsFilter, T extends Headline = Headline>(
-  filter: F,
-  version: unknown,
-  limit = PAGE,
-  load = api.news as unknown as (filter: F, limit: number, before?: number) => Promise<T[]>,
-) {
+export function useNews(filter: NewsFilter, version: unknown, limit = PAGE) {
   const key = JSON.stringify(filter);
-  const [state, setState] = useState<{ key: string; items: T[]; ended: boolean } | null>(null);
+  const [state, setState] = useState<{ key: string; items: Headline[]; ended: boolean } | null>(null);
   const [error, setError] = useState("");
   const loading = useRef(false);
   const current = state?.key === key ? state : null;
@@ -47,9 +41,9 @@ export function useNews<F = NewsFilter, T extends Headline = Headline>(
   useEffect(() => {
     let stale = false;
     let timer: number;
-    async function first() {
+    async function load() {
       try {
-        const found = await load(JSON.parse(key) as F, limit);
+        const found = await api.news(JSON.parse(key) as NewsFilter, limit);
         if (stale) return;
         setState((old) => {
           const ended = found.length < limit;
@@ -64,15 +58,15 @@ export function useNews<F = NewsFilter, T extends Headline = Headline>(
       } catch (e) {
         if (stale) return;
         setError((e as Error).message);
-        timer = window.setTimeout(first, 2000);
+        timer = window.setTimeout(load, 2000);
       }
     }
-    void first();
+    void load();
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [key, version, limit, load]);
+  }, [key, version, limit]);
 
   const last = current?.items.at(-1)?.id;
   const ended = !current || current.ended;
@@ -80,7 +74,7 @@ export function useNews<F = NewsFilter, T extends Headline = Headline>(
     if (loading.current || ended || last === undefined) return;
     loading.current = true;
     try {
-      const found = await load(JSON.parse(key) as F, limit, last);
+      const found = await api.news(JSON.parse(key) as NewsFilter, limit, last);
       setState((old) =>
         old?.key === key && old.items.at(-1)?.id === last
           ? { key, items: [...old.items, ...found], ended: found.length < limit }
@@ -91,7 +85,7 @@ export function useNews<F = NewsFilter, T extends Headline = Headline>(
     } finally {
       loading.current = false;
     }
-  }, [key, limit, last, ended, load]);
+  }, [key, limit, last, ended]);
 
   return { items: current?.items ?? null, ended, error, more };
 }
