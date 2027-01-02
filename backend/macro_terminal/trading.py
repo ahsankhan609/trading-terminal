@@ -493,8 +493,6 @@ class Trading:
 
     async def _doubt(self, conn: asyncpg.Connection) -> None:
         """Ask the engine which of the trades that ended deserve a second look."""
-        if orb_engine.library() is None:
-            return
         kinds = {m.id: m.kind for m in self._markets}
         for row in await conn.fetch(
             "SELECT * FROM signals WHERE closed_at IS NOT NULL AND doubts IS NULL"

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
 import { closed, Compared, mean } from "./Compared";
 import { MarketName, Problem } from "./parts";
+import { Versions } from "./Versions";
 
 /** What the strategy is, exactly, and how it did: live, and before that in the test. */
 export function StrategyPage({ version, instruments, timezone }: { version: number | undefined; instruments: Instrument[]; timezone: string }) {
@@ -45,6 +46,7 @@ export function StrategyPage({ version, instruments, timezone }: { version: numb
         ))}
       </div>
       <Compared data={data} />
+      <Versions versions={data.versions} timezone={timezone} />
       <Results data={data} instruments={instruments} />
     </div>
   );

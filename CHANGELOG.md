@@ -7,10 +7,12 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 ### Added
 
 - "Which session suits which instrument?" on the Dashboard: a grid of all instruments in the three sessions, live or on older prices, with trades, R earned, R lost, net R, average and win rate. A click on a box shows its curve, both halves of its time, buys and sells. "What if" leaves out boxes and shows how the results would change. "Honest check" chooses sessions on the first half of the time and shows how they did in the second. It reads the stored trades, so it renews itself.
+- Every version of the ORB rules with its results on older prices, in the database and on the page "ORB strategy": 10 versions since 30 December 2026, by session, with trades, win rate and average. A new rule adds a version and does not replace the older ones any more. The view `strategy_history` has them by instrument, session and side, to read and to export.
 
 ### Changed
 
 - The end of the day closes a share only when it has reached 1R, where a half was closed. One without any exit so far is kept over the night, until a stop ends it, or the end of the day on which it reaches 1R. All signals of shares and all paper trades were worked out again. On older prices 52.2% of the trades of shares won instead of 49.5%, and the average stayed the same (-0.052R), but 2,145 of 112,588 lost more than 2R instead of 2, and the worst one 22.6R, because a share can open far beyond every stop.
+- The logic of the ORB signals and trades is only in the Rust engine now. The same logic in Python, which was there to compare it with, is gone. Both gave the same trades until the last comparison.
 
 ### Fixed
 

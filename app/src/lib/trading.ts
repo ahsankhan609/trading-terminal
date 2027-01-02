@@ -149,7 +149,12 @@ type Tested = { wins: number; halves: number; losses: number; r: number };
 export type Backtest = { since: string; buy: Tested; sell: Tested };
 /** One sentence of the rules. The last change marks what it added, and keeps what it replaced. */
 export type StrategyLine = { section: string; text: string; fresh: boolean; removed: boolean };
-export type Strategy = { changed_at: string; tested_at: string; lines: StrategyLine[]; markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest>; }> };
+/** One version of the rules, and what it did on older prices. `first`: the instruments that are in all versions. */
+export type StrategyVersion = {
+  version: number; decided_at: string; name: string;
+  results: { session: SessionKey; first: boolean; trades: number; won: number; r: number; worst: number | null }[];
+};
+export type Strategy = { changed_at: string; tested_at: string; lines: StrategyLine[]; versions: StrategyVersion[]; markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest>; }> };
 
 /** One group of signals on the Dashboard. The four parts add up to its signals. */
 export type Stat = {
@@ -343,7 +348,7 @@ export const averageOf = (c: Count) => {
 export const percent = (part: number | null, digits = 0) => (part === null ? "–" : `${(part * 100).toFixed(digits)}%`);
 const sign = (value: number, text: string) => (Number(text.replace(/[^\d]/g, "")) === 0 ? text : `${value < 0 ? "−" : "+"}${text}`);
 /** "+1.50R" */
-export const rText = (r: number | null) => (r === null ? "–" : `${sign(r, Math.abs(r).toFixed(2))}R`);
+export const rText = (r: number | null, digits = 2) => (r === null ? "–" : `${sign(r, Math.abs(r).toFixed(digits))}R`);
 export const growthText = (part: number) => sign(part, `${Math.abs(part * 100).toFixed(2)}%`);
 export function money(value: number | null, currency: string, signed = false) {
   if (value === null) return "–";

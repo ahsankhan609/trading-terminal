@@ -9,7 +9,8 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime,timezone
 from engine import *
-from macro_terminal.orb import Bar,ORB_ASIA,ORB_LONDON,ORB_NEW_YORK,Signal,State,WON,follow,session
+from macro_terminal.orb import Bar,ORB_ASIA,ORB_LONDON,ORB_NEW_YORK,Signal,State,WON,session
+from macro_terminal.orb_engine import follow
 from macro_terminal.paper import nights_between
 import markets
 APP=HERE/'../../backend/macro_terminal/orb_backtest.json'; FEE3=1/250

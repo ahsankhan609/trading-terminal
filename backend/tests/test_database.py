@@ -78,6 +78,8 @@ async def test_schema_matches_the_plan(database):
         "backtests",
         "strategies",
         "strategy_lines",
+        "strategy_versions",
+        "strategy_version_results",
         "ai_waiting",
         "news_moves",
         "browser_choices",

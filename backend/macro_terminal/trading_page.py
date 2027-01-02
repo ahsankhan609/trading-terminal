@@ -409,6 +409,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             "changed_at": changed_at,
             "tested_at": await backtests.refresh(database.pool),
             "lines": [dict(line) for line in lines],
+            "versions": await backtests.versions(database.pool),
             "markets": [dict(n) for n in names],
             "sessions": {
                 key: {

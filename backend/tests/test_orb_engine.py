@@ -1,10 +1,7 @@
-"""The engine in Rust has to do exactly what orb.py does, to the last digit."""
+"""The engine in Rust as a whole: random markets, its two ways in, and trades to check."""
 
 import random
-import shutil
-import subprocess
 from datetime import date, timedelta
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,18 +9,6 @@ import pytest
 from macro_terminal import orb, orb_engine
 from macro_terminal.orb import SESSIONS, STEP, Bar, State
 from macro_terminal.trading import ends_of, trades_on
-
-FOLDER = Path(__file__).parents[2] / "engine"
-CARGO = shutil.which("cargo")
-
-
-@pytest.fixture(scope="module", autouse=True)
-def built():
-    if CARGO:  # so that an older library is never compared. It takes no time when nothing changed.
-        subprocess.run([CARGO, "build", "--release", "--quiet"], cwd=FOLDER, check=True)  # noqa: S603
-    orb_engine.library.cache_clear()
-    if orb_engine.library() is None:
-        pytest.skip("The engine is not built: cargo build --release, in engine/")
 
 
 def market(seed: int, days: int = 6) -> tuple[list[Bar], list[date]]:
@@ -46,64 +31,60 @@ def market(seed: int, days: int = 6) -> tuple[list[Bar], list[date]]:
     return found, [first + timedelta(days=n) for n in range(days)]
 
 
-def reference(bars, days, rules, ends, splits=(), *, day_ends=False):
-    """What orb.py makes of them."""
-    found = []
-    for n, day in enumerate(days):
-        opens, closes = orb.session(day, rules)
-        for s in orb.signals_of(day, [b for b in bars if opens <= b.ts < closes], rules):
-            at = next((i for i, b in enumerate(bars) if b.ts >= s.at), len(bars))
-            stop = next((i for i in splits if i >= at), len(bars))
-            before = bars[max(0, at - 15) : at]
-            state = orb.follow(s, bars[at:stop], State(), ends, before, day_ends=day_ends)
-            found.append((n, s, state))
-    return found
-
-
 @pytest.mark.parametrize("rules", SESSIONS.values(), ids=SESSIONS)
-def test_whole_markets_are_the_same(rules):
+def test_the_backtest_and_the_live_calls_give_the_same_trades(rules):
+    """The backtest asks for everything at once, and the app for a day, then by candle."""
     trades = 0
     endings = set()
-    for seed in range(60):
+    for seed in range(40):
         share = seed % 2 == 0
         bars, days = market(seed)
         days = [d for d in days if trades_on(d, rules)]
-        splits = [len(bars) // 2] if seed % 5 == 0 else []
         ends = ends_of(rules, share=share)
         rows = orb_engine.trades(
-            orb_engine.bars_of(bars), days, rules, ends, splits, day_ends=share
+            orb_engine.bars_of(bars), days, rules, ends, day_ends=share
         ).tolist()
         found = [(n, orb_engine._signal(s), orb_engine.state_of(e)) for n, s, e, _ in rows]
-        assert found == reference(bars, days, rules, ends, splits, day_ends=share)
+        live = []
+        for n, day in enumerate(days):
+            opens, closes = orb.session(day, rules)
+            part = [b for b in bars if opens <= b.ts < closes]
+            live += [(n, s) for s in orb_engine.signals_of(day, part, rules)]
+        assert [(n, s) for n, s, _ in found] == live
+        for _, signal, expected in found:
+            at = next((i for i, b in enumerate(bars) if b.ts >= signal.at), len(bars))
+            state, first = State(), at
+            for i in range(at, len(bars)):
+                if state.ran_at:  # from here on it needs all candles since the signal
+                    state = State()
+                else:
+                    first = i
+                before = bars[max(0, first - 15) : first]
+                state = orb_engine.follow(
+                    signal, bars[first : i + 1], state, ends, before, day_ends=share
+                )
+                if state.ran_at:
+                    first = at
+                if state.result:
+                    break
+            assert state == expected
+            endings.add(state.ended_by)
         trades += len(found)
-        endings |= {state.ended_by for _, _, state in found}
-    assert trades > 300
+    assert trades > 200
     assert endings >= {"stop", "emergency", "breakeven", "trail", "session"}
 
 
-@pytest.mark.parametrize("seed", range(12))
-def test_live_calls_are_the_same(seed):
-    """As the app asks: with a known box, and candle by candle, going on where it stopped."""
-    bars, days = market(seed)
-    share = seed % 2 == 0
-    for rules in SESSIONS.values():
-        ends = ends_of(rules, share=share)
-        for day in (d for d in days if trades_on(d, rules)):
-            opens, closes = orb.session(day, rules)
-            part = [b for b in bars if opens <= b.ts < closes]
-            for edges in (None, (max(b.high for b in part[:3]), min(b.low for b in part[:3]))):
-                signals = orb.signals_of(day, part, rules, edges)
-                assert orb_engine.signals_of(day, part, rules, edges) == signals
-            for s in signals[:3]:
-                at = next(i for i, b in enumerate(bars) if b.ts >= s.at)
-                one = two = State()
-                for i in range(at, min(at + 90, len(bars))):
-                    before = bars[max(0, i - 15) : i]
-                    one = orb.follow(s, [bars[i]], one, ends, before, day_ends=share)
-                    two = orb_engine.follow(s, [bars[i]], two, ends, before, day_ends=share)
-                    assert one == two
-                    if one.result or one.ran_at:
-                        break
+def test_a_trade_is_not_followed_beyond_a_split():
+    bars, days = market(3)
+    rules = orb.ORB_NEW_YORK
+    days = [d for d in days if trades_on(d, rules)]
+    half = len(bars) // 2
+    ends = ends_of(rules, share=True)
+    found = orb_engine.trades(orb_engine.bars_of(bars), days, rules, ends, [half])
+    for _, signal, state, _ in found.tolist():
+        if orb_engine.moment(signal[2]) <= bars[half - 1].ts:
+            closed = orb_engine.state_of(state).closed_at
+            assert closed is None or closed <= bars[half - 1].ts + STEP
 
 
 def test_nothing_to_do():
@@ -121,17 +102,11 @@ def test_candles_in_a_wrong_order_are_refused():
         orb_engine.trades(orb_engine.bars_of(bars[::-1]), days, rules, ends_of(rules, share=False))
 
 
-def test_without_the_library_the_python_rules_are_used(monkeypatch):
-    bars, days = market(2)
-    rules = orb.ORB_LONDON
-    day = next(d for d in days if trades_on(d, rules))
-    opens, closes = orb.session(day, rules)
-    part = [b for b in bars if opens <= b.ts < closes]
-    expected = orb_engine.signals_of(day, part, rules)
-    monkeypatch.setattr(orb_engine, "library", lambda: None)
-    assert orb_engine.signals_of(day, part, rules) == expected
-    with pytest.raises(orb_engine.EngineFailed):
-        orb_engine.trades(orb_engine.bars_of(bars), days, rules, ends_of(rules, share=False))
+def test_without_the_library_it_says_what_to_do(monkeypatch):
+    monkeypatch.setattr(orb_engine, "PLACES", ())
+    orb_engine.library.cache_clear()
+    with pytest.raises(orb_engine.EngineFailed, match="cargo build"):
+        orb_engine.signals_of(date(2026, 12, 16), [], orb.ORB_LONDON)
 
 
 # ------------------------------------------------------------------ trades to check

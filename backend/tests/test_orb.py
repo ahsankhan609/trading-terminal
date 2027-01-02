@@ -13,11 +13,9 @@ from macro_terminal.orb import (
     Bar,
     Signal,
     State,
-    follow,
     session,
-    signals_of,
-    usual_range,
 )
+from macro_terminal.orb_engine import follow, signals_of
 
 DAY = date(2026, 12, 16)
 OPENS, CLOSES = session(DAY)
@@ -215,10 +213,13 @@ QUIET = bars(*[(103, 103.5, 102.5, 103)] * 15, start=OPENS - 15 * STEP)  # a usu
 
 
 def test_the_usual_range_counts_jumps_between_candles():
-    assert usual_range(QUIET) == 1
-    assert usual_range(QUIET[:1]) == 0
-    jump = bars((103, 103, 103, 103), (110, 111, 110, 111))
-    assert usual_range(jump) == 8
+    ran = (103, 108, 108, 108)
+    alone = follow(BUY, bars(ran), State(), ENDS)
+    assert alone.trail == 108  # nothing is known before it
+    jump = follow(BUY, bars(ran), State(), ENDS, bars((103, 103, 103, 103), start=OPENS - STEP))
+    assert jump.trail == 103  # 3 times 5 below the high is beyond the entry
+    quiet = follow(BUY, bars(ran), State(), ENDS, QUIET)
+    assert quiet.trail == pytest.approx(108 - 3 * (13 + 5) / 14)
 
 
 def test_after_the_target_the_stop_follows_the_price():

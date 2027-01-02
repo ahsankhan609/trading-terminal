@@ -1,9 +1,9 @@
-//! The ORB-Trading-Engine: the same rules as `orb.py`, which explains them, for millions of candles.
+//! The ORB-Trading-Engine: finds the signals and follows the trades, live and for millions of older
+//! candles. `orb.py` explains the rules and holds their numbers.
 //!
 //! It knows no database, no clock and no time zones. Python gives it the candles, the times of the
 //! sessions and the numbers of the rules. All times are whole seconds in UTC, and all prices are
-//! the same 64-bit numbers as in Python, added up in the same order, so that both give exactly the
-//! same trades. A test compares them.
+//! 64-bit numbers. It is the only place with this logic, so the app and the backtest cannot differ.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::slice;

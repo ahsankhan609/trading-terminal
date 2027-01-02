@@ -136,7 +136,7 @@ def views(new,p):
                     jobs.append(('|'.join((period,ses,name,kind)),some,{k:sum(kind in ('',group(s)) for s in d) for k,d in new.items()}))
     return dict(p.map(draw,jobs,chunksize=1))
 def side(q):
-    c=Counter(t[3] for t in q); return dict(wins=sum(c[w] for w in WON),halves=c['half'],losses=c['loss'],r=round(sum(t[4] for t in q),2))
+    c=Counter(t[3] for t in q); return dict(wins=sum(c[w] for w in WON),halves=c['half'],losses=c['loss'],r=round(sum(t[4] for t in q),2),worst=round(min((t[4] for t in q),default=0),2),best=round(max((t[4] for t in q),default=0),2))
 def line(name,q,old=()):
     c=Counter(t[3] for t in q); n=len(q); r=np.array([t[4] for t in q]); k=sum(o['wins']+o['losses'] for o in old)
     was=f" | before {k:6d} won {sum(o['wins'] for o in old)/k:5.1%} {sum(o['r'] for o in old)/k:+.3f}R" if k else ''

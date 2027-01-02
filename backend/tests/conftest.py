@@ -1,7 +1,10 @@
 import asyncio
 import contextlib
 import os
+import shutil
+import subprocess
 import uuid
+from pathlib import Path
 
 import asyncpg
 import keyring
@@ -32,6 +35,14 @@ class MemoryKeyring(KeyringBackend):
     def delete_password(self, service, username):
         if self.values.pop((service, username), None) is None:
             raise PasswordDeleteError(username)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def engine():
+    """The ORB engine as its source is now. This takes no time when nothing changed."""
+    if cargo := shutil.which("cargo"):
+        folder = Path(__file__).parents[2] / "engine"
+        subprocess.run([cargo, "build", "--release", "--quiet"], cwd=folder, check=True)  # noqa: S603
 
 
 @pytest.fixture(autouse=True)

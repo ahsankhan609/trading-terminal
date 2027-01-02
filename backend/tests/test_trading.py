@@ -480,6 +480,8 @@ async def test_results_of_older_rules_are_replaced(client, database):
 async def test_the_text_of_the_strategy_shows_its_last_change(client, database):
     found = (await client.get("/strategies/orb")).json()
     assert datetime.fromisoformat(found["changed_at"]).utcoffset() == timedelta(0)
+    # A new rule needs a version of its own, or its results would replace those of the last one.
+    assert found["versions"][0]["decided_at"] == found["changed_at"]
     sections = list(dict.fromkeys(line["section"] for line in found["lines"]))
     assert sections[:3] == ["The idea", "Not proven", "The box"]
     fresh = [line["text"] for line in found["lines"] if line["fresh"] and not line["removed"]]

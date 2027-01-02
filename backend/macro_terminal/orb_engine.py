@@ -1,12 +1,11 @@
-"""The ORB-Trading-Engine: the rules of orb.py in Rust (engine/src/lib.rs), for speed.
+"""The ORB-Trading-Engine in Rust (engine/src/lib.rs), called from Python.
 
-orb.py stays the text to read, and what the tests compare the engine with. The numbers of the rules
-are only there, and are given to the engine with every call. Without the library, which Docker
-builds itself, and `cargo build --release` in engine/ on Windows, orb.py does the work.
+It is the only program that finds signals and follows trades, live and on older prices. The rules in
+words and their numbers are in orb.py, and are given to the engine with every call. Docker builds
+the library itself. On Windows: `cargo build --release` in engine/.
 """
 
 import ctypes
-import logging
 import sys
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, date, datetime
@@ -17,8 +16,6 @@ from typing import Any
 import numpy as np
 
 from . import orb
-
-log = logging.getLogger(__name__)
 
 NAME = {"win32": "orb_engine.dll", "darwin": "liborb_engine.dylib"}.get(
     sys.platform, "liborb_engine.so"
@@ -47,15 +44,14 @@ TRADE = np.dtype([("session", "i8"), ("signal", SIGNAL), ("state", STATE), ("dou
 
 
 class EngineFailed(Exception):
-    """The engine refused its input. That is a mistake in the program."""
+    """It is not there, or it refused its input. That is a mistake in the program."""
 
 
 @cache
-def library() -> ctypes.CDLL | None:
+def library() -> ctypes.CDLL:
     path = next((p for p in PLACES if p.exists()), None)
     if path is None:
-        log.warning("The ORB engine was not built, so the slower Python rules are used.")
-        return None
+        raise EngineFailed("Build the ORB engine first: cargo build --release, in engine/.")
     found = ctypes.CDLL(str(path))
     p, n = ctypes.c_void_p, ctypes.c_size_t
     found.orb_signals.argtypes = [p, p, p, n, p, p, n]
@@ -73,14 +69,14 @@ def signals_of(
     rules: orb.Rules = orb.ORB_NEW_YORK,
     edges: tuple[float, float] | None = None,
 ) -> list[orb.Signal]:
-    """As orb.signals_of."""
-    engine = library()
-    if engine is None:
-        return orb.signals_of(day, bars, rules, edges)
+    """The signals of one day so far, from its candles since the session opened.
+
+    `edges` are the high and low of the box when they are known from elsewhere.
+    """
     candles, when = bars_of(bars), sessions_of([day], rules)
     limits = None if edges is None else np.array(edges, "f8")
     out = np.empty(len(bars), SIGNAL)  # a candle is one signal at most
-    count = engine.orb_signals(
+    count = library().orb_signals(
         _at(_numbers(rules)),
         _at(when),
         *_part(candles),
@@ -100,10 +96,14 @@ def follow(
     *,
     day_ends: bool = False,
 ) -> orb.State:
-    """As orb.follow."""
-    engine, bars = library(), list(bars)
-    if engine is None:
-        return orb.follow(signal, bars, state, ends, before, day_ends=day_ends)
+    """Go on with an open signal.
+
+    `ends` gives the first end of its session after a time, and `before` are the candles just before
+    these. A trade whose stop follows the price already cannot be continued: begin again at the
+    signal. With `day_ends`, as the rules want for shares, the session in which it reaches 1R is its
+    last one.
+    """
+    bars = list(bars)
     if not bars:
         return orb.State(state.moved_at, state.half)
     candles = bars_of([*before, *bars])
@@ -113,7 +113,7 @@ def follow(
     found["half"] = np.nan if state.half is None else state.half
     limits = ends_between(signal.at, bars[-1].ts, ends)
     _check(
-        engine.orb_follow(
+        library().orb_follow(
             _at(_numbers(orb.ORB_NEW_YORK, day_ends=day_ends)),
             _at(given),
             *_part(candles),
@@ -133,12 +133,9 @@ def doubts(
     before: Sequence[orb.Bar] = (),
     *,
     day_ends: bool = False,
-) -> list[str] | None:
+) -> list[str]:
     """Why a trade that ended deserves a second look. `bars` are all since the signal, also some
-    after its end, as far as they are known. None: the engine is not there."""
-    engine = library()
-    if engine is None:
-        return None
+    after its end, as far as they are known."""
     candles, given = bars_of([*before, *bars]), _row_of(signal)
     found = np.zeros(1, STATE)
     found["moved_at"] = NEVER if state.moved_at is None else _seconds(state.moved_at)
@@ -147,7 +144,7 @@ def doubts(
     found["result"], found["r"] = RESULTS.index(state.result), state.r
     found["ended_by"] = ENDINGS.index(state.ended_by)
     limits = ends_between(signal.at, bars[-1].ts, ends)
-    answer = engine.orb_doubts(
+    answer = library().orb_doubts(
         _at(_numbers(orb.ORB_NEW_YORK, day_ends=day_ends)),
         _at(given),
         *_part(candles),
@@ -175,11 +172,8 @@ def trades(
     """All signals of these days as rows of TRADE, each followed to its end, or to the last candle.
 
     `bars` are rows of BAR, in order. `splits` are the places of the first candles after a split of
-    the share: a trade that is open then stays open. This needs the library.
+    the share: a trade that is open then stays open.
     """
-    engine = library()
-    if engine is None:
-        raise EngineFailed("Build the engine first: cargo build --release, in engine/.")
     if not len(bars) or not len(days):
         return np.empty(0, TRADE)
     bars = np.ascontiguousarray(bars, BAR)
@@ -190,7 +184,7 @@ def trades(
     cuts = np.array(splits, "i8")
     out = np.empty(len(days) * 8, TRADE)
     while True:
-        count = engine.orb_trades(
+        count = library().orb_trades(
             _at(_numbers(rules, day_ends=day_ends)),
             *_part(bars),
             *_part(when),
