@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime, timedelta
 from functools import cache
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel
 
@@ -17,6 +17,7 @@ BIN = 0.5  # risks, of one bar of the spread of results
 LOWEST, HIGHEST = -2.0, 5.0  # the outer bars also have all that is beyond them
 MOST_POINTS = 800
 MOST_DAYS = 45  # more are shown as weeks
+MOST_WEEKS = 110  # and more as months
 ENOUGH = 20  # closed trades, before a group can stand out
 SIDES = {1: "Buy", -1: "Sell"}
 HELD = [
@@ -51,7 +52,7 @@ class Stat(BaseModel):
     title: str = ""  # the long name of an instrument
     signals: int
     wins: int  # 1.5R or more
-    halves: int  # only 1R: the rest was stopped at the entry
+    halves: int  # won, without reaching 1.5R
     losses: int
     open: int  # or cancelled by a share split
     win_rate: float | None
@@ -97,7 +98,7 @@ class Results(BaseModel):
     boxes: list[Stat]
     held: list[Stat]
     days: list[Stat]
-    weeks: bool  # the days are weeks, by their Monday
+    step: Literal["day", "week", "month"]  # what the days are: weeks by their Monday
     found: list[Stat]
     best: list[Standing]
     worst: list[Standing]
@@ -133,8 +134,11 @@ def grouped(
     return [stat(name, rows) for name, rows in found.items() if rows]
 
 
-def results(signals: Sequence[Signal], markets: dict[str, int]) -> Results:
-    """The signals have the order of time. `markets` is how many instruments each session has."""
+def results(
+    signals: Sequence[Signal], markets: dict[str, int], points: int = MOST_POINTS
+) -> Results:
+    """The signals have the order of time. `markets` is how many instruments each session has, and
+    `points` how many the curve has at most."""
     closed = sorted(
         (s for s in signals if s.closed_at and s.result != "void"), key=lambda s: s.closed_at
     )
@@ -180,10 +184,14 @@ def results(signals: Sequence[Signal], markets: dict[str, int]) -> Results:
     hours = grouped(signals, lambda s: f"Hour {_hour(s)}", _numbers("Hour ", 8))
     boxes = _by_box(signals)
     days = sorted({s.day for s in signals})
-    weeks = len(days) > MOST_DAYS
+    step = "day"
+    if len(days) > MOST_DAYS:
+        step = "month" if (days[-1] - days[0]).days > 7 * MOST_WEEKS else "week"
 
     def day_of(s: Signal) -> str:
-        return str(s.day - timedelta(days=s.day.weekday() if weeks else 0))
+        if step == "month":
+            return str(s.day.replace(day=1))
+        return str(s.day - timedelta(days=s.day.weekday() if step == "week" else 0))
 
     about = {
         "Session": sessions,
@@ -212,7 +220,7 @@ def results(signals: Sequence[Signal], markets: dict[str, int]) -> Results:
         since=days[0] if days else None,
         instruments=instruments,
         sessions=sessions,
-        curve=_curve(closed),
+        curve=_curve(closed, points),
         spread=_spread([s.r for s in closed]),
         sides=sides,
         entries=entries,
@@ -220,7 +228,7 @@ def results(signals: Sequence[Signal], markets: dict[str, int]) -> Results:
         boxes=boxes,
         held=grouped(closed, _held, [*(name for _, name in HELD), "Over 8 h"]),
         days=grouped(sorted(signals, key=lambda s: s.day), day_of),
-        weeks=weeks,
+        step=step,
         found=grouped(
             signals,
             lambda s: "Missed" if s.late else "Skipped" if s.skipped else "In time",
@@ -279,7 +287,7 @@ def _spread(values: list[float]) -> list[Bin]:
     ]
 
 
-def _curve(closed: Sequence[Signal]) -> list[tuple[float, float, float, float, float]]:
+def _curve(closed: Sequence[Signal], most: int) -> list[tuple[float, float, float, float, float]]:
     """The sum after each time at which trades were closed."""
     if not closed:
         return []
@@ -292,6 +300,6 @@ def _curve(closed: Sequence[Signal]) -> list[tuple[float, float, float, float, f
             points[-1] = point
         else:
             points.append(point)
-    size = max(1, len(points) / MOST_POINTS)
-    kept = {int(n * size) for n in range(min(len(points), MOST_POINTS))} | {len(points) - 1}
+    size = max(1, len(points) / most)
+    kept = {int(n * size) for n in range(min(len(points), most))} | {len(points) - 1}
     return [points[n] for n in sorted(kept)]

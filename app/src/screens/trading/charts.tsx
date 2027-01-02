@@ -1,11 +1,11 @@
 import {
-  CandlestickSeries, ColorType, createChart, createSeriesMarkers, type IChartApi, type ISeriesApi, LineSeries, LineStyle, type LogicalRange, TickMarkType, type Time, type UTCTimestamp,
+  CandlestickSeries, ColorType, createChart, createSeriesMarkers, type IChartApi, type ISeriesApi, LineSeries, LineStyle, type LogicalRange, type SeriesMarker, TickMarkType, type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 import { type Attached, Drawing, type Target } from "@/chart/drawings";
 import { CHART_FONT } from "@/lib/look";
 import { formatShort } from "@/lib/time";
-import { oneR, type OpenedSignal, SESSION_KEYS, SESSIONS, type SignalRow } from "@/lib/trading";
+import { oneR, SHORT_ENDINGS, type OpenedSignal, SESSION_KEYS, SESSIONS, type SignalRow } from "@/lib/trading";
 
 const STEP = 300; // seconds of a candle
 const BOX = 1800; // and of the opening range
@@ -133,6 +133,7 @@ export function SignalChart({ signal: { row, day, candles, opens }, timezone }: 
     });
     line("Entry", row.entry, entered, ended, colour("--foreground"));
     line("Stop", row.stop, entered, ended, colour("--destructive"));
+    line("Emergency", row.emergency, entered, ended, colour("--destructive"), LineStyle.Dotted);
     line("1R", oneR(row), entered, ended, colour("--positive"), LineStyle.Dashed);
     line("1.5R", row.target, entered, ended, colour("--positive"));
     // Only its newest place is known, so it is drawn at the last candles and not since 1.5R.
@@ -154,13 +155,18 @@ export function SignalChart({ signal: { row, day, candles, opens }, timezone }: 
       exit: isOver(r) ? r.exit! : candles.at(-1)![4],
       hue: hueOf(r),
     }))));
-    createSeriesMarkers(series, day.map((r) => ({
+    const marks: SeriesMarker<UTCTimestamp>[] = day.map((r) => ({
       time: near(seconds(r.at) - STEP) as UTCTimestamp,
       position: r.side > 0 ? "belowBar" : "aboveBar",
       shape: r.side > 0 ? "arrowUp" : "arrowDown",
       color: r.id === row.id ? colour("--foreground") : hueOf(r),
       text: `${SESSIONS[r.session].name[0]}${r.number}`,
-    })));
+    }));
+    // Where and why this trade ended.
+    if (row.ended_by && row.exit !== null && isOver(row)) {
+      marks.push({ time: ended as UTCTimestamp, position: "atPriceMiddle", price: row.exit, shape: "circle", color: hueOf(row), text: SHORT_ENDINGS[row.ended_by] });
+    }
+    createSeriesMarkers(series, marks.sort((a, b) => a.time - b.time));
     if (view.current) chart.timeScale().setVisibleLogicalRange(view.current);
     else chart.timeScale().fitContent();
     return () => {

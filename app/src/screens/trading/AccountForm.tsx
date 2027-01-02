@@ -25,7 +25,7 @@ function Field({ name, help, children }: { name: string; help?: string; children
   );
 }
 
-const KINDS: [MarketKind, string][] = [["index", "Indices"], ["metal", "Metals"], ["energy", "Energy"], ["share", "Shares"]];
+const KINDS: [MarketKind, string][] = [["index", "Indices"], ["metal", "Metals"], ["energy", "Energy"], ["fx", "Forex"], ["share", "Shares"]];
 
 type MarketsProps = { markets: Market[]; chosen: string[]; some: boolean; disabled: boolean; onChange: (chosen: string[], some: boolean) => void };
 

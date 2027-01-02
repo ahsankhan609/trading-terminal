@@ -4,7 +4,7 @@ import { Select } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { dayText } from "@/lib/macro";
 import { formatShort } from "@/lib/time";
-import { percent, type ResultFilters, type Results, rText, SESSION_KEYS, SESSIONS, type Standing, type Stat, tone, usePolled } from "@/lib/trading";
+import { type BacktestPeriod, GROUP_KEYS, GROUPS, percent, type ResultFilters, type Results, rText, SESSION_KEYS, SESSIONS, type Standing, type Stat, tone, usePolled } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
 import { Compared } from "./Compared";
@@ -14,7 +14,7 @@ import { type Bar, Bars, type Column, Columns, Curves, Key, Swatch, Tips, Whole 
 const [WIN, HALF, LOSS, OPEN] = ["var(--candle-up)", "var(--half)", "var(--candle-down)", "var(--strong)"];
 const PARTS = [
   { name: "Won 1.5R or more", key: "wins", colour: WIN },
-  { name: "Only 1R, rest at breakeven", key: "halves", colour: HALF },
+  { name: "Won below 1.5R", key: "halves", colour: HALF },
   { name: "Stopped", key: "losses", colour: LOSS },
   { name: "Still open", key: "open", colour: OPEN },
 ] as const;
@@ -84,24 +84,37 @@ type Props = {
 /** Everything about the results of ORB, in charts. */
 export function Dashboard({ version, timezone, onInstrument }: Props) {
   const [filters, setFilters] = useState(NONE);
-  const { data, error } = usePolled(JSON.stringify([filters, version]), () => api.strategyResults(filters), 30_000);
+  const [tested, setTested] = useState(false); // the backtest, instead of the live signals
+  const [period, setPeriod] = useState<BacktestPeriod>("");
+  const { data, error } = usePolled(
+    JSON.stringify(tested ? [filters, period] : [filters, version]),
+    () => (tested ? api.strategyBacktest(filters, period) : api.strategyResults(filters)),
+    tested ? 3_600_000 : 30_000, // the backtest only changes with the app
+  );
   const { data: strategy } = usePolled(`orb ${version}`, api.strategy, 60_000);
-  const [last, setLast] = useState<Results | null>(null); // stays while the next one loads
-  useEffect(() => void (data && setLast(data)), [data]);
-  const found = data ?? last;
+  const [last, setLast] = useState<{ tested: boolean; results: Results } | null>(null); // stays while the next one loads
+  useEffect(() => void (data && setLast({ tested, results: data })), [data]);
+  const found = data ?? (last?.tested === tested ? last.results : null); // but never live figures as those of the backtest
   const change = (next: Partial<ResultFilters>) => setFilters({ ...filters, ...next });
   return (
     <Tips>
       <div className="space-y-2">
         <Problem>{error}</Problem>
         <div className="flex flex-wrap items-center gap-2">
-          <Select aria-label="Time" value={filters.days} onChange={(e) => change({ days: Number(e.target.value) })} className="w-40 bg-card">
+          <Segments label="Which results" className="bg-card" choices={[{ id: "live", name: "Live" }, { id: "tested", name: "Backtest" }]} value={tested ? "tested" : "live"} onChange={(v) => setTested(v === "tested")} />
+          {tested ? (
+            <Select aria-label="Time" value={period} onChange={(e) => setPeriod(e.target.value as BacktestPeriod)} className="w-52 bg-card">
+              <option value="">All older prices</option>
+              <option value="old">Until August 2025</option>
+              <option value="new">September 2025 to now</option>
+            </Select>
+          ) : <Select aria-label="Time" value={filters.days} onChange={(e) => change({ days: Number(e.target.value) })} className="w-40 bg-card">
             <option value={0}>Since the start</option>
             <option value={90}>Last 90 days</option>
             <option value={30}>Last 30 days</option>
             <option value={7}>Last 7 days</option>
             <option value={1}>Last 24 hours</option>
-          </Select>
+          </Select>}
           <Select aria-label="Session" value={filters.session} onChange={(e) => change({ session: e.target.value as ResultFilters["session"] })} className="w-40 bg-card">
             <option value="">All sessions</option>
             {SESSION_KEYS.map((key) => <option key={key} value={key}>{SESSIONS[key].name}</option>)}
@@ -113,28 +126,32 @@ export function Dashboard({ version, timezone, onInstrument }: Props) {
           </Select>
           <Select aria-label="Instruments" value={filters.kind} onChange={(e) => change({ kind: e.target.value as ResultFilters["kind"] })} className="w-52 bg-card">
             <option value="">All instruments</option>
-            <option value="other">Indices, metals and oil</option>
-            <option value="share">Shares</option>
+            {GROUP_KEYS.map((key) => <option key={key} value={key}>{GROUPS[key]}</option>)}
           </Select>
-          <span className="text-muted-foreground">Every signal counts, also missed and skipped ones. R is the risk of one trade, after the spread and before commission.</span>
+          <span className="text-muted-foreground">
+            {tested ? "The same rules on older prices, until 29 December 2026. R is the risk of one trade, after the spread, the nights and a commission (none for Forex)."
+              : "Every signal counts, also missed and skipped ones. R is the risk of one trade, after the spread and before commission."}
+          </span>
         </div>
         {!found ? !error && <div className="surface p-4"><Shapes label="Loading the dashboard." /></div>
           : !found.total.signals ? <p className="surface p-4">No signal fits these filters yet.</p>
-          : <div className={cn("space-y-2 transition-opacity", !data && "opacity-60")}><Charts {...{ found, timezone, onInstrument }} /></div>}
+          : <div className={cn("space-y-2 transition-opacity", !data && "opacity-60")}><Charts {...{ found, tested, timezone, onInstrument }} /></div>}
         {strategy && !Object.values(filters).some(Boolean) && <Compared data={strategy} />}
       </div>
     </Tips>
   );
 }
 
-function Charts({ found, timezone, onInstrument }: { found: Results; timezone: string; onInstrument: (symbol: string) => void }) {
-  const { total, days, weeks } = found;
+function Charts({ found, tested, timezone, onInstrument }: { found: Results; tested: boolean; timezone: string; onInstrument: (symbol: string) => void }) {
+  const { total, days, step } = found;
+  const each = { day: "on each day", week: "in each week", month: "in each month" }[step];
+  const dateText = (day: string) => (step === "month" ? day.slice(0, 7) : dayText(day));
   const closed = closedOf(total);
   const [measure, setMeasure] = useState<Measure>("average");
   const groups = { measure, usual: MEASURES[measure].mark ? MEASURES[measure].of(total) : null };
   return (
     <>
-      {!weeks && days.length < FEW_DAYS && (
+      {!tested && step === "day" && days.length < FEW_DAYS && (
         <p role="note" className="surface px-3 py-1.5 text-urgent">
           Only {days.length} trading {days.length === 1 ? "day" : "days"} so far. Shares move together, so one falling day can make all sells win. Treat every difference below as a first hint, not as a fact.
         </p>
@@ -160,13 +177,13 @@ function Charts({ found, timezone, onInstrument }: { found: Results; timezone: s
         <Panel title="How much each trade made" about="How many closed trades ended with which result. The outer bars hold everything beyond them.">
           <Spread found={found} />
         </Panel>
-        <Panel title={weeks ? "Signals in each week" : "Signals on each day"} about={weeks ? "Named by the Monday of the week." : "By the trading day of the market."}>
+        <Panel title={`Signals ${each}`} about={{ day: "By the trading day of the market.", week: "Named by the Monday of the week.", month: "By the trading day of the market." }[step]}>
           <Columns
-            label={weeks ? "Signals in each week" : "Signals on each day"}
+            label={`Signals ${each}`}
             upright={days.length > 12}
             columns={days.map((d) => {
-              const stat = { ...d, name: dayText(d.name) };
-              return { id: d.name, label: dayText(d.name), text: say(stat), tip: () => <StatTip stat={stat} />, parts: PARTS.map(({ key, colour }) => ({ value: d[key], colour })), cap: days.length > 12 ? undefined : count(d.signals) };
+              const stat = { ...d, name: dateText(d.name) };
+              return { id: d.name, label: dateText(d.name), text: say(stat), tip: () => <StatTip stat={stat} />, parts: PARTS.map(({ key, colour }) => ({ value: d[key], colour })), cap: days.length > 12 ? undefined : count(d.signals) };
             })}
           />
           <Key items={[...PARTS]} />
@@ -183,7 +200,7 @@ function Charts({ found, timezone, onInstrument }: { found: Results; timezone: s
         <Groups title="First or later entry" about="Which breakout of the session it was." stats={found.entries} {...groups} />
         <Groups title="Height of the box" about="As a part of the price, in four groups of about the same size." stats={found.boxes} {...groups} />
         <Groups title="How long it was held" about="Closed trades only. This is known only afterwards." stats={found.held} {...groups} />
-        <Groups title="Traded or left out" about="Missed: found too late. Skipped: an account left it out." stats={found.found} {...groups} />
+        {!tested && <Groups title="Traded or left out" about="Missed: found too late. Skipped: an account left it out." stats={found.found} {...groups} />}
       </div>
       {(found.best.length > 0 || found.worst.length > 0) && (
         <div className="grid gap-2 md:grid-cols-2">
@@ -216,7 +233,7 @@ function Instruments({ found: { instruments }, onInstrument }: { found: Results;
             <thead className="sticky top-0 bg-card">
               <tr className="text-right">
                 <th className={cn(HEAD, "text-left")}>Instrument</th>
-                {["Signals", "1.5R or more", "Only 1R", "Stopped", "Open", "Win rate", "Average", "Total"].map((name) => <th key={name} className={HEAD}>{name}</th>)}
+                {["Signals", "1.5R or more", "Below 1.5R", "Stopped", "Open", "Win rate", "Average", "Total"].map((name) => <th key={name} className={HEAD}>{name}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -295,7 +312,7 @@ function Rankings({ found: { instruments }, onInstrument }: { found: Results; on
   return (
     <div className="grid gap-2 lg:grid-cols-3">
       {list("Earned the most R", `The ${TOP} best instruments.`, closed.filter((s) => s.r > 0).toSorted((a, b) => b.r - a.r), (s) => s.r, rText, WIN, "None is above zero.")}
-      {list("Most often at breakeven", "Trades that made 1R, and whose rest was stopped at the entry: +0.5R each.", closed.filter((s) => s.halves).toSorted((a, b) => b.halves - a.halves || b.halves / closedOf(b) - a.halves / closedOf(a)), (s) => s.halves, count, HALF, "None yet.")}
+      {list("Most often won below 1.5R", "Trades that made 1R and whose rest was closed near the entry, and shares that closed with a profit at the end of the day.", closed.filter((s) => s.halves).toSorted((a, b) => b.halves - a.halves || b.halves / closedOf(b) - a.halves / closedOf(a)), (s) => s.halves, count, HALF, "None yet.")}
       {list("Lost the most R", `The ${TOP} worst instruments.`, closed.filter((s) => s.r < 0).toSorted((a, b) => a.r - b.r), (s) => -s.r, (v) => rText(-v), LOSS, "None is below zero.")}
     </div>
   );

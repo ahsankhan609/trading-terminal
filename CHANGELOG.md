@@ -6,14 +6,25 @@ Versions follow [Semantic Versioning](https://semver.org). Each release that add
 
 ### Added
 
+- The ORB engine: the rules of ORB in Rust, for the live signals and for the tests on older prices. It gives exactly the same trades as the Python code, compared on 496,223 of them, which stays as the reference, and works out the rules about 200 times faster. Docker builds it, so nothing has to be installed.
+- A page "Review" under Signals: finished trades that the engine doubts, live and on older prices, with the reason. Each can be marked as right or wrong, with a note, and comes back when a new rule changes its result.
 - The Dashboard shows the three sessions live and on older prices side by side, with the shares of New York apart from the indices, metals and oil.
 - Results on older prices for the 8 shares that had none, for a shorter time.
+- ORB on ten currency pairs (EURUSD, GBPUSD, AUDUSD, USDCHF, USDCAD, EURJPY, GBPJPY, AUDJPY, CHFJPY, CADJPY) in the Asian, London and New York sessions, and a paper account "Forex" for them, without a commission and without a limit for all open trades. Profits in yen, francs and Canadian dollars are converted.
+- A switch between "Live" and "Backtest" on the Dashboard: the same charts for the trades on older prices, for all instruments, with Forex as a group of its own. On 367,000 trades since 2012, ORB lost about 0.06R a trade on currency pairs, and 0.02R on those since September 2025, before any commission.
+
+- Results on older prices are stored in the database, with every single trade, so that reports can use them.
+- The page "ORB strategy" shows when the rules were changed last, in your timezone and in UTC, marks what was added, and crosses out what it replaced. The text of the rules is stored in the database.
 
 ### Changed
 
+- Shares are never kept over a night: what is still open is closed at 16:00 in New York, or at 13:00 on short days. Before, a share could open on the next morning far beyond its emergency stop, as FANG did with -3.34R. All signals of shares and all paper trades were worked out again. On older prices the worst trade of a share lost 2.2R instead of 22.6R, and the average went from -0.054R to -0.052R, but 49.5% of them won instead of 51.3%. "Only 1R" is called "Below 1.5R" now, because a share can also end the day with a smaller profit.
+- Every stop of ORB works by close now: the middle of the box, and breakeven after 1R, as the one at 3 ATR did before. Only a 5-minute candle that closes at the stop or beyond it ends a trade, at the price of that close. A touch had ended it before. This holds for all instruments and sessions. All signals, paper trades and results on older prices were worked out again. On older prices the win rate rose by about 6 points, but the average of all trades fell by 0.01R, because a loss is usually more than 1R now.
+- An emergency stop limits these losses: a touch of 1.5R against a trade ends it at once. It has a dotted line on the chart of a signal. The database keeps why every trade ended: stop, emergency exit, breakeven, 3 ATR stop, end of the session or share split. The chart marks that place, and the details of the trade say it in words. On older prices it made the average of all trades a little better (-0.057R and not -0.060R), but that of shares a little worse. A jump of the price, as over a night, can still cost more.
 - Shares are only followed while the American share market is open, 09:30 to 16:00 in New York, and until 13:00 on short days. Quotes of the night with a very wide spread had stopped trades at prices that no exchange had. All signals and paper trades of shares were worked out again.
 - The box and the first candle of a share come from the exchange now, by way of Yahoo. At IC Markets that candle can begin with an old quote, which made boxes too high on about 1 of 6 days, delayed or hid signals, and ended trades at wrong prices. All signals and paper trades of shares were worked out again.
 - From 1.5R on only the stop that follows the price at 3 ATR ends a trade, and no longer a touch of 1R. A trade that reaches 1.5R on a later day is followed until that session ends, instead of being closed at 1.5R. Both hold for all instruments and sessions. All signals and paper trades were worked out again. On older prices gold in Asia got better by 0.02R, and the rest stayed about the same.
+- The stop at 3 ATR is compared with the prices of the chart. A sell was ended by a close of the price to buy, which the chart does not show, and a candle could be ended by a stop that it had moved itself. All signals and paper trades were worked out again. Results on older prices stayed the same within 0.002R.
 - An open trade past 1.5R is called "Following", because its stop follows the price.
 
 ### Fixed

@@ -14,10 +14,11 @@ import { OpenedSignalPage } from "@/screens/trading/OpenedSignal";
 import { Guide } from "@/screens/trading/Guide";
 import { MarketFilter } from "@/screens/trading/MarketFilter";
 import { MarketName, nth, Outcome, Problem, SessionMark, SideMark, Tile, TILES } from "@/screens/trading/parts";
+import { ReviewPage } from "@/screens/trading/Review";
 import { StrategyPage } from "@/screens/trading/Strategy";
 
 type Props = {
-  /** "orb", "dashboard", or the number of the signal that is open. */
+  /** "orb", "dashboard", "review", or the number of the signal that is open. */
   part: string;
   onPart: (part: string) => void;
   onAccount: (id: number) => void;
@@ -38,14 +39,16 @@ export function Signals({ part, onPart, onAccount, onReturn, version, instrument
     <div className="flex h-full flex-col gap-2 px-2">
       <div className="flex shrink-0 items-center gap-2">
       <div role="tablist" aria-label="Signals" className="segmented w-fit">
-        <PageLink to={screenPath("signals")} role="tab" aria-selected={part !== "orb" && part !== "dashboard"} onOpen={() => onPart("")}>Signals</PageLink>
+        <PageLink to={screenPath("signals")} role="tab" aria-selected={part !== "orb" && part !== "dashboard" && part !== "review"} onOpen={() => onPart("")}>Signals</PageLink>
         <PageLink to={screenPath("signals", "dashboard")} role="tab" aria-selected={part === "dashboard"} onOpen={() => onPart("dashboard")}>Dashboard</PageLink>
         <PageLink to={screenPath("signals", "orb")} role="tab" aria-selected={part === "orb"} onOpen={() => onPart("orb")}>ORB strategy</PageLink>
+        <PageLink to={screenPath("signals", "review")} role="tab" aria-selected={part === "review"} onOpen={() => onPart("review")}>Review</PageLink>
       </div>
       <Guide />
       </div>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto rounded-lg pb-2">
-        {part === "orb" ? <StrategyPage version={version} instruments={instruments} />
+        {part === "orb" ? <StrategyPage version={version} {...shared} />
+          : part === "review" ? <ReviewPage version={version} onSignal={(next) => onPart(`${next}`)} {...shared} />
           : part === "dashboard" ? <Dashboard version={version} timezone={timezone} onInstrument={(symbol) => {
             setFilters({ ...NONE, symbol });
             onPart("");
@@ -84,7 +87,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
         {SESSION_KEYS.map((key) => <Tile key={key} name={`${SESSIONS[key].name} · win rate`}>{sessions[key].signals.toLocaleString("en-US")} · {percent(sessions[key].rate, 1)}</Tile>)}
         <Tile name="Buys · win rate">{total.buys} · {percent(winRate(total.buys_won, total.buys_lost))}</Tile>
         <Tile name="Sells · win rate">{total.sells} · {percent(winRate(total.sells_won, total.sells_lost))}</Tile>
-        <Tile name="Won with 1R only">{half}</Tile>
+        <Tile name="Won below 1.5R">{half}</Tile>
         <Tile name="Average of a trade" className={tone(averageOf(total))}>{rText(averageOf(total))}</Tile>
         <Tile name="Skipped · win rate">{skipped.signals.toLocaleString("en-US")} · {percent(winRate(skipped.won, skipped.lost))}</Tile>
       </div>
@@ -104,12 +107,12 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
           <option value="open">Still open</option>
           <option value="won">Won, all</option>
           <option value="win">Won with 1.5R or more</option>
-          <option value="half">Won with 1R only</option>
+          <option value="half">Won below 1.5R</option>
           <option value="loss">Stopped</option>
           <option value="late">Missed</option>
           <option value="skipped">Skipped</option>
         </Select>
-        <span className="text-muted-foreground">A signal is won when it reaches 1R, where a half is closed. A win rate leaves out open signals, and counts missed and skipped ones.{page.read_until && ` Prices are read until ${formatShort(page.read_until, timezone)}.`}</span>
+        <span className="text-muted-foreground">A signal is won when it reaches 1R, where a half is closed, and ends above zero. A win rate leaves out open signals, and counts missed and skipped ones.{page.read_until && ` Prices are read until ${formatShort(page.read_until, timezone)}.`}</span>
       </div>
       <section className="surface overflow-x-auto py-2">
         {!page.rows.length ? (
@@ -130,7 +133,7 @@ function List({ filters, onFilters, onPart, version, instruments, timezone }: Li
                 <th className={cn(HEAD, "text-right")} title="All signals of this instrument in this session until now">Signals</th>
                 <th className={cn(HEAD, "text-right")}>Buys · win</th>
                 <th className={cn(HEAD, "text-right")}>Sells · win</th>
-                <th className={cn(HEAD, "text-right")} title="It reached 1R, and the rest was stopped at the entry. These are among the won ones.">Only 1R</th>
+                <th className={cn(HEAD, "text-right")} title="Won without reaching 1.5R: a half was closed at 1R and the rest near the entry, or a share closed with a profit at the end of the day. These are among the won ones.">Below 1.5R</th>
                 <th className={cn(HEAD, "text-right")}>Session win rate</th>
               </tr>
             </thead>

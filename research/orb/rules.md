@@ -78,3 +78,37 @@ The user showed that CCEP had another box at the Nasdaq than in the app: its 09:
 # Only 3 ATR after 1.5R (1 January 2027)
 
 The user decided that from 1.5R on only the stop at 3 ATR ends a trade, without the touch of 1R, and that a trade which reaches 1.5R on a later day is followed too. **Test before** (without later days): -0.0648R against -0.0646R until March 2026, and -0.0284R against -0.0269R from April, so no difference (t -0.5 and -0.8 by week). **With both rules** (`result_app.txt`): Asia +0.111R (was +0.093R), London -0.055R (-0.050R), New York +0.003R on the six markets (+0.002R) and -0.057R on shares (-0.056R).
+
+# The 3 ATR stop on the prices of the chart (2 January 2027)
+
+The user asked to check that only a close beyond the stop ends a trade. It did, but in two cases not as the chart shows it: a sell was compared at the price to buy, which is higher by the spread, and the stop was moved by a candle before the same candle was compared with it. Of 199 live trades past 1.5R this changed 12 and 8. Now the price of the chart counts, and where the stop was before the candle.
+
+# Ten currency pairs (2 January 2027, written before the results)
+
+EURUSD, GBPUSD, AUDUSD, USDCHF, USDCAD, EURJPY, GBPJPY, AUDJPY, CHFJPY and CADJPY in all three sessions, with the rules of all other instruments. New York has two entries and only days of the American share market, like there.
+**Prices.** IC Markets has 5-minute candles only since the end of August 2025. Before that: the 1-minute candles of FXCM since 2012 (`fxcm.py`), which does not have CHFJPY. Both are never in one series. In the last days of August 2025, where both exist, they differ by less than 0.3 basis points in the middle, without a shift in time.
+**Costs.** The spread of IC Markets (recorded, or the average of its ticks where it is missing), the nights, and no commission, as the user decided. A spread of 0.06 pips for EURUSD is that of an account with a commission, so the usual 3.50 dollars a lot and side, and the wider spread of FXCM, are printed beside it.
+**Learn and test** (`forex.py`). ORB has nothing to train: its rules are fixed. What can be learned is where it works. Learned on FXCM until August 2025: each pair and session with an average above zero and t (by week) above 2. Tested on IC Markets since September 2025, once. Good enough: above +0.05R for each trade there, with t above 2. Nothing of this changes the live signals without a decision of the user.
+
+# Breakeven needs a close too (2 January 2027)
+
+The user showed a sell of AVGO whose rest was closed at breakeven by a touch, although the candle closed on the good side. The rule now: after 1R only a candle that closes at the entry or beyond it ends the rest, at the price of its close, on the prices of the chart. This holds after 1.5R too.
+**The last limit.** With a close alone a rest could fall far beyond the first stop within one candle. Tried on the six markets and on the currencies since September 2025: the middle of the box kept as a stop by touch gives -0.0320R and -0.0133R, without it -0.0338R and -0.0158R, and the worst trade is -4.5R instead of -7.1R. So it stays. A rest that goes back to it makes 0R together with the first half, and does not count as won.
+**Result** (`result_app.txt`, by touch before): gold in Asia +0.117R (+0.111R), six markets in London -0.059R (-0.055R) and in New York -0.004R (+0.003R), shares -0.057R (-0.057R), currencies -0.050R (-0.047R), of these since September 2025 -0.013R (-0.013R). The win rate falls by 1 to 3 points, because some trades now end at 0R. It is the decision of the user, not a variant that was chosen for its result.
+`store.py` puts every trade into the database of the app.
+
+# The first stop needs a close too (2 January 2027)
+
+The user showed a sell of EURUSD of 29 December 2026 whose candle went above the middle of the box and closed below it. By touch it was a loss of 1R, and the trade would have made more than 3R. The rule now, in place of the last limit above: every stop works by close, at the price of that close, also that in the middle of the box. 1R and 1.5R still work by touch, so a candle that reaches 1R and closes beyond the stop closes a half at 1R first.
+**Result** (`result_app.txt`, by touch before): the win rate of all trades rises from 46.1% to 52.3%, and the average falls from -0.051R to -0.060R, because a loss is 1.28R on average and not 1R. Gold in Asia +0.122R (+0.117R), six markets in London -0.077R (-0.059R) and in New York +0.004R (-0.004R), shares -0.047R (-0.057R), currencies -0.065R (-0.050R). About 2% of all trades lose more than 2R. It is the decision of the user, not a variant that was chosen for its result.
+**An emergency stop by touch** beside it, tried on the six markets and on the currencies since September 2025, not in the app: at 1.5R -0.035R and -0.019R, at 2R -0.039R and -0.020R, without it -0.042R and -0.021R.
+
+# An emergency stop by touch at 1.5R (2 January 2027)
+
+Chosen by the user after the test above. A touch of 1.5 times the risk against the trade, on the price of the chart, ends all that is left of it, also after 1R. In one candle it counts before 1R. An open beyond it is the price of the exit.
+**Result** (`result_app.txt`, without it before): all trades -0.057R (-0.060R), won 51.7% (52.3%), an average loss 1.24R (1.28R), and 0.5% of the trades lose more than 2R (1.9%). Gold in Asia +0.108R (+0.122R), six markets in London -0.064R (-0.077R) and in New York -0.001R (+0.004R), shares -0.054R (-0.047R), currencies -0.059R (-0.065R). The first test had no shares in it, and they are the ones that lose by it. The largest losses are jumps over a night or a weekend, which no stop can prevent: FTNT lost 22.6R after company results.
+
+# Shares close with their day (2 January 2027)
+
+The user found FANG, which opened on 31 December 2026 at 177.39 with an emergency stop at 175.90, and lost 3.34R. In the backtest 40% of the emergency exits of shares were more than 0.1R beyond the level, 1.09R on average, because of the nights. What is still open of a share is now closed at the end of its day, 16:00 in New York, or 13:00 on short days. When the last candle is missing, the last known price of the day counts. A signal that comes only when a short day ends is left out.
+**Result** (`result_app.txt`, kept over the night before): shares -0.052R (-0.054R), won 49.5% (51.3%), worst trade -2.2R (-22.6R), and 2 trades lost more than 2R (2,197). The first 35 shares got worse (0.00R instead of +0.02R), the others better (-0.06R instead of -0.07R). No other market changed. All trades -0.056R, won 51.3%. The user chose it to limit the losses, not for its average.

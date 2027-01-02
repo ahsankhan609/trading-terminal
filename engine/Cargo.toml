@@ -1,0 +1,15 @@
+[package]
+name = "orb-engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The rules of ORB on candles, for the live signals and for the tests on older prices"
+
+# No dependencies, on purpose: Python loads the library directly (backend/macro_terminal/orb_engine.py).
+[lib]
+name = "orb_engine"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+codegen-units = 1

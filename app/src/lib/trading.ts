@@ -2,9 +2,51 @@ import { useEffect, useRef, useState } from "react";
 import { type Instrument, openInstrument } from "@/lib/api";
 import type { Which } from "@/lib/instrument";
 
-export type MarketKind = "share" | "index" | "metal" | "energy";
+export type MarketKind = "share" | "index" | "metal" | "energy" | "fx";
 /** win: it reached 1.5R. half: it reached only 1R, where a half was closed. Both are won. */
 export type Result = "win" | "half" | "loss" | "void";
+/** Why the engine doubts a trade. */
+export type Doubt = "hair" | "order" | "hole" | "size" | "spread" | "entry";
+export const DOUBTS: Record<Doubt, { name: string; about: string }> = {
+  hair: { name: "Decided by a hair", about: "With its levels 2% of the risk nearer or further, it would have ended differently. Look if a candle really closed beyond the stop, or really touched the level." },
+  order: { name: "Order unknown", about: "One 5-minute candle touched the emergency stop and also 1R or 1.5R. The app counts the stop. A 1-minute chart shows which came first." },
+  hole: { name: "Missing candles", about: "Candles are missing while the trade was open, so a stop or a target could have been reached unseen." },
+  size: { name: "Unusual size", about: "It lost more than 2R or won more than 10R. Mostly a jump of the price, sometimes a wrong price." },
+  spread: { name: "Wide spread", about: "The spread was more than a quarter of the risk, so the costs decide more than the price." },
+  entry: { name: "Entry by a hair", about: "The candle of the signal closed outside the box by less than 2% of the risk. Another chart may show no breakout." },
+};
+export const DOUBT_KEYS = Object.keys(DOUBTS) as Doubt[];
+/** What the user decided about a trade. */
+export type Verdict = "right" | "wrong";
+export type Source = "live" | "backtest";
+export type DoubtFilters = { source: Source; doubt: Doubt | ""; state: "" | "open" | Verdict; symbol: string; skip: number };
+export type DoubtedTrade = Market & {
+  /** Only of a live signal. */
+  id: number | null;
+  session: SessionKey;
+  decimals: number;
+  number: number;
+  side: 1 | -1;
+  at: string;
+  entry: number;
+  stop: number;
+  emergency: number;
+  closed_at: string;
+  exit: number;
+  result: Result;
+  ended_by: Ending;
+  r: number;
+  doubts: Doubt[];
+  verdict: Verdict | null;
+  note: string;
+  /** It was judged, but a new rule gave it another result. */
+  changed: boolean;
+};
+export type DoubtPage = { count: number; rows: DoubtedTrade[]; trades: number; doubted: number; right: number; wrong: number; kinds: Partial<Record<Doubt, number>> };
+export type ReviewWanted = { source: Source; symbol: string; session: SessionKey; at: string; verdict: Verdict | null; note: string };
+
+/** Why a trade ended. */
+export type Ending = "stop" | "emergency" | "breakeven" | "trail" | "session" | "split";
 export type Market = { symbol: string; broker_symbol: string; name: string; kind: MarketKind };
 
 /** Where a half is closed. */
@@ -25,9 +67,15 @@ type Session = {
 export const SESSIONS: Record<SessionKey, Session> = {
   asia: { name: "Asia", place: "Tokyo", box: "09:00 to 09:30", signals: "09:35 to 15:30", hours: 6.5, entries: "No limit", markets: "Gold" },
   london: { name: "London", place: "London", box: "08:00 to 08:30", signals: "08:35 to 16:00", hours: 8, entries: "No limit", markets: "US100, US500, gold, silver, WTI, Brent" },
-  "new-york": { name: "New York", place: "New York", box: "09:30 to 10:00", signals: "10:05 to 15:55", hours: 6.5, entries: "2 a day", markets: "The same six, and 121 American shares" },
+  "new-york": { name: "New York", place: "New York", box: "09:30 to 10:00", signals: "10:05 to 15:55", hours: 6.5, entries: "2 a day", markets: "The same six, 10 currency pairs and 121 American shares" },
 };
 export const SESSION_KEYS = Object.keys(SESSIONS) as SessionKey[];
+
+/** Instruments that are compared with each other: their costs and results differ. */
+export type MarketGroup = "other" | "fx" | "share";
+export const GROUPS: Record<MarketGroup, string> = { other: "Indices, metals and oil", fx: "Forex", share: "Shares" };
+export const GROUP_KEYS = Object.keys(GROUPS) as MarketGroup[];
+export const groupOf = (kind: MarketKind | undefined): MarketGroup => (kind === "share" || kind === "fx" ? kind : "other");
 
 export type SignalRow = Market & {
   id: number;
@@ -44,6 +92,8 @@ export type SignalRow = Market & {
   skipped: string | null;
   entry: number;
   stop: number;
+  /** Where a touch ends the trade at once. */
+  emergency: number;
   target: number;
   box_high: number;
   box_low: number;
@@ -58,8 +108,11 @@ export type SignalRow = Market & {
   closed_at: string | null;
   exit: number | null;
   result: Result | null;
+  ended_by: Ending | null;
   /** Of both halves together, in risks, after the spread. */
   r: number | null;
+  /** Why it deserves a second look. Empty also while it is open. */
+  doubts: Doubt[];
 };
 export type Count = {
   /** Empty: all. */
@@ -88,11 +141,14 @@ export type OpenedSignal = {
   opens: Partial<Record<SessionKey, string>>;
   /** What an open trade could be closed at. */
   now: number | null;
+  review: { verdict: Verdict; note: string; changed: boolean } | null;
   taken: { id: number; name: string; currency: string; state: TradeState; reason: string; units: number | null; profit: number | null }[];
 };
 type Tested = { wins: number; halves: number; losses: number; r: number };
 export type Backtest = { since: string; buy: Tested; sell: Tested };
-export type Strategy = { markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest>; }> };
+/** One sentence of the rules. The last change marks what it added, and keeps what it replaced. */
+export type StrategyLine = { section: string; text: string; fresh: boolean; removed: boolean };
+export type Strategy = { changed_at: string; tested_at: string; lines: StrategyLine[]; markets: Market[]; sessions: Record<SessionKey, { live: Count[]; total: Count; backtest: Record<string, Backtest>; }> };
 
 /** One group of signals on the Dashboard. The four parts add up to its signals. */
 export type Stat = {
@@ -130,13 +186,15 @@ export type Results = {
   boxes: Stat[];
   held: Stat[];
   days: Stat[];
-  /** The days are weeks, by their Monday. */
-  weeks: boolean;
+  /** What the days are. Weeks are named by their Monday, months by their first day. */
+  step: "day" | "week" | "month";
   found: Stat[];
   best: Standing[];
   worst: Standing[];
 };
-export type ResultFilters = { days: number; session: SessionKey | ""; side: "" | "buy" | "sell"; kind: "" | "share" | "other" };
+export type ResultFilters = { days: number; session: SessionKey | ""; side: "" | "buy" | "sell"; kind: "" | MarketGroup };
+/** Older prices: all, or those before and since September 2025, when the candles of IC Markets for currencies begin. */
+export type BacktestPeriod = "" | "old" | "new";
 
 export type AccountWanted = {
   name: string;
@@ -230,6 +288,7 @@ export type Trade = Market & {
   profit: number | null;
   now?: number;
   result: Result | null;
+  ended_by: Ending | null;
 };
 export type TradePage = { count: number; rows: Trade[] };
 
@@ -263,7 +322,18 @@ export function money(value: number | null, currency: string, signed = false) {
 export const priceOf = (value: number | null, { decimals }: { decimals: number }) =>
   value === null ? "–" : value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 export const tone = (value: number | null) => (!value ? "" : value > 0 ? "text-positive" : "text-destructive");
-export const RESULTS: Record<Result, string> = { win: "1.5R or more", half: "Only 1R", loss: "Stop", void: "Cancelled: share split" };
+/** How a trade ended, in words. */
+export const ENDINGS: Record<Ending, string> = {
+  stop: "Stop: a candle closed at the middle of the box or beyond",
+  emergency: "Emergency exit: the price touched 1.5R against the trade",
+  breakeven: "Breakeven: a candle closed at the entry or beyond",
+  trail: "3 ATR stop: a candle closed beyond it",
+  session: "End of the session",
+  split: "Share split",
+};
+/** The same for the chart, in one or two words. */
+export const SHORT_ENDINGS: Record<Ending, string> = { stop: "Stop", emergency: "Emergency exit", breakeven: "Breakeven", trail: "3 ATR stop", session: "Session end", split: "Split" };
+export const RESULTS: Record<Result, string> = { win: "1.5R or more", half: "Below 1.5R", loss: "Stop", void: "Cancelled: share split" };
 
 type Named = Pick<Market, "symbol" | "broker_symbol" | "kind">;
 

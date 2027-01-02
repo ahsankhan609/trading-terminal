@@ -3,17 +3,16 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
-from functools import cache
-from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import asyncpg
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from pydantic import BaseModel, Field, StringConstraints
 
-from . import orb_results, paper
+from . import backtests, orb_results, paper
 from .database import Database
 from .orb import SESSIONS, STEP, WON, Rules, session
+from .review_page import SAME
 from .trading import Trading, looks_at
 
 PAGE = 100
@@ -21,6 +20,11 @@ MOST_CANDLES = 1500  # of the chart of one signal. A longer trade gets longer ca
 MINUTES = 5, 15, 60, 240, 1440
 AFTER = timedelta(hours=1)  # shown after it was closed
 MOST_POINTS = 1500  # of the curve of an account
+
+# Which instruments the Dashboard shows, and from when its older prices are.
+Group = Literal["", "share", "fx", "other"]
+Period = Literal["", "old", "new"]  # all, and those before and since September 2025
+GROUP = "CASE WHEN m.kind IN ('share', 'fx') THEN m.kind ELSE 'other' END"
 
 Session = Literal["asia", "london", "new-york"]
 Text = StringConstraints(strip_whitespace=True)
@@ -42,6 +46,7 @@ class Row(BaseModel):
     skipped: str | None  # the accounts that did not trade it, each with its reason
     entry: float
     stop: float
+    emergency: float  # where a touch ends it at once
     target: float
     box_high: float
     box_low: float
@@ -52,7 +57,9 @@ class Row(BaseModel):
     closed_at: datetime | None
     exit: float | None
     result: str | None
+    ended_by: str | None
     r: float | None
+    doubts: list[str]  # why a trade that ended deserves a second look
 
 
 class Count(BaseModel):
@@ -98,6 +105,7 @@ class SignalOpened(BaseModel):
     opens: dict[str, datetime]  # when the sessions of these signals opened
     now: float | None  # what an open trade could be closed at
     taken: list[dict[str, Any]]
+    review: dict[str, Any] | None  # what the user decided about it, and if that was of this result
 
 
 class Settings(BaseModel):
@@ -134,16 +142,11 @@ class Account(Wanted):
     win_rate: float | None
 
 
-@cache
-def backtest() -> dict[str, Any]:
-    """How the rules did on older prices, by session: research/orb/backtest.py, not live."""
-    return json.loads(Path(__file__).with_name("orb_backtest.json").read_text(encoding="utf-8"))
-
-
 SIGNALS = (
     "SELECT s.id, s.session, m.symbol, m.broker_symbol, m.name, m.kind, m.decimals, s.number,"
-    " s.side, s.at, s.late, s.entry, s.stop, s.target, s.box_high, s.box_low, s.moved_at,"
-    " s.half, s.ran_at, s.trail, s.closed_at, s.exit, s.result, s.r,"
+    " s.side, s.at, s.late, s.entry, s.stop, s.emergency, s.target, s.box_high, s.box_low,"
+    " s.moved_at, s.half, s.ran_at, s.trail, s.closed_at, s.exit, s.result, s.ended_by, s.r,"
+    " coalesce(s.doubts, '{}') AS doubts,"
     " (SELECT string_agg(a.name || ': ' || t.reason, E'\\n' ORDER BY a.id) FROM paper_trades t"
     " JOIN paper_accounts a ON a.id = t.account_id"
     " WHERE t.signal_id = s.id AND t.state = 'skipped') AS skipped"
@@ -189,7 +192,8 @@ async def trades_of(
         " s.moved_at, s.spread, s.entry, t.state, t.reason, t.units, t.price, t.rate, t.risked,"
         " t.commission, t.nights, t.closed_at, t.exit, t.profit, t.balance,"
         " s.ran_at, s.trail, t.half_at, t.half_units, t.half_exit, t.half_profit,"
-        " CASE WHEN t.state = 'closed' THEN s.result END AS result"
+        " CASE WHEN t.state = 'closed' THEN s.result END AS result,"
+        " CASE WHEN t.state = 'closed' THEN s.ended_by END AS ended_by"
         " FROM paper_trades t JOIN signals s ON s.id = t.signal_id"
         " JOIN trade_markets m ON m.id = s.market_id WHERE t.account_id = $1"
         " AND t.state = ANY($2) ORDER BY s.at, s.id",
@@ -366,6 +370,13 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             " WHERE t.signal_id = $1 ORDER BY a.id",
             id,
         )
+        review = await db.fetchrow(
+            "SELECT v.verdict, v.note, abs(v.r - s.r) > $2 OR v.ended_by <> s.ended_by AS changed"
+            " FROM trade_reviews v JOIN signals s USING (market_id, session, at)"
+            " WHERE v.strategy = 'orb' AND s.id = $1 AND s.closed_at IS NOT NULL",
+            id,
+            SAME,
+        )
         return SignalOpened(
             row=Row(**row),
             candles=[tuple(c) for c in candles],
@@ -373,6 +384,7 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             opens={key: opens for key, (opens, _) in hours.items()},
             now=now,
             taken=[dict(t) for t in taken],
+            review=dict(review) if review else None,
         )
 
     @app.get("/strategies/orb")
@@ -382,13 +394,27 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             f" WHERE kind <> 'rate' ORDER BY {MARKET_ORDER}"
         )
         live = {key: await counts(database.pool, rules) for key, rules in SESSIONS.items()}
+        changed_at = await database.pool.fetchval(
+            "SELECT changed_at FROM strategies WHERE key = 'orb'"
+        )
+        # What the last change replaced is shown too, above what came in its place.
+        lines = await database.pool.fetch(
+            "SELECT section, text, added_at IS NOT DISTINCT FROM $1 AS fresh,"
+            " removed_at IS NOT NULL AS removed FROM strategy_lines WHERE strategy = 'orb'"
+            " AND (removed_at IS NULL OR removed_at = $1) ORDER BY position, removed DESC, id",
+            changed_at,
+        )
+        tested = json.loads(await backtests.results(database.pool, backtests.BY_MARKET))
         return {
+            "changed_at": changed_at,
+            "tested_at": await backtests.refresh(database.pool),
+            "lines": [dict(line) for line in lines],
             "markets": [dict(n) for n in names],
             "sessions": {
                 key: {
                     "live": found,
                     "total": total(found),
-                    "backtest": backtest()[key],
+                    "backtest": tested[key],
                 }
                 for key, found in live.items()
             },
@@ -399,9 +425,9 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         days: Annotated[int, Query(ge=0, le=3650)] = 0,  # 0: all
         session: Literal["", "asia", "london", "new-york"] = "",
         side: Literal["", "buy", "sell"] = "",
-        kind: Literal["", "share", "other"] = "",
+        kind: Group = "",
     ) -> orb_results.Results:
-        """Everything that the Dashboard draws."""
+        """Everything that the Dashboard draws of the live signals."""
         rows = await database.pool.fetch(
             "SELECT m.symbol, m.name, s.session, s.day, s.number, s.side, s.at, s.closed_at,"  # noqa: S608
             f" s.result, s.r, s.late, {WAS_SKIPPED} AS skipped,"
@@ -409,15 +435,15 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
             " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
             " WHERE ($1 = 0 OR s.at >= now() - make_interval(days => $1))"
             " AND ($2 = '' OR s.session = $2) AND ($3 = 0 OR s.side = $3)"
-            " AND ($4 = '' OR (m.kind = 'share') = ($4 = 'share')) ORDER BY s.at, s.id",
+            f" AND ($4 = '' OR {GROUP} = $4) ORDER BY s.at, s.id",
             days,
             session,
             {"": 0, "buy": 1, "sell": -1}[side],
             kind,
         )
         known = await database.pool.fetch(
-            "SELECT symbol FROM trade_markets WHERE kind <> 'rate'"
-            " AND ($1 = '' OR (kind = 'share') = ($1 = 'share'))",
+            "SELECT symbol FROM trade_markets m WHERE kind <> 'rate'"  # noqa: S608
+            f" AND ($1 = '' OR {GROUP} = $1)",
             kind,
         )
         markets = {
@@ -425,6 +451,17 @@ def add_routes(app: FastAPI, database: Database, trading: Trading) -> None:
         }
         signals = [orb_results.Signal(**r) for r in rows]
         return await asyncio.to_thread(orb_results.results, signals, markets)
+
+    @app.get("/strategies/orb/backtest", response_model=orb_results.Results)
+    async def strategy_backtest(
+        period: Period = "",
+        session: Literal["", "asia", "london", "new-york"] = "",
+        side: Literal["", "buy", "sell"] = "",
+        kind: Group = "",
+    ) -> Response:
+        """The same of the trades on older prices."""
+        text = await backtests.results(database.pool, "|".join((period, session, side, kind)))
+        return Response(text, media_type="application/json")
 
     @app.get("/paper")
     async def list_accounts() -> list[Account]:

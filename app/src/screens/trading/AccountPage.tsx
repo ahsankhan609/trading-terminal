@@ -56,7 +56,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
   const open = account.equity - account.balance;
   const details: [string, ReactNode][] = [
     ["Trades won, lost", `${score.wins}, ${score.losses}`],
-    ["Won with 1R only", score.halves],
+    ["Won below 1.5R", score.halves],
     ["Average win", cash(facts.average_win, true)],
     ["Average loss", cash(facts.average_loss, true)],
     ["Best trade", cash(facts.best, true)],
@@ -76,7 +76,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
     ["Sessions of ORB", account.sessions.map((key) => SESSIONS[key].name).join(", ")],
     ["Instruments", account.markets.join(", ") || "All"],
     ["Risk of a trade", percent(account.risk, 2)],
-    ["Limit for all open trades", percent(account.most_risk, 1)],
+    ["Limit for all open trades", account.most_risk >= 1 ? "None" : percent(account.most_risk, 1)],
     ["Commission, buying and selling", `${account.commission_buy} and ${account.commission_sell} ${{ order: `${account.currency} an order`, unit: `${account.currency} a unit`, percent: "%" }[account.commission]}`],
     ["Slippage", account.slippage ? `${percent(account.slippage)} of the spread` : "None"],
     ["Overnight costs", account.nights ? "Yes" : "No"],
@@ -112,7 +112,7 @@ export function AccountPage({ id, onBack, onCopy, onSignal, version, instruments
         <Tile name="Profit factor">{score.profit_factor?.toFixed(2) ?? "–"}</Tile>
         <Tile name="Average trade" className={tone(score.r)}>{rText(score.r)}</Tile>
         <Tile name="Deepest fall">{percent(facts.drawdown_part, 2)}</Tile>
-        <Tile name="Open risk">{percent(account.balance > 0 ? account.open_risk / account.balance : null, 2)} of {percent(account.most_risk, 1)}</Tile>
+        <Tile name="Open risk">{percent(account.balance > 0 ? account.open_risk / account.balance : null, 2)}{account.most_risk < 1 && ` of ${percent(account.most_risk, 1)}`}</Tile>
         <Tile name="Leverage used">{account.leverage.toFixed(1)}×</Tile>
       </div>
       <section className="surface p-4">
@@ -251,7 +251,7 @@ function Trades({ id, account, version, onSignal, instruments, timezone }: Trade
             <>
               <td className={CELL}>{t.half_exit !== null && <span className="relative z-10 text-muted-foreground" title={`${t.half_units?.toLocaleString("en-US")} units were closed at 1R`}>{priceOf(t.half_exit, t)}, </span>}{priceOf(t.exit, t)}</td>
               <td className={CELL}>{t.closed_at && formatShort(t.closed_at, timezone)}</td>
-              <td className={CELL}><Outcome row={{ result: t.result, r: t.risked ? (t.profit ?? 0) / t.risked : null, late: false, skipped: null, moved_at: t.moved_at, ran_at: t.ran_at }} /></td>
+              <td className={CELL}><Outcome row={{ result: t.result, ended_by: t.ended_by, r: t.risked ? (t.profit ?? 0) / t.risked : null, late: false, skipped: null, moved_at: t.moved_at, ran_at: t.ran_at }} /></td>
               <td className={CELL}>{cash((t.commission ?? 0) + (t.nights ?? 0))}</td>
             </>
           )}

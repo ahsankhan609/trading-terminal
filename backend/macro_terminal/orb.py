@@ -2,15 +2,20 @@
 
 The box is the high and low of the first 30 minutes of the American session. A 5-minute candle that
 closes outside of it is a signal. The stop is the middle of the box. When the price has gone as far
-as the risk (1R), a half is closed there, which makes it a won trade, and the stop of the rest goes
-to the entry. From 1.5R on a second stop follows the best price at a distance of three usual
-candles: a candle that closes beyond it ends the trade, a touch does not. The rest is also closed
-when the session ends. When 1.5R comes after the session, that is the end of the next one. A second
-signal needs a close back inside the box, or on its other side, before the first one has reached
-1.5R.
+as the risk (1R), a half is closed there, and the stop of the rest goes to the entry. From 1.5R on
+that stop follows the best price at a distance of three usual candles, but never back beyond the
+entry. All these stops work by close: only a candle that closes at the stop or beyond it ends the
+trade, at the price of that close, and a touch does not. So a loss is usually larger than the risk.
+An emergency stop limits it: a touch of 1.5 times the risk against the trade ends it at once.
+What counts is the price on the chart, also for a sell, and where the stop was before the candle
+moved it. 1R and 1.5R are reached by a touch. The rest is also closed when the session ends. When
+1.5R comes after the session, that is the end of the next one. A share is never kept over a night:
+all that is left of it is closed when the session of its signal ends. A second signal needs a close
+back inside the box, or on its other side, before the first one has reached 1.5R.
 
-The same is traded in two other sessions: on gold in the first 30 minutes of the Asian one, and on
-six markets in those of London. Both have any number of signals in a session, also after a 1.5R.
+The same is traded in two other sessions: on gold and ten currency pairs in the first 30 minutes of
+the Asian one, and on these and five other markets in those of London. Both have any number of
+signals in a session, also after a 1.5R.
 """
 
 from collections import deque
@@ -25,9 +30,16 @@ from .candles import NEW_YORK
 STEP = timedelta(minutes=5)
 BOX_CANDLES = 6
 TARGET = 1.5
+EMERGENCY = 1.5  # risks against the trade, where a touch ends it
 TRAIL = 3  # usual candles between the best price and the stop that follows it
 RANGE_CANDLES = 14  # that the usual one is the average of
 WON = "win", "half"  # the results that count as won
+
+
+CURRENCIES = (
+    *("EURUSD", "GBPUSD", "AUDUSD", "USDCHF", "USDCAD"),
+    *("EURJPY", "GBPJPY", "AUDJPY", "CHFJPY", "CADJPY"),
+)
 
 
 class Rules(NamedTuple):
@@ -66,7 +78,7 @@ ORB_ASIA = Rules(
     time(15, 25),
     time(15, 30),
     None,
-    ("GOLD",),
+    ("GOLD", *CURRENCIES),
     share_days=False,
 )
 ORB_LONDON = Rules(
@@ -78,7 +90,7 @@ ORB_LONDON = Rules(
     time(15, 55),
     time(16),
     None,
-    ("US100", "US500", "GOLD", "SILVER", "WTI", "BRENT"),
+    ("US100", "US500", "GOLD", "SILVER", "WTI", "BRENT", *CURRENCIES),
     share_days=False,
 )
 SESSIONS = {rules.key: rules for rules in (ORB_ASIA, ORB_LONDON, ORB_NEW_YORK)}
@@ -112,10 +124,13 @@ class State(NamedTuple):
     half: float | None = None  # what that half was closed at
     closed_at: datetime | None = None
     exit: float | None = None
-    result: str | None = None  # win: 1.5R was reached, half: only 1R, loss or void
+    result: str | None = None  # win: 1.5R was reached, half: less, loss (also 0R) or void
     r: float | None = None  # of both halves together
     ran_at: datetime | None = None  # when the stop began to follow the price
-    trail: float | None = None  # and where it is. Only a close beyond it counts
+    trail: float | None = None  # where it is for the next candle, or was for the one that ended it
+    # stop: the middle of the box, emergency, breakeven: the entry, trail: 3 ATR, session: its end,
+    # or split: of the share
+    ended_by: str | None = None
 
 
 def session(day: date, rules: Rules = ORB_NEW_YORK) -> tuple[datetime, datetime]:
@@ -140,55 +155,62 @@ def follow(
     state: State,
     ends: Callable[[datetime], datetime],
     before: Sequence[Bar] = (),
+    *,
+    day_only: bool = False,
 ) -> State:
-    """Go on with an open signal. A candle that reaches both stop and target counts as the stop.
+    """Go on with an open signal. In one candle the emergency stop counts first, then 1R and 1.5R,
+    and the close last.
 
     `ends` gives the first end of its session after a time, and `before` are the candles just before
     these. A trade whose stop follows the price already cannot be continued: begin again at the
-    signal.
+    signal. `day_only` closes it with the session of its signal, as the rules want for shares.
     """
     side, entry, target = signal.side, signal.entry, signal.target
     risk = (entry - signal.stop) * side
     one = entry + side * risk
     moved, half = state.moved_at, state.half
-    stop = entry if moved else signal.stop
-    ran = until = None
-    top = trail = entry
+    ran = None
+    until = ends(signal.at) if day_only else None
+    top = trail = entry  # the stop of the rest, once a half was closed
     seen = deque(before, RANGE_CANDLES + 1)
     better, worse = (max, min) if side > 0 else (min, max)
+    emergency = entry - side * EMERGENCY * risk
 
-    def closed(bar: Bar, price: float) -> State:
+    def closed(bar: Bar, price: float, by: str) -> State:
         r = (price - entry) * side / risk
         if half is not None:
             r = (r + (half - entry) * side / risk) / 2
-        # A jump of the price far beyond the entry can still take more than the first half earned.
-        result = "win" if ran and r > 0 else "half" if r > 0 else "loss"
-        return State(moved, half, bar.ts + STEP, price, result, r, ran, trail if ran else None)
+        # A rest that closed at the middle of the box or beyond takes all that the half earned.
+        result = "loss" if r < 1e-9 else "win" if ran else "half"
+        last = trail if ran else None
+        return State(moved, half, bar.ts + STEP, price, result, r, ran, last, by)
 
     for bar in bars:
         seen.append(bar)
         extra = 0.0 if side > 0 else bar.spread  # a sell is closed at the price to buy
         opened, high, low, close = (p + extra for p in bar[1:5])
-        worst, best = (low, high) if side > 0 else (high, low)
+        best = high if side > 0 else low
         if until and bar.ts >= until:  # the last candles of the session are missing
-            return closed(bar, opened)
-        if (worst - stop) * side <= 0:
-            return closed(bar, worse(opened, stop))
-        first = moved is None and (best - entry) * side >= risk * (1 - 1e-9)
-        if first:
-            moved, stop = bar.ts + STEP, entry
-            half = better(opened, one)
+            if day_only and len(seen) > 1:  # never at the prices of the next day
+                last = seen[-2]
+                price = last.close + (0.0 if side > 0 else last.spread)
+                return closed(last._replace(ts=until - STEP), price, "session")
+            return closed(bar, opened, "session")
+        if ((bar.low if side > 0 else bar.high) - emergency) * side <= 0:
+            return closed(bar, worse(bar.open, emergency) + extra, "emergency")
+        if moved is None and (best - entry) * side >= risk * (1 - 1e-9):
+            moved, half = bar.ts + STEP, better(opened, one)
         if ran is None and (best - target) * side >= 0:
-            ran, until = bar.ts + STEP, ends(bar.ts)
-        if first and (close - entry) * side <= 0:
-            return closed(bar, entry)
-        if until:
-            if bar.ts + STEP >= until:
-                return closed(bar, close)
-            top = better(top, best)
+            ran, until = bar.ts + STEP, until or ends(bar.ts)
+        # On the prices of the chart, without the spread of a sell, and before the stop moves on.
+        if (bar.close - (trail if moved else signal.stop)) * side <= 0:
+            by = "stop" if not moved else "breakeven" if trail == entry else "trail"
+            return closed(bar, close, by)
+        if until and bar.ts + STEP >= until:
+            return closed(bar, close, "session")
+        if ran:
+            top = better(top, bar.high if side > 0 else bar.low)
             trail = better(trail, top - side * TRAIL * usual_range(tuple(seen)))
-            if (close - trail) * side <= 0:
-                return closed(bar, close)
     return State(moved, half, ran_at=ran, trail=trail if ran else None)
 
 

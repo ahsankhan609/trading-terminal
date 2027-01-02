@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { api, type Instrument } from "@/lib/api";
 import { formatShort } from "@/lib/time";
 import { useState } from "react";
-import { money, oneR, percent, priceOf, rateOf, SESSION_KEYS, type SessionKey, SESSIONS, type SignalRow, tone, usePolled } from "@/lib/trading";
+import { DOUBTS, ENDINGS, money, oneR, percent, priceOf, rateOf, SESSION_KEYS, type SessionKey, SESSIONS, type SignalRow, tone, usePolled } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD, Segments } from "@/screens/macro/parts";
 import { MarketName, nth, Outcome, Problem, SessionMark, SideMark } from "./parts";
 import { SignalChart } from "./charts";
+import { Judge } from "./Judge";
 
 type Props = { id: number; back: string; onBack: () => void; onSignal: (id: number) => void; version: number | undefined; onAccount: (id: number) => void; instruments: Instrument[]; timezone: string };
 
@@ -21,7 +22,8 @@ export function OpenedSignalPage({ id, back, onBack, onSignal, version, onAccoun
   const facts: [string, string][] = [
     ["Signal", formatShort(row.at, timezone)],
     ["Entry", priceOf(row.entry, row)],
-    ["Stop: middle of the box", priceOf(row.stop, row)],
+    ["Stop: middle of the box, by close", priceOf(row.stop, row)],
+    ["Emergency stop, by touch", priceOf(row.emergency, row)],
     ["1R: a half is closed", priceOf(oneR(row), row)],
     ["1.5R: the stop begins to follow", priceOf(row.target, row)],
     ["Box", `${priceOf(row.box_low, row)} to ${priceOf(row.box_high, row)}`],
@@ -30,6 +32,8 @@ export function OpenedSignalPage({ id, back, onBack, onSignal, version, onAccoun
     ["1.5R reached", row.ran_at ? formatShort(row.ran_at, timezone) : "–"],
     ...(row.trail === null ? [] : [[row.closed_at ? "Last 3 ATR stop, by close" : "3 ATR stop now, by close", priceOf(row.trail, row)] as [string, string]]),
     [row.moved_at ? "Rest closed" : "Closed", row.closed_at ? `${formatShort(row.closed_at, timezone)} at ${priceOf(row.exit, row)}` : "–"],
+    ...(row.ended_by === null ? [] : [["Why it ended", ENDINGS[row.ended_by]] as [string, string]]),
+    ...(row.doubts.length ? [["Worth a check", row.doubts.map((d) => DOUBTS[d].name).join(", ")] as [string, string]] : []),
   ];
   return (
     <div className="space-y-2">
@@ -56,6 +60,12 @@ export function OpenedSignalPage({ id, back, onBack, onSignal, version, onAccoun
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
             {facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-muted-foreground">{name}</dt><dd>{value}</dd></div>)}
           </dl>
+          {row.ended_by && (
+            <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
+              {row.doubts.map((d) => <p key={d} className="max-w-[70ch] text-muted-foreground"><span className="text-foreground">{DOUBTS[d].name}:</span> {DOUBTS[d].about}</p>)}
+              <Judge key={row.id} trade={{ source: "live", symbol: row.symbol, session: row.session, at: row.at }} verdict={data.review?.changed ? null : data.review?.verdict ?? null} note={data.review?.note ?? ""} changed={data.review?.changed ?? false} />
+            </div>
+          )}
         </section>
         <section className="surface p-4">
           <h3 className="mb-2 font-semibold">Your accounts</h3>

@@ -10,5 +10,8 @@
 !backend/pyproject.toml
 !backend/uv.lock
 !backend/macro_terminal
+!engine/Cargo.toml
+!engine/Cargo.lock
+!engine/src
 !docker-compose.yml
 **/__pycache__

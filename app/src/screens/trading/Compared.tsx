@@ -1,4 +1,4 @@
-import { type Backtest, type Count, percent, rText, SESSION_KEYS, SESSIONS, type Strategy, tone, winRate } from "@/lib/trading";
+import { type Backtest, type Count, GROUP_KEYS, groupOf, GROUPS, percent, rText, SESSION_KEYS, SESSIONS, type Strategy, tone, winRate } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 import { CELL, HEAD } from "@/screens/macro/parts";
 
@@ -25,22 +25,22 @@ function Figures({ n, rate, average }: { n: number; rate: number | null; average
   );
 }
 
-/** The sessions side by side, live and on older prices. Shares are apart: they are many, and did worse. */
+/** The sessions side by side, live and on older prices, with a row for each group of instruments. */
 export function Compared({ data }: { data: Strategy }) {
   const kinds = new Map(data.markets.map((m) => [m.symbol, m.kind]));
   const rows = SESSION_KEYS.flatMap((key) => {
     const { live, backtest } = data.sessions[key];
-    return [false, true].map((share) => {
-      const mine = (symbol: string) => (kinds.get(symbol) === "share") === share;
+    return GROUP_KEYS.map((group) => {
+      const mine = (symbol: string) => groupOf(kinds.get(symbol)) === group;
       const tests = (all: Record<string, Backtest>) => Object.entries(all).filter(([symbol]) => mine(symbol)).map(([, test]) => test);
-      return { key, share, live: live.filter((c) => mine(c.symbol)), backtest: tests(backtest) };
+      return { key, group, live: live.filter((c) => mine(c.symbol)), backtest: tests(backtest) };
     }).filter((row) => row.live.length);
   });
   return (
     <section className="surface py-3">
       <h2 className="px-4 font-semibold">The three sessions: live and on older prices</h2>
       <p className="mb-2 max-w-[90ch] px-4 text-muted-foreground">
-        The backtest is the same rules on older prices, after the spread, a commission and the nights. Live is after the spread, and still has too few days to say more than the backtest does.
+        The backtest is the same rules on older prices, after the spread, the nights and a commission (none for Forex). Forex goes back to 2012, the others for 1 to 4 years. Live is after the spread, and still has too few days to say more than the backtest does.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full">
@@ -55,14 +55,14 @@ export function Compared({ data }: { data: Strategy }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map(({ key, share, live, backtest }) => {
+            {rows.map(({ key, group, live, backtest }) => {
               const { name, place, box, signals, entries, markets } = SESSIONS[key];
               const [won, lost] = [sum(live, (c) => c.buys_won + c.sells_won), sum(live, (c) => c.buys_lost + c.sells_lost)];
               return (
-                <tr key={`${key} ${share}`} className="border-t border-border/60">
+                <tr key={`${key} ${group}`} className="border-t border-border/60">
                   <td className={cn(CELL, "font-semibold")}>{name}</td>
                   <td className={CELL}>{box} <span className="text-muted-foreground">{place}</span><br />{signals}</td>
-                  <td className={cn(CELL, "whitespace-normal")}>{share ? `${live.length} shares` : key === "new-york" ? "Indices, metals and oil" : markets}<br /><span className="text-muted-foreground">Entries: {entries.toLowerCase()}</span></td>
+                  <td className={cn(CELL, "whitespace-normal")}>{group === "share" ? `${live.length} shares` : group === "fx" ? `${GROUPS.fx}: ${live.length} pairs` : key === "new-york" ? GROUPS.other : markets}<br /><span className="text-muted-foreground">Entries: {entries.toLowerCase()}</span></td>
                   <Figures n={sum(live, (c) => c.buys + c.sells)} rate={winRate(won, lost)} average={mean(sum(live, (c) => c.r), won + lost)} />
                   <Together tests={backtest} />
                 </tr>

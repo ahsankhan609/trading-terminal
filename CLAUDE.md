@@ -13,6 +13,7 @@ Personal Windows 11 trading terminal. Read `README.md` first for the layout, roa
 ## Checks
 
 - Backend, from `backend/`: `uv run ruff check .`, `uv run ruff format .`, `uv run pytest` (needs the Docker database; tests use their own throwaway databases).
+- ORB engine, from `engine/`: `cargo build --release`. `tests/test_orb_engine.py` compares it with `orb.py`: change a rule in both, then run `research/orb/backtest.py` and `store.py` again.
 - Interface, from `app/`: `pnpm build`.
 - Desktop app, from `app/`: `pnpm tauri build --no-bundle`. The running app locks its `.exe`, so close it first.
 

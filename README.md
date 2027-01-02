@@ -63,7 +63,7 @@ Following gold, oil, indices, currencies and shares usually takes a charting sit
 
 ### Signals and paper trading (trial)
 
-- Live signals of the Opening Range Breakout on 127 instruments, each on a chart with its box, entry, stop and target, a page with the exact rules, and a dashboard of all results.
+- Live signals of the Opening Range Breakout on 137 instruments, among them ten currency pairs, each on a chart with its box, entry, stop and target, a page with the exact rules, and a dashboard of all results, live and on older prices.
 - Accounts with play money trade them by themselves, with the instruments and costs you choose. Nothing is ever sent to a broker.
 - Each account shows its balance and equity, deepest fall, results by month, instrument, weekday and hour, and every trade.
 - **Honest result so far:** on older prices the strategy ended close to zero after costs. [More](docs/DATA.md#signals-and-paper-accounts)
@@ -204,6 +204,7 @@ The limit that Docker shows (half of the memory of the computer) is what it may 
 | `app/src` | Interface: React, TypeScript, Tailwind, shadcn/ui conventions |
 | `app/src-tauri` | Desktop shell in Rust: opens the window and starts the backend |
 | `backend/macro_terminal` | Python backend (FastAPI) |
+| `engine` | The ORB engine in Rust: signals, exits, and which trades to check. `orb.py` explains the rules and holds their numbers |
 | `backend/macro_terminal/migrations` | Database schema, applied automatically at startup |
 | `research` | Programs, rules and results of the tests behind the signals and the prediction line, without prices |
 | `docs` | The set-up guide, the data and its limits, how the predictions work, and pictures |

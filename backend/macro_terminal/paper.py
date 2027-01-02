@@ -1,7 +1,7 @@
 """Paper accounts: which signals they take, how large, what it costs, and how they did.
 
-An account risks a part of its balance on each trade. All money is in the currency of the account;
-the instruments are priced in dollars.
+An account risks a part of its balance on each trade. All money is in the currency of the account.
+The instruments are priced in dollars, or in the second currency of a pair such as USDJPY.
 """
 
 import math
@@ -64,7 +64,15 @@ def size(risked: float, distance: float, step: float) -> float:
     return round(math.floor(risked / distance / step + 1e-9) * step, 8)
 
 
-async def _rate(conn: asyncpg.Connection, currency: str, at: datetime) -> float | None:
+async def _rate(conn: asyncpg.Connection, quote: str, currency: str, at: datetime) -> float | None:
+    """What one unit of the instrument's currency was worth in that of the account."""
+    if quote == currency:
+        return 1.0
+    quotes, units = await _dollar(conn, quote, at), await _dollar(conn, currency, at)
+    return units / quotes if quotes and units else None
+
+
+async def _dollar(conn: asyncpg.Connection, currency: str, at: datetime) -> float | None:
     """What a dollar was worth."""
     if currency == "USD":
         return 1.0
@@ -99,7 +107,7 @@ async def _settle(conn: asyncpg.Connection, account: asyncpg.Record) -> bool:
         )
     )
     rows = await conn.fetch(
-        "SELECT s.*, m.night_buy, m.night_sell, m.unit_step, t.state, t.units, t.price,"
+        "SELECT s.*, m.night_buy, m.night_sell, m.unit_step, m.quote, t.state, t.units, t.price,"
         " t.rate, t.risked, t.half_at, t.half_units, t.half_paid, t.half_profit"
         " FROM signals s JOIN trade_markets m ON m.id = s.market_id"
         " LEFT JOIN paper_trades t ON t.signal_id = s.id AND t.account_id = $1"
@@ -133,7 +141,7 @@ async def _settle(conn: asyncpg.Connection, account: asyncpg.Record) -> bool:
                 opened[id] = taken
             changed = True
         elif trade := opened.get(id):
-            rate = await _rate(conn, account["currency"], at) or trade["rate"]
+            rate = await _rate(conn, row["quote"], account["currency"], at) or trade["rate"]
             if kind == 0:
                 balance += await _close_half(conn, account, costs, trade, rate)
             else:
@@ -163,8 +171,10 @@ async def _open(
 
     if signal["late"]:
         return await leave("missed", "The app was not running or had no prices.")
-    if (rate := await _rate(conn, account["currency"], signal["at"])) is None:
-        return await leave("skipped", f"There was no exchange rate for {account['currency']}.")
+    rate = await _rate(conn, signal["quote"], account["currency"], signal["at"])
+    if rate is None:
+        pair = f"{signal['quote']} to {account['currency']}"
+        return await leave("skipped", f"There was no exchange rate from {pair}.")
     price = filled(signal["entry"], signal["side"], signal["spread"], costs)
     wanted = max(balance, 0) * account["risk"]
     # From the price that was paid, so that slippage does not make the loss larger than planned.

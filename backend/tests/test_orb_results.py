@@ -109,8 +109,18 @@ def test_many_days_become_weeks():
     monday = date(2026, 3, 2)
     days = [monday + timedelta(days=n) for n in range(100) if n % 7 < 5]
     found = results([signal("half", day=d) for d in days], MARKETS)
-    assert found.weeks
+    assert found.step == "week"
     assert (found.days[0].name, found.days[0].signals) == ("2026-03-02", 5)
+
+
+def test_many_weeks_become_months_and_a_long_curve_gets_fewer_points():
+    first = date(2020, 1, 6)
+    days = [first + timedelta(days=7 * n) for n in range(300)]
+    found = results([signal("half", day=d) for d in days], MARKETS, points=50)
+    assert found.step == "month"
+    assert (found.days[0].name, found.days[0].signals) == ("2020-01-01", 4)
+    assert len(found.curve) <= 51
+    assert found.curve[-1][1] == found.total.r
 
 
 def test_only_groups_with_enough_trades_stand_out():

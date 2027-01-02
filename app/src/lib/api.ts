@@ -1,5 +1,5 @@
 import type { Calls, Contest, Goal, HistoryFilters, Kind, NewestPredictions, OpenedPrediction, Patterns, PredictionHistory, PredictionPath, Similar } from "@/lib/predictions";
-import type { Account, AccountWanted, Analysis as AccountAnalysis, OpenedSignal, ResultFilters, Results, SignalFilters, SignalPage, Strategy, TradePage } from "@/lib/trading";
+import type { Account, AccountWanted, Analysis as AccountAnalysis, BacktestPeriod, DoubtFilters, DoubtPage, OpenedSignal, ResultFilters, ReviewWanted, Results, SignalFilters, SignalPage, Strategy, TradePage } from "@/lib/trading";
 import type { Analysis, FigureDetails, How, Impacts, ListedReport, MacroPage, Point, PositionDetails, PricePart, Relations, Report, ReportProgress, Season } from "@/lib/macro";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
@@ -799,8 +799,12 @@ export const api = {
   savePredictionNote: (id: number, note: string) => request<void>("PUT", `/predictions/${id}/note`, { note }),
   signals: ({ symbol, session, side, result, skip }: SignalFilters) => request<SignalPage>("GET", `/signals?${new URLSearchParams({ symbol, session, side, result, skip: `${skip}` })}`),
   signal: (id: number) => request<OpenedSignal>("GET", `/signals/${id}`),
+  doubts: ({ source, doubt, state, symbol, skip }: DoubtFilters) => request<DoubtPage>("GET", `/strategies/orb/doubts?${new URLSearchParams({ source, doubt, state, symbol, skip: `${skip}` })}`),
+  reviewTrade: (wanted: ReviewWanted) => request<void>("PUT", "/strategies/orb/reviews", wanted),
   strategy: () => request<Strategy>("GET", "/strategies/orb"),
   strategyResults: ({ days, session, side, kind }: ResultFilters) => request<Results>("GET", `/strategies/orb/results?${new URLSearchParams({ days: `${days}`, session, side, kind })}`),
+  /** The same charts for the trades on older prices. */
+  strategyBacktest: ({ session, side, kind }: ResultFilters, period: BacktestPeriod) => request<Results>("GET", `/strategies/orb/backtest?${new URLSearchParams({ period, session, side, kind })}`),
   accounts: () => request<Account[]>("GET", "/paper"),
   account: (id: number) => request<AccountAnalysis>("GET", `/paper/${id}`),
   accountTrades: (id: number, state: "open" | "closed" | "left", skip: number) => request<TradePage>("GET", `/paper/${id}/trades?${new URLSearchParams({ state, skip: `${skip}` })}`),

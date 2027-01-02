@@ -1,20 +1,148 @@
-GOLD asia              1421 won 55.0% (1.5R 35.5%, only 1R 19.5%) +0.111R +- 0.032 | before   1421 won 55.0% +0.093R
-six markets asia       1421 won 55.0% (1.5R 35.5%, only 1R 19.5%) +0.111R +- 0.032 | before   1421 won 55.0% +0.093R
-US100 london           1962 won 49.6% (1.5R 34.6%, only 1R 15.0%) +0.019R +- 0.030 | before   1962 won 49.6% +0.021R
-US500 london           2022 won 44.0% (1.5R 30.0%, only 1R 14.0%) -0.125R +- 0.026 | before   2022 won 44.0% -0.117R
-GOLD london            2012 won 47.7% (1.5R 32.7%, only 1R 15.0%) -0.045R +- 0.027 | before   2012 won 47.7% -0.044R
-SILVER london          1970 won 44.3% (1.5R 30.1%, only 1R 14.2%) -0.127R +- 0.026 | before   1970 won 44.3% -0.122R
-WTI london             1765 won 47.9% (1.5R 33.1%, only 1R 14.7%) -0.013R +- 0.029 | before   1765 won 47.9% -0.012R
-BRENT london           1862 won 48.9% (1.5R 32.4%, only 1R 16.4%) -0.030R +- 0.027 | before   1862 won 48.9% -0.020R
-six markets london    11593 won 47.0% (1.5R 32.1%, only 1R 14.9%) -0.055R +- 0.011 | before  11593 won 47.0% -0.050R
-US100 new-york          597 won 51.1% (1.5R 37.0%, only 1R 14.1%) +0.028R +- 0.046 | before    597 won 51.1% +0.024R
-US500 new-york          614 won 52.4% (1.5R 35.7%, only 1R 16.8%) +0.052R +- 0.045 | before    615 won 52.5% +0.041R
-GOLD new-york           599 won 47.4% (1.5R 31.9%, only 1R 15.5%) -0.081R +- 0.044 | before    599 won 47.4% -0.075R
-SILVER new-york         604 won 47.5% (1.5R 33.8%, only 1R 13.7%) -0.059R +- 0.046 | before    604 won 47.5% -0.043R
-WTI new-york            620 won 51.0% (1.5R 35.8%, only 1R 15.2%) +0.013R +- 0.046 | before    620 won 51.0% +0.009R
-BRENT new-york          663 won 51.7% (1.5R 36.3%, only 1R 15.4%) +0.057R +- 0.047 | before    663 won 51.7% +0.052R
-six markets new-york   3697 won 50.2% (1.5R 35.1%, only 1R 15.1%) +0.003R +- 0.019 | before   3698 won 50.2% +0.002R
-shares new-york      112699 won 47.6% (1.5R 32.9%, only 1R 14.7%) -0.057R +- 0.004 | before 112699 won 47.6% -0.056R
-live symbols, day     23225 won 49.4% (1.5R 35.4%, only 1R 14.0%) -0.006R +- 0.009
-same days, as above   22842 won 49.6% (1.5R 35.4%, only 1R 14.2%) -0.008R +- 0.009
-only live symbols      1332 won 50.6% (1.5R 34.3%, only 1R 16.3%) +0.020R +- 0.036
+10 currency pairs, 9 signals without an end in the candles that were there
+GOLD asia                                1421 won 58.4% (1.5R 41.9%, only 1R 16.5%) +0.108R +- 0.036 | before   1421 won 58.4% +0.108R
+six markets asia                         1421 won 58.4% (1.5R 41.9%, only 1R 16.5%) +0.108R +- 0.036 | before   1421 won 58.4% +0.108R
+EURUSD asia 2012-2025                   14229 won 52.2% (1.5R 37.4%, only 1R 14.8%) -0.076R +- 0.011
+EURUSD asia .. FXCM spread              14229 won 51.2% (1.5R 36.5%, only 1R 14.7%) -0.107R +- 0.011
+EURUSD asia since Sep 2025               1369 won 54.8% (1.5R 41.2%, only 1R 13.6%) -0.007R +- 0.035
+EURUSD asia .. 7$ a lot                  1369 won 54.8% (1.5R 41.2%, only 1R 13.6%) -0.191R +- 0.035
+GBPUSD asia 2012-2025                   14959 won 49.5% (1.5R 35.3%, only 1R 14.1%) -0.146R +- 0.011
+GBPUSD asia .. FXCM spread              14959 won 47.5% (1.5R 33.8%, only 1R 13.8%) -0.208R +- 0.011
+GBPUSD asia since Sep 2025               1408 won 56.5% (1.5R 42.5%, only 1R 14.0%) +0.025R +- 0.035
+GBPUSD asia .. 7$ a lot                  1408 won 56.5% (1.5R 42.5%, only 1R 14.0%) -0.133R +- 0.035
+AUDUSD asia 2012-2025                   13445 won 53.1% (1.5R 39.4%, only 1R 13.6%) -0.022R +- 0.011
+AUDUSD asia .. FXCM spread              13445 won 52.1% (1.5R 38.3%, only 1R 13.8%) -0.059R +- 0.011
+AUDUSD asia since Sep 2025               1409 won 53.2% (1.5R 38.8%, only 1R 14.4%) +0.004R +- 0.035
+AUDUSD asia .. 7$ a lot                  1409 won 53.2% (1.5R 38.8%, only 1R 14.4%) -0.164R +- 0.035
+USDCHF asia 2012-2025                   14394 won 51.1% (1.5R 36.3%, only 1R 14.7%) -0.100R +- 0.011
+USDCHF asia .. FXCM spread              14394 won 47.4% (1.5R 33.8%, only 1R 13.6%) -0.206R +- 0.011
+USDCHF asia since Sep 2025               1343 won 53.1% (1.5R 39.3%, only 1R 13.8%) -0.011R +- 0.035
+USDCHF asia .. 7$ a lot                  1343 won 53.1% (1.5R 39.3%, only 1R 13.8%) -0.191R +- 0.036
+USDCAD asia 2012-2025                   14215 won 49.9% (1.5R 35.6%, only 1R 14.3%) -0.138R +- 0.011
+USDCAD asia .. FXCM spread              14215 won 48.1% (1.5R 34.2%, only 1R 13.9%) -0.195R +- 0.011
+USDCAD asia since Sep 2025               1330 won 54.8% (1.5R 40.8%, only 1R 14.0%) +0.033R +- 0.036
+USDCAD asia .. 7$ a lot                  1330 won 54.8% (1.5R 40.8%, only 1R 14.0%) -0.245R +- 0.036
+EURJPY asia 2012-2025                   13229 won 50.0% (1.5R 36.3%, only 1R 13.7%) -0.099R +- 0.012
+EURJPY asia .. FXCM spread              13229 won 51.2% (1.5R 36.7%, only 1R 14.4%) -0.068R +- 0.011
+EURJPY asia since Sep 2025               1331 won 55.1% (1.5R 39.8%, only 1R 15.3%) +0.089R +- 0.040
+EURJPY asia .. 7$ a lot                  1331 won 55.1% (1.5R 39.8%, only 1R 15.3%) -0.055R +- 0.040
+GBPJPY asia 2012-2025                   13779 won 50.2% (1.5R 36.8%, only 1R 13.5%) -0.087R +- 0.011
+GBPJPY asia .. FXCM spread              13779 won 49.9% (1.5R 36.5%, only 1R 13.5%) -0.101R +- 0.011
+GBPJPY asia since Sep 2025               1350 won 50.7% (1.5R 35.5%, only 1R 15.3%) -0.029R +- 0.038
+GBPJPY asia .. 7$ a lot                  1350 won 50.7% (1.5R 35.5%, only 1R 15.3%) -0.145R +- 0.038
+AUDJPY asia 2012-2025                   13205 won 51.4% (1.5R 38.0%, only 1R 13.4%) -0.049R +- 0.012
+AUDJPY asia .. FXCM spread              13205 won 50.9% (1.5R 37.6%, only 1R 13.3%) -0.065R +- 0.012
+AUDJPY asia since Sep 2025               1301 won 53.1% (1.5R 38.7%, only 1R 14.4%) +0.021R +- 0.038
+AUDJPY asia .. 7$ a lot                  1301 won 53.1% (1.5R 38.7%, only 1R 14.4%) -0.127R +- 0.038
+CHFJPY asia since Sep 2025               1313 won 51.3% (1.5R 39.3%, only 1R 12.0%) -0.018R +- 0.038
+CHFJPY asia .. 7$ a lot                  1313 won 51.3% (1.5R 39.3%, only 1R 12.0%) -0.144R +- 0.038
+CADJPY asia 2012-2025                   13180 won 52.0% (1.5R 37.9%, only 1R 14.1%) -0.043R +- 0.012
+CADJPY asia .. FXCM spread              13180 won 50.5% (1.5R 36.5%, only 1R 14.0%) -0.092R +- 0.012
+CADJPY asia since Sep 2025               1367 won 51.6% (1.5R 37.7%, only 1R 13.9%) +0.033R +- 0.039
+CADJPY asia .. 7$ a lot                  1367 won 51.6% (1.5R 37.7%, only 1R 13.9%) -0.176R +- 0.039
+ALL PAIRS asia 2012-2025               124635 won 51.0% (1.5R 37.0%, only 1R 14.0%) -0.086R +- 0.004
+ALL PAIRS asia .. FXCM spread          124635 won 49.8% (1.5R 35.9%, only 1R 13.9%) -0.124R +- 0.004
+ALL PAIRS asia since Sep 2025           13521 won 53.5% (1.5R 39.4%, only 1R 14.1%) +0.014R +- 0.012
+ALL PAIRS asia .. 7$ a lot              13521 won 53.5% (1.5R 39.4%, only 1R 14.1%) -0.157R +- 0.012
+US100 london                             1962 won 52.3% (1.5R 39.7%, only 1R 12.6%) +0.002R +- 0.035 | before   1962 won 52.3% +0.002R
+US500 london                             2022 won 50.2% (1.5R 37.4%, only 1R 12.8%) -0.106R +- 0.031 | before   2022 won 50.2% -0.106R
+GOLD london                              2012 won 51.5% (1.5R 38.5%, only 1R 13.0%) -0.053R +- 0.031 | before   2012 won 51.5% -0.053R
+SILVER london                            1970 won 49.0% (1.5R 36.3%, only 1R 12.6%) -0.144R +- 0.031 | before   1970 won 49.0% -0.144R
+WTI london                               1765 won 52.5% (1.5R 38.6%, only 1R 13.9%) -0.043R +- 0.032 | before   1765 won 52.5% -0.043R
+BRENT london                             1862 won 53.4% (1.5R 38.8%, only 1R 14.6%) -0.038R +- 0.031 | before   1862 won 53.4% -0.038R
+six markets london                      11593 won 51.4% (1.5R 38.2%, only 1R 13.2%) -0.064R +- 0.013 | before  11593 won 51.4% -0.064R
+EURUSD london 2012-2025                 16737 won 53.5% (1.5R 38.3%, only 1R 15.1%) -0.003R +- 0.010
+EURUSD london .. FXCM spread            16737 won 53.0% (1.5R 37.9%, only 1R 15.1%) -0.018R +- 0.010
+EURUSD london since Sep 2025             1735 won 54.6% (1.5R 37.9%, only 1R 16.7%) +0.010R +- 0.031
+EURUSD london .. 7$ a lot                1735 won 54.6% (1.5R 37.9%, only 1R 16.7%) -0.103R +- 0.031
+GBPUSD london 2012-2025                 16866 won 52.8% (1.5R 38.1%, only 1R 14.7%) -0.015R +- 0.010
+GBPUSD london .. FXCM spread            16866 won 52.0% (1.5R 37.5%, only 1R 14.5%) -0.041R +- 0.010
+GBPUSD london since Sep 2025             1652 won 52.2% (1.5R 36.8%, only 1R 15.4%) -0.056R +- 0.031
+GBPUSD london .. 7$ a lot                1652 won 52.2% (1.5R 36.8%, only 1R 15.4%) -0.141R +- 0.031
+AUDUSD london 2012-2025                 17289 won 53.2% (1.5R 38.0%, only 1R 15.2%) -0.024R +- 0.010
+AUDUSD london .. FXCM spread            17289 won 52.2% (1.5R 37.5%, only 1R 14.7%) -0.054R +- 0.010
+AUDUSD london since Sep 2025             1792 won 51.0% (1.5R 35.7%, only 1R 15.3%) -0.058R +- 0.033
+AUDUSD london .. 7$ a lot                1792 won 51.0% (1.5R 35.7%, only 1R 15.3%) -0.207R +- 0.033
+USDCHF london 2012-2025                 17237 won 52.7% (1.5R 38.0%, only 1R 14.6%) -0.030R +- 0.010
+USDCHF london .. FXCM spread            17237 won 51.6% (1.5R 37.1%, only 1R 14.5%) -0.072R +- 0.010
+USDCHF london since Sep 2025             1718 won 56.3% (1.5R 41.2%, only 1R 15.1%) +0.060R +- 0.033
+USDCHF london .. 7$ a lot                1718 won 56.3% (1.5R 41.2%, only 1R 15.1%) -0.053R +- 0.033
+USDCAD london 2012-2025                 19431 won 50.3% (1.5R 36.5%, only 1R 13.7%) -0.086R +- 0.010
+USDCAD london .. FXCM spread            19431 won 49.5% (1.5R 35.9%, only 1R 13.6%) -0.115R +- 0.010
+USDCAD london since Sep 2025             1817 won 52.7% (1.5R 38.4%, only 1R 14.4%) -0.024R +- 0.032
+USDCAD london .. 7$ a lot                1817 won 52.7% (1.5R 38.4%, only 1R 14.4%) -0.209R +- 0.032
+EURJPY london 2012-2025                 16102 won 51.2% (1.5R 36.8%, only 1R 14.3%) -0.065R +- 0.011
+EURJPY london .. FXCM spread            16102 won 52.1% (1.5R 37.3%, only 1R 14.8%) -0.041R +- 0.011
+EURJPY london since Sep 2025             1646 won 51.3% (1.5R 36.2%, only 1R 15.1%) -0.073R +- 0.031
+EURJPY london .. 7$ a lot                1646 won 51.3% (1.5R 36.2%, only 1R 15.1%) -0.183R +- 0.031
+GBPJPY london 2012-2025                 16202 won 51.7% (1.5R 37.7%, only 1R 14.0%) -0.051R +- 0.011
+GBPJPY london .. FXCM spread            16202 won 51.6% (1.5R 37.5%, only 1R 14.1%) -0.059R +- 0.011
+GBPJPY london since Sep 2025             1652 won 53.6% (1.5R 40.1%, only 1R 13.5%) +0.010R +- 0.033
+GBPJPY london .. 7$ a lot                1652 won 53.6% (1.5R 40.1%, only 1R 13.5%) -0.076R +- 0.033
+AUDJPY london 2012-2025                 16792 won 51.2% (1.5R 36.8%, only 1R 14.4%) -0.080R +- 0.010
+AUDJPY london .. FXCM spread            16792 won 50.9% (1.5R 36.3%, only 1R 14.6%) -0.094R +- 0.010
+AUDJPY london since Sep 2025             1671 won 53.1% (1.5R 39.6%, only 1R 13.5%) -0.038R +- 0.032
+AUDJPY london .. 7$ a lot                1671 won 53.1% (1.5R 39.6%, only 1R 13.5%) -0.182R +- 0.032
+CHFJPY london since Sep 2025             1632 won 52.6% (1.5R 38.3%, only 1R 14.3%) -0.035R +- 0.032
+CHFJPY london .. 7$ a lot                1632 won 52.6% (1.5R 38.3%, only 1R 14.3%) -0.127R +- 0.032
+CADJPY london 2012-2025                 17703 won 51.5% (1.5R 37.6%, only 1R 14.0%) -0.054R +- 0.010
+CADJPY london .. FXCM spread            17703 won 50.5% (1.5R 36.9%, only 1R 13.6%) -0.086R +- 0.010
+CADJPY london since Sep 2025             1679 won 50.9% (1.5R 37.5%, only 1R 13.3%) -0.050R +- 0.032
+CADJPY london .. 7$ a lot                1679 won 50.9% (1.5R 37.5%, only 1R 13.3%) -0.230R +- 0.033
+ALL PAIRS london 2012-2025             154359 won 52.0% (1.5R 37.5%, only 1R 14.4%) -0.046R +- 0.003
+ALL PAIRS london .. FXCM spread        154359 won 51.4% (1.5R 37.1%, only 1R 14.4%) -0.066R +- 0.003
+ALL PAIRS london since Sep 2025         16994 won 52.8% (1.5R 38.2%, only 1R 14.7%) -0.025R +- 0.010
+ALL PAIRS london .. 7$ a lot            16994 won 52.8% (1.5R 38.2%, only 1R 14.7%) -0.152R +- 0.010
+US100 new-york                            597 won 55.8% (1.5R 41.2%, only 1R 14.6%) +0.042R +- 0.049 | before    597 won 55.8% +0.042R
+US500 new-york                            614 won 55.4% (1.5R 40.2%, only 1R 15.1%) +0.031R +- 0.050 | before    614 won 55.4% +0.031R
+GOLD new-york                             599 won 50.8% (1.5R 35.2%, only 1R 15.5%) -0.078R +- 0.047 | before    599 won 50.8% -0.078R
+SILVER new-york                           603 won 52.4% (1.5R 39.3%, only 1R 13.1%) -0.042R +- 0.050 | before    603 won 52.4% -0.042R
+WTI new-york                              615 won 52.8% (1.5R 39.7%, only 1R 13.2%) -0.027R +- 0.051 | before    615 won 52.8% -0.027R
+BRENT new-york                            658 won 56.2% (1.5R 41.6%, only 1R 14.6%) +0.063R +- 0.052 | before    658 won 56.2% +0.063R
+six markets new-york                     3686 won 53.9% (1.5R 39.6%, only 1R 14.4%) -0.001R +- 0.020 | before   3686 won 53.9% -0.001R
+shares new-york                        112643 won 49.5% (1.5R 18.3%, only 1R 31.2%) -0.052R +- 0.003 | before 112645 won 51.3% -0.054R
+EURUSD new-york 2012-2025                5716 won 52.6% (1.5R 37.2%, only 1R 15.4%) -0.045R +- 0.017
+EURUSD new-york .. FXCM spread           5722 won 52.1% (1.5R 36.7%, only 1R 15.4%) -0.060R +- 0.017
+EURUSD new-york since Sep 2025            572 won 52.4% (1.5R 38.5%, only 1R 14.0%) -0.050R +- 0.052
+EURUSD new-york .. 7$ a lot               572 won 52.4% (1.5R 38.5%, only 1R 14.0%) -0.142R +- 0.052
+GBPUSD new-york 2012-2025                5722 won 51.4% (1.5R 36.8%, only 1R 14.6%) -0.077R +- 0.017
+GBPUSD new-york .. FXCM spread           5733 won 50.5% (1.5R 36.2%, only 1R 14.3%) -0.097R +- 0.017
+GBPUSD new-york since Sep 2025            569 won 51.7% (1.5R 36.7%, only 1R 14.9%) -0.064R +- 0.053
+GBPUSD new-york .. 7$ a lot               569 won 51.7% (1.5R 36.7%, only 1R 14.9%) -0.134R +- 0.053
+AUDUSD new-york 2012-2025                5713 won 53.2% (1.5R 37.6%, only 1R 15.6%) -0.031R +- 0.017
+AUDUSD new-york .. FXCM spread           5728 won 52.1% (1.5R 36.8%, only 1R 15.3%) -0.061R +- 0.017
+AUDUSD new-york since Sep 2025            563 won 52.2% (1.5R 35.3%, only 1R 16.9%) -0.068R +- 0.053
+AUDUSD new-york .. 7$ a lot               563 won 52.2% (1.5R 35.3%, only 1R 16.9%) -0.180R +- 0.054
+USDCHF new-york 2012-2025                5741 won 51.2% (1.5R 35.6%, only 1R 15.6%) -0.087R +- 0.016
+USDCHF new-york .. FXCM spread           5763 won 49.7% (1.5R 34.6%, only 1R 15.1%) -0.133R +- 0.016
+USDCHF new-york since Sep 2025            564 won 51.2% (1.5R 37.4%, only 1R 13.8%) -0.088R +- 0.052
+USDCHF new-york .. 7$ a lot               564 won 51.2% (1.5R 37.4%, only 1R 13.8%) -0.178R +- 0.051
+USDCAD new-york 2012-2025                5708 won 53.7% (1.5R 38.3%, only 1R 15.5%) +0.000R +- 0.017
+USDCAD new-york .. FXCM spread           5718 won 53.1% (1.5R 37.8%, only 1R 15.3%) -0.017R +- 0.017
+USDCAD new-york since Sep 2025            567 won 55.4% (1.5R 39.0%, only 1R 16.4%) -0.000R +- 0.050
+USDCAD new-york .. 7$ a lot               567 won 55.4% (1.5R 39.0%, only 1R 16.4%) -0.119R +- 0.050
+EURJPY new-york 2012-2025                5735 won 51.4% (1.5R 35.8%, only 1R 15.6%) -0.080R +- 0.017
+EURJPY new-york .. FXCM spread           5719 won 52.0% (1.5R 36.4%, only 1R 15.6%) -0.060R +- 0.017
+EURJPY new-york since Sep 2025            579 won 54.4% (1.5R 34.9%, only 1R 19.5%) -0.093R +- 0.050
+EURJPY new-york .. 7$ a lot               579 won 54.4% (1.5R 34.9%, only 1R 19.5%) -0.203R +- 0.050
+GBPJPY new-york 2012-2025                5782 won 50.8% (1.5R 35.5%, only 1R 15.4%) -0.095R +- 0.017
+GBPJPY new-york .. FXCM spread           5786 won 50.5% (1.5R 35.1%, only 1R 15.4%) -0.107R +- 0.017
+GBPJPY new-york since Sep 2025            573 won 53.4% (1.5R 35.6%, only 1R 17.8%) -0.054R +- 0.051
+GBPJPY new-york .. 7$ a lot               573 won 53.4% (1.5R 35.6%, only 1R 17.8%) -0.135R +- 0.051
+AUDJPY new-york 2012-2025                5786 won 50.6% (1.5R 35.9%, only 1R 14.7%) -0.096R +- 0.017
+AUDJPY new-york .. FXCM spread           5788 won 50.3% (1.5R 35.6%, only 1R 14.7%) -0.111R +- 0.017
+AUDJPY new-york since Sep 2025            569 won 51.1% (1.5R 36.2%, only 1R 14.9%) -0.057R +- 0.055
+AUDJPY new-york .. 7$ a lot               569 won 51.1% (1.5R 36.2%, only 1R 14.9%) -0.174R +- 0.055
+CHFJPY new-york since Sep 2025            568 won 52.3% (1.5R 36.3%, only 1R 16.0%) -0.064R +- 0.052
+CHFJPY new-york .. 7$ a lot               568 won 52.3% (1.5R 36.3%, only 1R 16.0%) -0.153R +- 0.053
+CADJPY new-york 2012-2025                5775 won 51.6% (1.5R 36.7%, only 1R 14.9%) -0.056R +- 0.017
+CADJPY new-york .. FXCM spread           5789 won 50.8% (1.5R 36.2%, only 1R 14.6%) -0.081R +- 0.017
+CADJPY new-york since Sep 2025            567 won 52.7% (1.5R 37.2%, only 1R 15.5%) -0.064R +- 0.050
+CADJPY new-york .. 7$ a lot               567 won 52.7% (1.5R 37.2%, only 1R 15.5%) -0.197R +- 0.050
+ALL PAIRS new-york 2012-2025            51678 won 51.8% (1.5R 36.6%, only 1R 15.2%) -0.063R +- 0.006
+ALL PAIRS new-york .. FXCM spread       51746 won 51.2% (1.5R 36.1%, only 1R 15.1%) -0.081R +- 0.006
+ALL PAIRS new-york since Sep 2025        5691 won 52.7% (1.5R 36.7%, only 1R 16.0%) -0.060R +- 0.016
+ALL PAIRS new-york .. 7$ a lot           5691 won 52.7% (1.5R 36.7%, only 1R 16.0%) -0.161R +- 0.016
+live symbols, day                       23210 won 50.8% (1.5R 16.6%, only 1R 34.2%) -0.016R +- 0.006
+same days, as above                     22865 won 50.7% (1.5R 16.7%, only 1R 34.0%) -0.015R +- 0.006
+only live symbols                        1331 won 50.8% (1.5R 17.3%, only 1R 33.5%) -0.022R +- 0.025
+Dashboard: 144 views, 1035 KB

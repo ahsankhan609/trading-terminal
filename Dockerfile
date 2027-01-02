@@ -11,6 +11,13 @@ COPY app/index.html app/tsconfig.json app/vite.config.ts app/components.json ./
 COPY app/src ./src
 RUN pnpm build
 
+# The engine that works out the trades (backend/macro_terminal/orb_engine.py). It has no dependencies.
+FROM rust:1-slim-trixie@sha256:80ef3a39857119e38e07dec5b547e64e0834a0454a94786fd3b4addf82d18f97 AS engine
+WORKDIR /engine
+COPY engine/Cargo.toml engine/Cargo.lock ./
+COPY engine/src ./src
+RUN cargo build --release --locked --offline
+
 FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 # LightGBM needs libgomp. The programs of PostgreSQL make and read the backups: the same major
 # version as the database.
@@ -25,6 +32,7 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --compile-bytecode --no-cache
 COPY docker-compose.yml /app/
 COPY backend/macro_terminal ./macro_terminal
+COPY --from=engine /engine/target/release/liborb_engine.so ./macro_terminal/
 RUN .venv/bin/python -m compileall -q macro_terminal
 COPY --from=pages /app/dist /app/pages
 ARG MT_CODE=unknown

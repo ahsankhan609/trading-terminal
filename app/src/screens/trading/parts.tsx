@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { PageLink } from "@/components/PageLink";
 import { instrumentPath } from "@/lib/address";
 import type { Instrument } from "@/lib/api";
-import { type Market, openMarket, RESULTS, rText, type SessionKey, SESSIONS, type SignalRow, tone, whichOf } from "@/lib/trading";
+import { ENDINGS, type Market, openMarket, RESULTS, rText, type SessionKey, SESSIONS, SHORT_ENDINGS, type SignalRow, tone, whichOf } from "@/lib/trading";
 import { cn } from "@/lib/utils";
 
 export function SideMark({ side }: { side: 1 | -1 }) {
@@ -24,10 +24,10 @@ export function MarketName({ market, instruments }: { market: Market; instrument
   );
 }
 
-export function Outcome({ row: { result, r, late, skipped, moved_at, ran_at } }: { row: Pick<SignalRow, "result" | "r" | "late" | "skipped" | "moved_at" | "ran_at"> }) {
+export function Outcome({ row: { result, ended_by, r, late, skipped, moved_at, ran_at } }: { row: Pick<SignalRow, "result" | "ended_by" | "r" | "late" | "skipped" | "moved_at" | "ran_at"> }) {
   return (
     <>
-      {result === null ? <span className="text-primary">{ran_at ? "Following, past 1.5R" : moved_at ? "Open, half closed at 1R" : "Open"}</span> : <>{RESULTS[result]} <span className={tone(r)}>{result !== "void" && rText(r)}</span></>}
+      {result === null ? <span className="text-primary">{ran_at ? "Following, past 1.5R" : moved_at ? "Open, half closed at 1R" : "Open"}</span> : <><span title={ended_by ? ENDINGS[ended_by] : undefined} className="relative z-10">{ended_by === "emergency" || (ended_by === "session" && result !== "win") ? SHORT_ENDINGS[ended_by] : RESULTS[result]}</span> <span className={tone(r)}>{result !== "void" && rText(r)}</span></>}
       {late && <span className="relative z-10 ml-2 text-urgent" title="It was found too late, so no account traded it: the app was not running, or the instrument was added afterwards.">Missed</span>}
       {skipped && <span className="relative z-10 ml-2 text-news" title={`Not traded, but counted here.\n${skipped}`}>Skipped</span>}
     </>

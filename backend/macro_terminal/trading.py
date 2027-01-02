@@ -19,7 +19,7 @@ from typing import NamedTuple
 
 import asyncpg
 
-from . import orb, paper
+from . import orb, orb_engine, paper
 from .bell import Note
 from .candles import ICMARKETS_CLOCK, NEW_YORK, Candle, server_to_utc, utc_to_server
 from .database import Database
@@ -45,6 +45,8 @@ QUOTE_SECONDS = 1.0
 WATCHED = 20.0  # seconds after somebody looked at an account
 FIELDS = "ts", "open", "high", "low", "close", "spread"
 PART = 300  # candles, a little more than a day
+DOUBT_AFTER = timedelta(days=10)  # how long a trade is followed further, to see what a hair changes
+MOST_DOUBTED = 20_000  # candles of one trade
 JUMP = 0.02  # how near to a whole number a split of a share is
 SPLITS = (2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 40, 50)
 
@@ -387,6 +389,7 @@ class Trading:
         async with self._database.pool.acquire() as conn, conn.transaction():
             fresh = await self._find(conn, now)
             closed = await self._follow(conn)
+            await self._doubt(conn)
             traded = await paper.settle(conn)
         if fresh or closed or traded:
             self.version += 1
@@ -428,7 +431,9 @@ class Trading:
                     m.id,
                     day,
                 )
-                for s in orb.signals_of(day, bars, rules, tuple(edges) if edges else None):
+                for s in orb_engine.signals_of(day, bars, rules, tuple(edges) if edges else None):
+                    if m.kind == "share" and not in_hours(s.at):
+                        continue  # the last candle of a short day: the market is closed
                     late = now - s.at > LATE
                     new = await conn.fetchval(
                         "INSERT INTO signals (session, market_id, day, number, side, at,"
@@ -476,7 +481,8 @@ class Trading:
                 continue
             await conn.execute(
                 "UPDATE signals SET checked = $2, moved_at = $3, half = $4, closed_at = $5,"
-                " exit = $6, result = $7, r = $8, ran_at = $9, trail = $10 WHERE id = $1",
+                " exit = $6, result = $7, r = $8, ran_at = $9, trail = $10,"
+                " ended_by = $11 WHERE id = $1",
                 row["id"],
                 checked,
                 *state,
@@ -484,6 +490,27 @@ class Trading:
             old = row["moved_at"], row["trail"]
             changed |= state.result is not None or (state.moved_at, state.trail) != old
         return changed
+
+    async def _doubt(self, conn: asyncpg.Connection) -> None:
+        """Ask the engine which of the trades that ended deserve a second look."""
+        if orb_engine.library() is None:
+            return
+        kinds = {m.id: m.kind for m in self._markets}
+        for row in await conn.fetch(
+            "SELECT * FROM signals WHERE closed_at IS NOT NULL AND doubts IS NULL"
+            " AND result <> 'void' ORDER BY id"
+        ):
+            signal = orb.Signal(*(row[name] for name in orb.Signal._fields))
+            state = orb.State(*(row[name] for name in orb.State._fields))
+            share = kinds[row["market_id"]] == "share"
+            ends = ends_of(orb.SESSIONS[row["session"]], share=share)
+            until = row["closed_at"] + DOUBT_AFTER
+            bars = await _bars(conn, row["market_id"], row["at"], until, MOST_DOUBTED)
+            before = await _bars_before(conn, row["market_id"], row["at"])
+            found = (
+                orb_engine.doubts(signal, state, bars, ends, before, day_only=share) if bars else []
+            )
+            await conn.execute("UPDATE signals SET doubts = $2 WHERE id = $1", row["id"], found)
 
 
 def _go_on_with(
@@ -496,12 +523,12 @@ def _go_on_with(
     share: bool,
 ) -> orb.State:
     if not share:
-        return orb.follow(signal, bars, state, ends, before)
+        return orb_engine.follow(signal, bars, state, ends, before)
     closes = [before[-1].close if before else bars[0].open, *(b.close for b in bars)]
     split = next((n for n, b in enumerate(bars) if is_split(closes[n], b.open)), None)
-    state = orb.follow(signal, bars[:split], state, ends, before)
+    state = orb_engine.follow(signal, bars[:split], state, ends, before, day_only=True)
     if split is not None and state.result is None:
-        return orb.State(*state[:2], bars[split].ts, closes[split], "void", 0.0)
+        return orb.State(*state[:2], bars[split].ts, closes[split], "void", 0.0, ended_by="split")
     return state
 
 
@@ -520,10 +547,11 @@ async def _bars_before(conn: asyncpg.Connection, market_id: int, at: datetime) -
 async def _bars(
     conn: asyncpg.Connection, market_id: int, start: datetime, end: datetime, most: int = 1000
 ) -> list[orb.Bar]:
-    """Stored candles. One without a spread has the one before it."""
+    """Stored candles. One without a spread has the usual one, or else the one before it."""
     rows = await conn.fetch(
-        "SELECT ts, open, high, low, close, spread FROM trade_bars"
-        " WHERE known AND market_id = $1 AND ts >= $2 AND ts < $3 ORDER BY ts LIMIT $4",
+        "SELECT b.ts, b.open, b.high, b.low, b.close, coalesce(b.spread, m.usual_spread) AS spread"
+        " FROM trade_bars b JOIN trade_markets m ON m.id = b.market_id"
+        " WHERE b.known AND b.market_id = $1 AND b.ts >= $2 AND b.ts < $3 ORDER BY b.ts LIMIT $4",
         market_id,
         start,
         end,

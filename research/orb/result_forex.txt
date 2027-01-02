@@ -1,0 +1,56 @@
+All pairs and sessions
+2012 to August 2025                330672 won 51.6% -0.064R t -14.7
+.. with the spread of FXCM         330740 won 50.8% -0.090R t -20.4
+since September 2025                36206 won 53.0% -0.016R t -1.2
+.. with 7 dollars a lot             36206 won 53.0% -0.155R t -10.5
+
+By year
+2012                                24409 won 52.2% -0.050R t -3.1
+2013                                24674 won 51.4% -0.059R t -4.6
+2014                                24710 won 49.8% -0.108R t -6.5
+2015                                24730 won 51.4% -0.074R t -4.6
+2016                                24439 won 52.3% -0.053R t -3.8
+2017                                24634 won 51.0% -0.093R t -6.4
+2018                                24502 won 52.1% -0.051R t -2.9
+2019                                23854 won 50.8% -0.089R t -6.2
+2020                                24186 won 51.8% -0.057R t -3.5
+2021                                24859 won 51.6% -0.069R t -4.9
+2022                                24337 won 52.3% -0.040R t -2.4
+2023                                24520 won 51.5% -0.064R t -3.8
+2024                                22517 won 52.2% -0.038R t -2.2
+2025                                23502 won 52.3% -0.033R t -1.8
+2026                                27005 won 53.3% -0.009R t -0.6
+
+Each pair and session: learned | tested
+EURUSD asia       14229 -0.076R t -4.8 |  1369 -0.007R t -0.2
+EURUSD london     16737 -0.003R t -0.2 |  1735 +0.010R t +0.2
+EURUSD new-york    5716 -0.045R t -2.4 |   572 -0.050R t -0.9
+GBPUSD asia       14959 -0.146R t -9.7 |  1408 +0.025R t +0.4
+GBPUSD london     16866 -0.015R t -1.0 |  1652 -0.056R t -1.4
+GBPUSD new-york    5722 -0.077R t -3.9 |   569 -0.064R t -1.1
+AUDUSD asia       13445 -0.022R t -1.3 |  1409 +0.004R t +0.1
+AUDUSD london     17289 -0.024R t -1.6 |  1792 -0.058R t -1.2
+AUDUSD new-york    5713 -0.031R t -1.5 |   563 -0.068R t -1.1
+USDCHF asia       14394 -0.100R t -6.3 |  1343 -0.011R t -0.2
+USDCHF london     17237 -0.030R t -2.0 |  1718 +0.060R t +1.3
+USDCHF new-york    5741 -0.087R t -4.6 |   564 -0.088R t -1.5
+USDCAD asia       14215 -0.138R t -8.5 |  1330 +0.033R t +0.7
+USDCAD london     19431 -0.086R t -5.8 |  1817 -0.024R t -0.6
+USDCAD new-york    5708 +0.000R t +0.0 |   567 -0.000R t -0.0
+EURJPY asia       13229 -0.099R t -5.7 |  1331 +0.089R t +1.4
+EURJPY london     16102 -0.065R t -4.0 |  1646 -0.073R t -1.4
+EURJPY new-york    5735 -0.080R t -4.0 |   579 -0.093R t -1.7
+GBPJPY asia       13779 -0.087R t -4.9 |  1350 -0.029R t -0.5
+GBPJPY london     16202 -0.051R t -3.1 |  1652 +0.010R t +0.2
+GBPJPY new-york    5782 -0.095R t -5.0 |   573 -0.054R t -0.9
+AUDJPY asia       13205 -0.049R t -2.8 |  1301 +0.021R t +0.5
+AUDJPY london     16792 -0.080R t -5.2 |  1671 -0.038R t -0.8
+AUDJPY new-york    5786 -0.096R t -4.8 |   569 -0.057R t -0.8
+CHFJPY asia           0 +0.000R t +0.0 |  1313 -0.018R t -0.3
+CHFJPY london         0 +0.000R t +0.0 |  1632 -0.035R t -0.7
+CHFJPY new-york       0 +0.000R t +0.0 |   568 -0.064R t -1.1
+CADJPY asia       13180 -0.043R t -2.4 |  1367 +0.033R t +0.5
+CADJPY london     17703 -0.054R t -3.5 |  1679 -0.050R t -1.2
+CADJPY new-york    5775 -0.056R t -2.9 |   567 -0.064R t -1.0
+
+Chosen: none
